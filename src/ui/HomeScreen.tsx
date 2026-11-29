@@ -9,6 +9,7 @@ import { formatClock } from '../game/hud';
 import { store, type Profile } from '../meta/store';
 import { sfx } from '../game/sound';
 import { cachedDailyAi, dailyAiCastles, personalityOf, type DailyAi } from '../meta/aiCastles';
+import { online, type FriendTarget } from '../net/online';
 import type { RaidPlan } from './App';
 
 interface Target {
@@ -17,6 +18,7 @@ interface Target {
   owner: string;
   note: string;
   tag?: string;
+  online?: RaidPlan['online'];
 }
 
 function Stars({ n }: { n: number }) {
@@ -31,7 +33,43 @@ function Stars({ n }: { n: number }) {
   );
 }
 
-export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: Profile; onEdit: () => void; onRaid: (p: RaidPlan) => void; onProfiles: () => void }) {
+export function HomeScreen({
+  profile,
+  onEdit,
+  onRaid,
+  onProfiles,
+  onFriends,
+}: {
+  profile: Profile;
+  onEdit: () => void;
+  onRaid: (p: RaidPlan) => void;
+  onProfiles: () => void;
+  onFriends: () => void;
+}) {
+  const net = useSyncExternalStore(
+    (l) => online.subscribe(l),
+    () => online.status,
+  );
+  const [friendTargets, setFriendTargets] = useState<FriendTarget[] | null>(null);
+  useEffect(() => {
+    if (net.kind !== 'on') {
+      setFriendTargets(null);
+      return;
+    }
+    let live = true;
+    online
+      .ensurePlayer(profile)
+      .then(() => online.targets(profile))
+      .then(
+        (t) => live && setFriendTargets(t),
+        () => live && setFriendTargets(null),
+      );
+    return () => {
+      live = false;
+    };
+    // Reload when the player or connection changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [net.kind, profile.id]);
   const save = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.snapshot,
@@ -56,10 +94,24 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
     };
   }, [aiLevel]);
   const targets: Target[] = [];
-  for (const p of save.profiles) {
-    if (p.id === profile.id) continue;
-    if (validationState(p.castle).kind === 'needs-validation') continue;
-    targets.push({ key: `castle:${p.castle.id}`, castle: p.castle, owner: p.name, note: `Mål ${formatClock(p.castle.validation?.targetTimeMs ?? 60_000)}`, tag: 'Familie' });
+  if (friendTargets) {
+    for (const f of friendTargets) {
+      if (validationState(f.castle).kind === 'needs-validation') continue;
+      targets.push({
+        key: `castle:${f.playerId}`,
+        castle: f.castle,
+        owner: f.name,
+        note: `Mål ${formatClock(f.castle.validation?.targetTimeMs ?? 60_000)}`,
+        tag: f.family ? 'Familie' : 'Venn',
+        online: { ownerId: f.playerId },
+      });
+    }
+  } else {
+    for (const p of save.profiles) {
+      if (p.id === profile.id) continue;
+      if (validationState(p.castle).kind === 'needs-validation') continue;
+      targets.push({ key: `castle:${p.castle.id}`, castle: p.castle, owner: p.name, note: `Mål ${formatClock(p.castle.validation?.targetTimeMs ?? 60_000)}`, tag: 'Familie' });
+    }
   }
   const aiTargets: Target[] = (ai ?? []).map((a) => ({
     key: a.key,
@@ -67,6 +119,7 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
     owner: a.owner,
     note: `${personalityOf(a).title} · nivå ${a.level} · mål ${formatClock(a.castle.validation?.targetTimeMs ?? 60_000)}`,
     tag: personalityOf(a).tagline,
+    online: { aiKey: a.key },
   }));
   const record = (key: string) => profile.records?.[key];
 
@@ -86,6 +139,9 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
             }}
           >
             {muted ? '🔇' : '🔊'}
+          </button>
+          <button className={`chip ${net.kind === 'on' ? 'online' : ''}`} onClick={onFriends}>
+            {net.kind === 'on' ? '● Venner' : 'Venner'}
           </button>
           <button className="chip" onClick={onProfiles}>
             {profile.name} · bytt
@@ -172,7 +228,7 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
                     </small>
                     {t.tag && <small className="tag">{t.tag}</small>}
                   </div>
-                  <button className="go" onClick={() => onRaid({ mode: 'raid', castle: t.castle, title: `${t.castle.name} (${t.owner})`, returnTo: 'home', recordKey: t.key })}>
+                  <button className="go" onClick={() => onRaid({ mode: 'raid', castle: t.castle, title: `${t.castle.name} (${t.owner})`, returnTo: 'home', recordKey: t.key, ...(t.online ? { online: t.online } : {}) })}>
                     Raid
                   </button>
                 </div>
@@ -180,7 +236,13 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
             })}
             {!ai && !aiError && <p className="dim small">Dagens AI-slott bygges …</p>}
             {aiError && <p className="dim small">AI-slottene kunne ikke bygges i dag.</p>}
-            {targets.length === 0 && <p className="dim small">Flere spillere på samme enhet? Legg dem til under «bytt» – slottene deres dukker opp her når de er validert.</p>}
+            {targets.length === 0 && (
+              <p className="dim small">
+                {net.kind === 'on'
+                  ? 'Legg til venner under «Venner» – slottene deres dukker opp her når de er validert.'
+                  : 'Flere spillere på samme enhet? Legg dem til under «bytt». Venner på andre enheter finner du under «Venner».'}
+              </p>
+            )}
           </div>
         </section>
       </div>

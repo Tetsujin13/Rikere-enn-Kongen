@@ -3,7 +3,24 @@ import { CLASSES } from '../core/content';
 import { formatClock, formatTime } from '../game/hud';
 import type { RaidPlan } from './App';
 
-export function ResultCard({ plan, result, validated, onAgain, onBack }: { plan: RaidPlan; result: RaidResult; validated: boolean; onAgain: () => void; onBack: () => void }) {
+export type ServerCheck = { kind: 'offline' } | { kind: 'checking' } | { kind: 'ok'; gold: number } | { kind: 'mismatch' } | { kind: 'failed'; message: string };
+
+function CheckLine({ check }: { check: ServerCheck }) {
+  switch (check.kind) {
+    case 'offline':
+      return null;
+    case 'checking':
+      return <p className="check checking">Sjekker raidet på serveren …</p>;
+    case 'ok':
+      return <p className="check ok">✔ Registrert på nett{check.gold > 0 ? ` · +${check.gold} gull` : ''}</p>;
+    case 'mismatch':
+      return <p className="check bad">Serveren fikk et annet resultat. Det er serverens som teller.</p>;
+    case 'failed':
+      return <p className="check bad">Ikke registrert på nett: {check.message}</p>;
+  }
+}
+
+export function ResultCard({ plan, result, validated, check, onAgain, onBack }: { plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; onAgain: () => void; onBack: () => void }) {
   const o = result.outcome;
   const won = o.reachedTreasure;
   const star = (on: boolean) => <span className={on ? 'on' : 'off'}>★</span>;
@@ -59,6 +76,7 @@ export function ResultCard({ plan, result, validated, onAgain, onBack }: { plan:
             <b>{o.deaths}</b>døde
           </div>
         </div>
+        <CheckLine check={check} />
         <button className="primary" onClick={onAgain}>
           {plan.mode === 'validate' && validated ? 'Valider på nytt' : 'Prøv igjen'}
         </button>

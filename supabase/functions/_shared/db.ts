@@ -1,0 +1,102 @@
+// RaidDb on top of Postgres via the service-role client (bypasses RLS:
+// every check that matters is done in game.js before writing).
+
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+
+// deno-lint-ignore no-explicit-any
+type Row = Record<string, any>;
+
+export function serviceClient(): SupabaseClient {
+  return createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+}
+
+/** The account (auth user id) behind the request's JWT. */
+export async function accountFromRequest(sb: SupabaseClient, req: Request): Promise<string> {
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const { data, error } = await sb.auth.getUser(token);
+  if (error || !data.user) throw Object.assign(new Error('Ikke logget inn.'), { code: 'forbidden' });
+  return data.user.id;
+}
+
+const player = (r: Row) => ({ id: r.id, accountId: r.account_id, name: r.name, profileType: r.profile_type, classId: r.class_id });
+const raid = (r: Row) => ({
+  id: r.id,
+  attackerId: r.attacker_id,
+  ownerId: r.owner_id,
+  aiKey: r.ai_key,
+  mode: r.mode,
+  castleSnapshot: r.castle_snapshot,
+  seed: Number(r.seed),
+  profileType: r.profile_type,
+  classId: r.class_id,
+  status: r.status,
+  startedAt: Date.parse(r.started_at),
+});
+
+export class SupabaseRaidDb {
+  constructor(private sb: SupabaseClient) {}
+
+  async player(id: string) {
+    const { data } = await this.sb.from('players').select('*').eq('id', id).maybeSingle();
+    return data ? player(data) : null;
+  }
+
+  async castle(playerId: string) {
+    const { data } = await this.sb.from('castles').select('*').eq('player_id', playerId).maybeSingle();
+    return data ? { playerId: data.player_id, data: data.data, version: data.version, validation: data.validation } : null;
+  }
+
+  async mayRaid(attackerId: string, ownerId: string) {
+    const { data: f } = await this.sb.from('friendships').select('player_id').eq('player_id', attackerId).eq('friend_id', ownerId).maybeSingle();
+    if (f) return true;
+    const [a, b] = await Promise.all([this.player(attackerId), this.player(ownerId)]);
+    return !!a && !!b && a.accountId === b.accountId;
+  }
+
+  async insertRaid(row: Row) {
+    const { data, error } = await this.sb
+      .from('raids')
+      .insert({
+        attacker_id: row.attackerId,
+        owner_id: row.ownerId,
+        ai_key: row.aiKey,
+        mode: row.mode,
+        castle_snapshot: row.castleSnapshot,
+        seed: row.seed,
+        profile_type: row.profileType,
+        class_id: row.classId,
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return raid(data);
+  }
+
+  async raid(id: string) {
+    const { data } = await this.sb.from('raids').select('*').eq('id', id).maybeSingle();
+    return data ? raid(data) : null;
+  }
+
+  async raidsSince(attackerId: string, ownerId: string | null, aiKey: string | null, since: number) {
+    let q = this.sb.from('raids').select('id', { count: 'exact', head: true }).eq('attacker_id', attackerId).neq('status', 'rejected').gte('started_at', new Date(since).toISOString());
+    q = ownerId ? q.eq('owner_id', ownerId) : q.is('owner_id', null);
+    if (aiKey) q = q.eq('ai_key', aiKey);
+    const { count } = await q;
+    return count ?? 0;
+  }
+
+  async finishRaid(id: string, patch: Row) {
+    const { error } = await this.sb
+      .from('raids')
+      .update({ status: patch.status, outcome: patch.outcome, stars: patch.stars, gold: patch.gold, finished_at: new Date(patch.finishedAt).toISOString() })
+      .eq('id', id)
+      .eq('status', 'started');
+    if (error) throw error;
+  }
+
+  async setValidation(playerId: string, version: number, validation: unknown) {
+    const { data, error } = await this.sb.from('castles').update({ validation }).eq('player_id', playerId).eq('version', version).select('player_id');
+    if (error) throw error;
+    return (data ?? []).length > 0;
+  }
+}

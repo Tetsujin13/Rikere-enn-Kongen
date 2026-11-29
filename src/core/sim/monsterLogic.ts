@@ -40,7 +40,7 @@ export function stepMonsters(sim: RaidSim, events: SimEvent[]): void {
     const guarding = m.elite || m.boss;
     if (guarding && h.room !== m.homeRoom && m.mode !== 'windup' && m.mode !== 'fuse' && m.chargeTicks === 0) {
       if (m.mode === 'recover') m.mode = 'chase';
-      const home = Math.hypot(m.spawnX - m.x, m.spawnY - m.y);
+      const home = Math.sqrt((m.spawnX - m.x) * (m.spawnX - m.x) + (m.spawnY - m.y) * (m.spawnY - m.y));
       if (home > 0.2) stepTo(sim, m, def, m.spawnX, m.spawnY, speedOf(m, def) * TICK_SECONDS);
       if (m.attackCooldown > 0) m.attackCooldown--;
       continue;
