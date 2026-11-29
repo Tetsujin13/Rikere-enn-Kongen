@@ -1,0 +1,110 @@
+-- RLS checks. Run with supabase/tests/run.sh on a throwaway Postgres.
+\set ON_ERROR_STOP on
+\pset tuples_only on
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-00000000000a'),
+  ('00000000-0000-0000-0000-00000000000b'),
+  ('00000000-0000-0000-0000-00000000000c');
+
+-- Account A creates a player and a castle.
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into players (name, profile_type) values ('Anna', 'standard');
+insert into castles (player_id, data) select id, '{"name":"Annaborg"}' from players where name = 'Anna';
+-- Not allowed: setting gold, or validation.
+do $$ begin
+  begin
+    update players set gold = 999999;
+    raise exception 'gold update should fail';
+  exception when insufficient_privilege then null; end;
+  begin
+    update castles set validation = '{}';
+    raise exception 'validation update should fail';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+-- Account B: can't see Anna yet.
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+insert into players (name, profile_type) values ('Bo', 'junior');
+do $$ begin
+  if (select count(*) from players where name = 'Anna') <> 0 then raise exception 'B sees A before friendship'; end if;
+  if (select count(*) from castles) <> 0 then raise exception 'B sees castles before friendship'; end if;
+end $$;
+-- Can't write into Anna's castle or make players on another account.
+do $$ begin
+  begin
+    insert into players (account_id, name, profile_type) values ('00000000-0000-0000-0000-00000000000a', 'Fake', 'standard');
+    raise exception 'insert for other account should fail';
+  exception when insufficient_privilege or check_violation then null; end;
+end $$;
+update castles set data = '{"name":"hacked"}';  -- matches 0 rows under RLS
+
+-- Bo adds Anna by friend code.
+reset role;
+select friend_code as anna_code from players where name = 'Anna' \gset
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+select name from add_friend((select id from players where name = 'Bo'), :'anna_code');
+do $$ begin
+  if (select count(*) from players where name = 'Anna') <> 1 then raise exception 'B should see A after friendship'; end if;
+  if (select count(*) from castles) <> 1 then raise exception 'B should see the friend castle row'; end if;
+  if (select count(*) from list_targets((select id from players where name = 'Bo'))) <> 0 then raise exception 'unvalidated castle must not be a target'; end if;
+end $$;
+
+-- Validation is set by the server (service role); then Anna's castle is a target for Bo.
+reset role;
+update castles set validation = '{"targetTimeMs": 60000}' where data->>'name' = 'Annaborg';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin
+  if (select count(*) from list_targets((select id from players where name = 'Bo'))) <> 1 then raise exception 'Bo should have 1 target'; end if;
+end $$;
+
+-- Account C (stranger) sees nothing and can't use Bo's player.
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+  if (select count(*) from players) <> 0 then raise exception 'C sees players'; end if;
+  begin
+    perform list_targets((select id from players limit 1));
+  exception when others then null; end;
+end $$;
+do $$ declare bo uuid; begin
+  reset role;
+  select id into bo from players where name = 'Bo';
+  set role authenticated;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+  begin
+    perform add_friend(bo, 'AAAAAA');
+    raise exception 'C used Bo';
+  exception when raise_exception then
+    if sqlerrm = 'C used Bo' then raise; end if;
+  end;
+end $$;
+
+-- Raids and reactions: rows come from the server; owner and attacker can react once.
+reset role;
+insert into raids (attacker_id, owner_id, mode, castle_snapshot, seed, profile_type, class_id, status, stars)
+select b.id, a.id, 'raid', '{}', 1, 'junior', 'hunter', 'finished', 2 from players a, players b where a.name = 'Anna' and b.name = 'Bo';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into reactions (raid_id, from_player, emoji, phrase) select r.id, p.id, '😡', 2 from raids r, players p where p.name = 'Anna';
+do $$ begin
+  begin
+    insert into reactions (raid_id, from_player, emoji) select r.id, p.id, '😂' from raids r, players p where p.name = 'Anna';
+    raise exception 'second reaction should fail';
+  exception when unique_violation then null; end;
+  begin
+    insert into reactions (raid_id, from_player, emoji) select r.id, p.id, '🤬' from raids r, players p where p.name = 'Anna';
+    raise exception 'free emoji should fail';
+  exception when check_violation then null; end;
+  begin
+    insert into raids (attacker_id, mode, castle_snapshot, seed, profile_type, class_id) select id, 'raid', '{}', 1, 'standard', 'knight' from players where name = 'Anna';
+    raise exception 'client raid insert should fail';
+  exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+  if (select count(*) from raids) <> 0 or (select count(*) from reactions) <> 0 then raise exception 'C sees raids'; end if;
+end $$;
+reset role;
+select 'RLS OK' as result;

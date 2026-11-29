@@ -430,3 +430,16 @@ export function todayKey(now = new Date()): string {
 }
 
 export type { MonsterId, TrapId };
+
+/** Key for one of the day's AI castles, as stored with raid results. */
+export function aiKey(day: string, level: number, index: number): string {
+  return `ai:${day}:${level}:${index}`;
+}
+
+/** Rebuilds a daily AI castle from its key (the server does this to check raids). */
+export function aiCastleFromKey(key: string): AiCastle | null {
+  const m = /^ai:(\d{4}-\d{2}-\d{2}):([1-5]):([0-3])$/.exec(key);
+  if (!m) return null;
+  const [, day, level, index] = m;
+  return generateAiCastle({ seed: hashString(`daily:${day}:${index}`), level: Number(level) });
+}

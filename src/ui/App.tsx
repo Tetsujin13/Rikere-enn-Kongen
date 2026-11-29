@@ -1,19 +1,24 @@
-// Screen flow: profiles → home → editor / raid → result.
+// Screen flow: profiles → home → editor / raid → result, plus friends.
 // The 3D canvas sits behind everything; the menus run the autopilot on it.
+// Online raids get their seed and castle from the server and are checked
+// there afterwards; offline raids run the same simulation locally.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type * as THREE from 'three';
 import { makeValidation } from '../core/building';
 import { RULES } from '../core/rules';
+import { encodeInputs } from '../core/sim/input';
 import type { RaidSim } from '../core/sim/raidSim';
 import type { Castle } from '../core/types';
 import { DEMO_CASTLE } from '../core/castles/demo';
 import { PreviewRunner, RaidRunner, type RaidResult } from '../app/raidRunner';
 import { store } from '../meta/store';
+import { online, type Ticket } from '../net/online';
 import { EditorScreen } from './EditorScreen';
 import { HomeScreen } from './HomeScreen';
+import { OnlineScreen } from './OnlineScreen';
 import { ProfileScreen } from './ProfileScreen';
-import { ResultCard } from './ResultCard';
+import { ResultCard, type ServerCheck } from './ResultCard';
 
 export type RaidMode = 'raid' | 'test' | 'validate';
 
@@ -27,14 +32,19 @@ export interface RaidPlan {
   returnTo: 'home' | 'editor';
   /** Remember the best result under this key. */
   recordKey?: string;
+  /** Play it through the server when online. */
+  online?: { ownerId?: string; aiKey?: string; validate?: boolean };
 }
 
 type Screen =
   | { kind: 'profiles' }
   | { kind: 'home' }
+  | { kind: 'friends' }
   | { kind: 'editor' }
-  | { kind: 'raid'; plan: RaidPlan; seed: number }
-  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean };
+  | { kind: 'starting'; plan: RaidPlan }
+  | { kind: 'start-failed'; plan: RaidPlan; message: string }
+  | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null }
+  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck };
 
 /** `?bot` in the URL lets the autopilot play: a demo mode and a test hook. */
 const BOT_MODE = new URLSearchParams(location.search).has('bot');
@@ -44,18 +54,36 @@ export function killedPlacementIds(sim: RaidSim): Set<string> {
   return new Set(sim.monsters.filter((m) => m.mode === 'dead' && !m.reserve).map((m) => m.placementId));
 }
 
+const localSeed = () => (Date.now() & 0x7fffffff) >>> 0;
+
 export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanvasElement }) {
   const save = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.snapshot,
+  );
+  const net = useSyncExternalStore(
+    (l) => online.subscribe(l),
+    () => online.status,
   );
   const profile = save.profiles.find((p) => p.id === save.activeId) ?? null;
   const [screen, setScreen] = useState<Screen>(profile ? { kind: 'home' } : { kind: 'profiles' });
   const runner = useRef<RaidRunner | null>(null);
   const preview = useRef<PreviewRunner | null>(null);
 
+  // Connect with saved settings at start.
+  useEffect(() => {
+    void online.autoConnect();
+  }, []);
+  // Make sure the active player exists online.
+  const activeId = profile?.id;
+  useEffect(() => {
+    if (net.kind !== 'on' || !activeId) return;
+    const p = store.snapshot.profiles.find((x) => x.id === activeId);
+    if (p) online.ensurePlayer(p).catch(() => undefined);
+  }, [net.kind, activeId]);
+
   // Attract mode behind the menus.
-  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home';
+  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'friends';
   useEffect(() => {
     if (!wantPreview) return;
     const p = new PreviewRunner(gl, () => DEMO_CASTLE);
@@ -66,14 +94,30 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     };
   }, [wantPreview, gl]);
 
-  const startRaid = useCallback((plan: RaidPlan) => {
-    setScreen({ kind: 'raid', plan, seed: (Date.now() & 0x7fffffff) >>> 0 });
-  }, []);
+  const startRaid = useCallback(
+    async (plan: RaidPlan, forceLocal = false) => {
+      if (!profile) return;
+      if (forceLocal || !online.on || !plan.online || plan.mode === 'test') {
+        setScreen({ kind: 'raid', plan, seed: localSeed(), ticket: null });
+        return;
+      }
+      setScreen({ kind: 'starting', plan });
+      try {
+        const playerId = await online.ensurePlayer(profile);
+        if (plan.online.validate) await online.pushCastle({ ...profile, remoteId: playerId, castle: plan.castle });
+        const ticket = await online.startRaid({ playerId, ...plan.online });
+        setScreen({ kind: 'raid', plan: { ...plan, castle: ticket.castle }, seed: ticket.seed, ticket });
+      } catch (e) {
+        setScreen({ kind: 'start-failed', plan, message: e instanceof Error ? e.message : String(e) });
+      }
+    },
+    [profile],
+  );
 
   // The raid itself.
   useEffect(() => {
     if (screen.kind !== 'raid' || !profile) return;
-    const { plan, seed } = screen;
+    const { plan, seed, ticket } = screen;
     const r = new RaidRunner(gl, canvas, {
       castle: plan.castle,
       seed,
@@ -98,13 +142,27 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           store.recordRaid(profile.id, plan.recordKey, o.stars, o.timeMs, o.reachedTreasure);
         }
         runner.current = null;
-        setScreen({ kind: 'result', plan, result, validated });
+        setScreen({ kind: 'result', plan, result, validated, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
+        if (ticket) {
+          online.finishRaid(ticket.raidId, encodeInputs(result.inputs)).then(
+            (res) => {
+              const same = !!res.outcome && res.outcome.timeMs === result.outcome.timeMs && res.outcome.stars === result.outcome.stars;
+              setScreen((s) => (s.kind === 'result' && s.result === result ? { ...s, check: same ? { kind: 'ok', gold: res.gold } : { kind: 'mismatch' } } : s));
+            },
+            (e: unknown) => {
+              const message = e instanceof Error ? e.message : String(e);
+              setScreen((s) => (s.kind === 'result' && s.result === result ? { ...s, check: { kind: 'failed', message } } : s));
+            },
+          );
+        }
       },
     });
     runner.current = r;
     const giveUp = () => {
       r.stop();
       runner.current = null;
+      // Tell the server the raid was abandoned (an empty replay never finishes).
+      if (ticket) online.finishRaid(ticket.raidId, encodeInputs([])).catch(() => undefined);
       setScreen(plan.returnTo === 'editor' ? { kind: 'editor' } : { kind: 'home' });
     };
     const btn = document.getElementById('btn-restart');
@@ -116,7 +174,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     };
     // The raid restarts only when a new raid screen (new seed) is set.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen.kind === 'raid' ? screen.seed : -1]);
+  }, [screen.kind === 'raid' ? screen.seed : -1, screen.kind === 'raid' ? screen.ticket?.raidId : null]);
 
   useEffect(() => {
     const onResize = () => {
@@ -131,19 +189,60 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     return <ProfileScreen onDone={() => setScreen({ kind: 'home' })} canCancel={!!profile} />;
   }
 
+  const back = (plan: RaidPlan) => setScreen(plan.returnTo === 'editor' ? { kind: 'editor' } : { kind: 'home' });
+
   switch (screen.kind) {
     case 'home':
-      return <HomeScreen profile={profile} onEdit={() => setScreen({ kind: 'editor' })} onRaid={startRaid} onProfiles={() => setScreen({ kind: 'profiles' })} />;
+      return (
+        <HomeScreen
+          profile={profile}
+          onEdit={() => setScreen({ kind: 'editor' })}
+          onRaid={(p) => void startRaid(p)}
+          onProfiles={() => setScreen({ kind: 'profiles' })}
+          onFriends={() => setScreen({ kind: 'friends' })}
+        />
+      );
+    case 'friends':
+      return <OnlineScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
     case 'editor':
       return (
         <EditorScreen
           key={profile.id}
           castle={profile.castle}
-          onSave={(c) => store.update(profile.id, (p) => ({ ...p, castle: c }))}
-          onTest={(c, startRoom) => startRaid({ mode: 'test', castle: c, title: `Test av ${c.name}`, startRoom, returnTo: 'editor' })}
-          onValidate={(c) => startRaid({ mode: 'validate', castle: { ...c, validation: null }, title: `Validering av ${c.name}`, returnTo: 'editor' })}
+          onSave={(c) => {
+            store.update(profile.id, (p) => ({ ...p, castle: c }));
+            if (online.on) online.pushCastle({ ...profile, castle: c }).catch(() => undefined);
+          }}
+          onTest={(c, startRoom) => void startRaid({ mode: 'test', castle: c, title: `Test av ${c.name}`, startRoom, returnTo: 'editor' })}
+          onValidate={(c) =>
+            void startRaid({ mode: 'validate', castle: { ...c, validation: null }, title: `Validering av ${c.name}`, returnTo: 'editor', online: { validate: true } })
+          }
           onClose={() => setScreen({ kind: 'home' })}
         />
+      );
+    case 'starting':
+      return (
+        <div className="screen-center">
+          <div className="card">
+            <h2>Gjør klar raidet …</h2>
+            <p>{screen.plan.title}</p>
+          </div>
+        </div>
+      );
+    case 'start-failed':
+      return (
+        <div className="screen-center">
+          <div className="card">
+            <h2>Fikk ikke startet raidet</h2>
+            <p>{screen.message}</p>
+            <button className="primary" onClick={() => void startRaid(screen.plan, true)}>
+              Spill uten nett
+            </button>
+            <button className="secondary" onClick={() => back(screen.plan)}>
+              Tilbake
+            </button>
+          </div>
+        </div>
       );
     case 'raid':
       return null;
@@ -153,8 +252,9 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           plan={screen.plan}
           result={screen.result}
           validated={screen.validated}
-          onAgain={() => startRaid(screen.plan)}
-          onBack={() => setScreen(screen.plan.returnTo === 'editor' ? { kind: 'editor' } : { kind: 'home' })}
+          check={screen.check}
+          onAgain={() => void startRaid(screen.plan)}
+          onBack={() => back(screen.plan)}
         />
       );
   }

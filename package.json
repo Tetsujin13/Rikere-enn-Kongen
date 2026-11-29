@@ -7,9 +7,11 @@
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:server": "vite build --config vite.server.config.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
@@ -25,5 +27,5 @@
   },
   "private": true,
   "type": "module",
-  "description": "Rikere enn Kongen – bygg slott, plyndre venner og AI-slott, bli rikere enn kongen."
+  "description": "Rikere enn Kongen \u2013 bygg slott, plyndre venner og AI-slott, bli rikere enn kongen."
 }

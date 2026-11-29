@@ -48,7 +48,10 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
 src/game/          Three.js renderer, controls, HUD, sound (browser only)
 src/app/           raid runner (fixed-step loop around sim + renderer)
 src/meta/          local save (several player profiles per device), daily AI castles (web worker)
-src/ui/            React screens: profiles, home, castle editor, result
+src/ui/            React screens: profiles, home, castle editor, result, friends
+src/net/           online client (Supabase): accounts, friends, raid tickets, raid log
+src/server/        server-side raid start/finish (replays inputs), bundled for edge functions
+supabase/          SQL migrations + RLS, edge functions, RLS tests (see docs/SUPABASE.md)
 tests/             Vitest
 ```
 
@@ -78,3 +81,10 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   the same for everyone on a level, built in a web worker. Best stars per castle are kept.
   Tested on 1000 seeds. The autopilot got smarter (paths around blockers, breaks barricades
   and barrels, no dithering at pillars) and bodies slide round doorway corners.
+- **M5 – Online:** done. Supabase backend: anonymous accounts (optionally linked to an e-mail),
+  players and castles synced, friends by six-letter code, friends' validated castles as raid
+  targets, and raid log with kid-safe reactions (preset emoji and phrases only). Raids are
+  server-checked: `start-raid` picks the seed and snapshots the castle, `finish-raid` replays
+  the recorded inputs with the same simulation and only that result counts (also validation).
+  Cooldown of 3 raids per castle per 8 h. Column grants keep gold, crowns and validation
+  server-only. Setup guide: [docs/SUPABASE.md](docs/SUPABASE.md). Offline play is unchanged.

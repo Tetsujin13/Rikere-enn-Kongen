@@ -21,6 +21,9 @@ export interface Profile {
   createdAt: number;
   /** Best result per raided castle (castle key → record). */
   records?: Record<string, RaidRecord>;
+  /** Online: the player's id on the server and friend code. */
+  remoteId?: string | undefined;
+  friendCode?: string | undefined;
 }
 
 export interface SaveData {

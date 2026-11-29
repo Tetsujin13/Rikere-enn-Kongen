@@ -1,0 +1,13 @@
+# Supabase CLI config for Rikere enn Kongen. See docs/SUPABASE.md.
+project_id = "rikere-enn-kongen"
+
+[auth]
+enabled = true
+# Kids play without e-mail: anonymous sign-in, optionally linked to an e-mail later.
+enable_anonymous_sign_ins = true
+
+[functions.start-raid]
+verify_jwt = true
+
+[functions.finish-raid]
+verify_jwt = true
