@@ -6,6 +6,12 @@
 import { starterCastle } from '../core/building';
 import type { Castle, ClassId, ProfileType } from '../core/types';
 
+export interface RaidRecord {
+  stars: number;
+  bestTimeMs: number | null;
+  tries: number;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -13,6 +19,8 @@ export interface Profile {
   classId: ClassId;
   castle: Castle;
   createdAt: number;
+  /** Best result per raided castle (castle key → record). */
+  records?: Record<string, RaidRecord>;
 }
 
 export interface SaveData {
@@ -86,6 +94,18 @@ class Store {
   update(id: string, change: (p: Profile) => Profile): void {
     this.data = { ...this.data, profiles: this.data.profiles.map((p) => (p.id === id ? change(p) : p)) };
     this.persist();
+  }
+
+  recordRaid(id: string, castleKey: string, stars: number, timeMs: number, won: boolean): void {
+    this.update(id, (p) => {
+      const prev = p.records?.[castleKey];
+      const rec: RaidRecord = {
+        stars: Math.max(prev?.stars ?? 0, stars),
+        bestTimeMs: won ? Math.min(prev?.bestTimeMs ?? Infinity, timeMs) : (prev?.bestTimeMs ?? null),
+        tries: (prev?.tries ?? 0) + 1,
+      };
+      return { ...p, records: { ...p.records, [castleKey]: rec } };
+    });
   }
 
   deleteProfile(id: string): void {

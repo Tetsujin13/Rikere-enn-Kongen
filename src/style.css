@@ -1198,3 +1198,27 @@ button:disabled {
     width: calc(50% - 3px);
   }
 }
+
+.mini-stars {
+  font-size: 14px;
+  letter-spacing: 1px;
+  margin-left: 4px;
+}
+
+.mini-stars .on {
+  color: var(--gold);
+}
+
+.mini-stars .off {
+  color: rgba(255, 255, 255, 0.2);
+}
+
+.target small.tag {
+  display: block;
+  font-style: italic;
+  opacity: 0.8;
+}
+
+.target small {
+  display: block;
+}
