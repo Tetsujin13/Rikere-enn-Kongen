@@ -1,0 +1,98 @@
+// Local save: several player profiles on one device (a family can share a
+// tablet). Kept in localStorage; everything still works if storage is
+// blocked, it just isn't remembered. The online backend (M5) syncs the same
+// shapes.
+
+import { starterCastle } from '../core/building';
+import type { Castle, ClassId, ProfileType } from '../core/types';
+
+export interface Profile {
+  id: string;
+  name: string;
+  type: ProfileType;
+  classId: ClassId;
+  castle: Castle;
+  createdAt: number;
+}
+
+export interface SaveData {
+  version: 1;
+  profiles: Profile[];
+  activeId: string | null;
+}
+
+const KEY = 'rek-save-v1';
+type Listener = (data: SaveData) => void;
+
+function emptySave(): SaveData {
+  return { version: 1, profiles: [], activeId: null };
+}
+
+class Store {
+  private data: SaveData;
+  private listeners = new Set<Listener>();
+
+  constructor() {
+    this.data = this.load();
+  }
+
+  private load(): SaveData {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return emptySave();
+      const parsed = JSON.parse(raw) as SaveData;
+      if (parsed.version !== 1 || !Array.isArray(parsed.profiles)) return emptySave();
+      return parsed;
+    } catch {
+      return emptySave();
+    }
+  }
+
+  private persist(): void {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(this.data));
+    } catch {
+      /* storage blocked or full: keep playing from memory */
+    }
+    for (const l of this.listeners) l(this.data);
+  }
+
+  get snapshot(): SaveData {
+    return this.data;
+  }
+
+  get active(): Profile | null {
+    return this.data.profiles.find((p) => p.id === this.data.activeId) ?? null;
+  }
+
+  subscribe(l: Listener): () => void {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+
+  createProfile(name: string, type: ProfileType): Profile {
+    const id = `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+    const profile: Profile = { id, name, type, classId: 'knight', castle: starterCastle(id, `${name}s borg`), createdAt: Date.now() };
+    this.data = { ...this.data, profiles: [...this.data.profiles, profile], activeId: id };
+    this.persist();
+    return profile;
+  }
+
+  setActive(id: string): void {
+    this.data = { ...this.data, activeId: id };
+    this.persist();
+  }
+
+  update(id: string, change: (p: Profile) => Profile): void {
+    this.data = { ...this.data, profiles: this.data.profiles.map((p) => (p.id === id ? change(p) : p)) };
+    this.persist();
+  }
+
+  deleteProfile(id: string): void {
+    const profiles = this.data.profiles.filter((p) => p.id !== id);
+    this.data = { ...this.data, profiles, activeId: profiles[0]?.id ?? null };
+    this.persist();
+  }
+}
+
+export const store = new Store();

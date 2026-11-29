@@ -53,7 +53,7 @@ export class Hud {
     private projector: ScreenProjector,
   ) {
     this.root.classList.remove('hidden');
-    this.target.textContent = `Mål ${formatClock(sim.targetTimeMs)} · Grense ${formatClock(sim.timeLimitMs)}`;
+    this.target.textContent = sim.castle.validation ? `Mål ${formatClock(sim.targetTimeMs)} · Grense ${formatClock(sim.timeLimitMs)}` : `Ingen mål ennå · Grense ${formatClock(sim.timeLimitMs)}`;
     this.limitTarget.style.left = `${(sim.targetTimeMs / sim.timeLimitMs) * 100}%`;
     this.banner.classList.add('hidden');
     this.floaters.innerHTML = '';
