@@ -13,12 +13,20 @@
       <div id="hud" class="hidden">
         <div class="hud-top-left">
           <div class="hp"><div class="hp-fill"></div><span class="hp-text"></span></div>
-          <div class="stats"><span class="gold">0</span> gull · <span class="deaths">0</span> døde</div>
+          <div class="stats"><span class="gold">0</span> gull · <span class="deaths">0</span> døde · <span class="potions">3</span> drikker</div>
         </div>
         <div class="hud-top-center">
           <div class="timer">0:00.0</div>
           <div class="target">Mål 0:30 · Grense 1:00</div>
           <div class="limit"><div class="limit-fill"></div><div class="limit-target"></div></div>
+        </div>
+        <div class="boss-bar hidden">
+          <div class="boss-name"></div>
+          <div class="boss-hp"><div class="boss-hp-fill"></div></div>
+        </div>
+        <div class="hud-bottom-left-pc">
+          <div class="pc-skill"><b class="skill-name">Virvel</b> <span class="skill-state">klar</span> · E / høyreklikk</div>
+          <div class="pc-skill">Dash <span class="dash-state">klar</span> · mellomrom · Drikk Q</div>
         </div>
         <div class="hud-top-right">
           <button class="icon-btn" id="btn-restart" title="Start på nytt">↻</button>
@@ -27,7 +35,9 @@
         <div id="touch-controls" class="hidden">
           <div id="stick-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
           <div id="buttons">
+            <button id="btn-potion" class="action small">Drikk<span class="count">3</span></button>
             <button id="btn-dash" class="action small">Dash<span class="cd"></span></button>
+            <button id="btn-skill" class="action mid"><span class="label">Evne</span><span class="cd"></span></button>
             <button id="btn-attack" class="action big">Slag</button>
           </div>
         </div>

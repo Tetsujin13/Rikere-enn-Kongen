@@ -5,11 +5,53 @@
 
 export type Rotation = 0 | 90 | 180 | 270;
 
-export type RoomTemplateId = 'entrance' | 'corridor' | 'corner' | 'hall' | 'treasure';
+export type RoomTemplateId =
+  | 'entrance'
+  | 'treasure'
+  | 'corridor'
+  | 'corner'
+  | 'hall'
+  | 'tjunction'
+  | 'cross'
+  | 'pillarhall'
+  | 'bridge'
+  | 'maze'
+  | 'arena'
+  | 'dining'
+  | 'longhall';
 
-/** M1 content. More monsters and traps arrive in M2. */
-export type MonsterId = 'snotling';
-export type TrapId = 'spikes';
+export type MonsterId =
+  | 'snotling'
+  | 'skeleton_archer'
+  | 'troll'
+  | 'shaman'
+  | 'bomb_beetle'
+  | 'shield_guard'
+  | 'fire_imp'
+  | 'mimic'
+  // Final bosses: exactly one stands in the treasure room and seals the vault.
+  | 'troll_chieftain'
+  | 'snot_king'
+  | 'fire_witch';
+
+export const BOSS_IDS = ['troll_chieftain', 'snot_king', 'fire_witch'] as const;
+export type BossId = (typeof BOSS_IDS)[number];
+export const isBossId = (id: MonsterId): id is BossId => (BOSS_IDS as readonly string[]).includes(id);
+
+export type TrapId =
+  | 'spikes'
+  | 'flamethrower'
+  | 'slime'
+  | 'barricade'
+  | 'hamster_wheel'
+  | 'arrow_trap'
+  | 'bear_trap'
+  | 'powder_barrel'
+  /** Bonus chest: sealed while an elite monster in the same room is alive. */
+  | 'bonus_chest';
+
+/** The weapon type picks the class (see design doc "Helten: våpenet er klassen"). */
+export type ClassId = 'knight' | 'hunter';
 
 export interface TilePos {
   x: number;
@@ -17,13 +59,20 @@ export interface TilePos {
 }
 
 export type Placement =
-  | { id: string; kind: 'monster'; type: MonsterId; tile: TilePos }
+  | {
+      id: string;
+      kind: 'monster';
+      type: MonsterId;
+      tile: TilePos;
+      /** Elite: a stronger mid-way boss with an extra ability. Guards bonus chests in its room. */
+      elite?: boolean;
+    }
   | { id: string; kind: 'trap'; type: TrapId; tile: TilePos; rotation?: Rotation };
 
 export interface RoomInstance {
   id: string;
   template: RoomTemplateId;
-  /** Position on the macro grid (0..CASTLE_CELLS-1). */
+  /** Top-left cell of the room's footprint on the macro grid, after rotation. */
   cell: TilePos;
   rotation: Rotation;
   /** Tile coordinates are local to the template, before rotation. */
@@ -37,7 +86,7 @@ export interface Validation {
   structureHash: string;
   bpAtValidation: number;
   targetTimeMs: number;
-  /** Monsters the owner did not kill while validating start asleep (M2). */
+  /** Monsters the owner did not kill while validating start asleep. */
   sleepingPlacementIds: string[];
 }
 

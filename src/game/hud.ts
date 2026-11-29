@@ -1,6 +1,6 @@
-// DOM heads-up display: health, timer, gold, cooldowns and floating numbers.
+// DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
-import { HERO } from '../core/content';
+import { CLASSES, DASH, ELITE, MONSTERS } from '../core/content';
 import { TICK_RATE } from '../core/rules';
 import type { RaidSim, SimEvent } from '../core/sim/raidSim';
 
@@ -28,13 +28,25 @@ export class Hud {
   private hpText = $('.hp-text');
   private gold = $('.stats .gold');
   private deaths = $('.stats .deaths');
+  private potions = $('.stats .potions');
   private timer = $('.timer');
   private target = $('.target');
   private limitFill = $('.limit-fill');
   private limitTarget = $('.limit-target');
   private banner = $('.banner');
   private dashCd = $('#btn-dash .cd');
+  private skillCd = $('#btn-skill .cd');
+  private skillLabel = $('#btn-skill .label');
+  private potionCount = $('#btn-potion .count');
+  private potionBtn = $<HTMLButtonElement>('#btn-potion');
+  private skillName = $('.skill-name');
+  private skillState = $('.skill-state');
+  private dashState = $('.dash-state');
   private floaters = $('#floaters');
+  private bossBar = $('.boss-bar');
+  private bossName = $('.boss-name');
+  private bossFill = $('.boss-hp-fill');
+  private bossShown = -1;
 
   constructor(
     private sim: RaidSim,
@@ -45,19 +57,65 @@ export class Hud {
     this.limitTarget.style.left = `${(sim.targetTimeMs / sim.timeLimitMs) * 100}%`;
     this.banner.classList.add('hidden');
     this.floaters.innerHTML = '';
+    const skill = CLASSES[sim.hero.classId].skill.name;
+    this.skillLabel.textContent = skill;
+    this.skillName.textContent = skill;
   }
 
   handleEvents(events: SimEvent[]): void {
     const sim = this.sim;
+    const h = sim.hero;
     for (const e of events) {
-      if (e.type === 'heroHit') this.float(sim.hero.x, sim.hero.y, `−${e.amount}`, 'hurt');
-      if (e.type === 'monsterHit') {
-        const m = sim.monsters[e.id];
-        if (m) this.float(m.x, m.y, `${e.amount}`, '');
-      }
-      if (e.type === 'monsterDied') {
-        const m = sim.monsters[e.id];
-        if (m) this.float(m.x, m.y - 0.4, `+${e.gold} gull`, 'gold');
+      switch (e.type) {
+        case 'heroHit':
+          this.float(h.x, h.y, `−${e.amount}`, 'hurt');
+          break;
+        case 'monsterHit': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y, e.blocked ? `${e.amount} blokkert` : `${e.amount}`, e.blocked ? 'blocked' : '');
+          break;
+        }
+        case 'monsterDied': {
+          const m = sim.monsters[e.id];
+          if (m && e.gold > 0) this.float(m.x, m.y - 0.4, `+${e.gold} gull`, 'gold');
+          break;
+        }
+        case 'potion':
+          this.float(h.x, h.y, `+${e.amount}`, 'heal');
+          break;
+        case 'heroRooted':
+          this.float(h.x, h.y - 0.4, 'Fanget!', 'hurt');
+          break;
+        case 'mimicRevealed': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 0.4, 'En mimik!', 'hurt');
+          break;
+        }
+        case 'bossPattern': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 0.8, `${e.name}!`, 'boss');
+          break;
+        }
+        case 'enraged': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 0.8, 'Raseri!', 'boss');
+          break;
+        }
+        case 'chestOpened': {
+          const t = sim.traps[e.id];
+          if (t) this.float(t.tx + 0.5, t.ty, `+${e.gold} gull`, 'gold');
+          break;
+        }
+        case 'vaultSealed': {
+          const b = sim.monsters[e.boss];
+          if (b) this.float(h.x, h.y - 0.6, `Forseglet! Beseir ${MONSTERS[b.type].name}`, 'seal');
+          break;
+        }
+        case 'vaultOpened':
+          this.float(sim.map.vault.x, sim.map.vault.y, 'Seglet er brutt!', 'gold');
+          break;
+        default:
+          break;
       }
     }
   }
@@ -65,10 +123,14 @@ export class Hud {
   update(): void {
     const sim = this.sim;
     const h = sim.hero;
-    this.hpFill.style.width = `${(h.hp / HERO.maxHp) * 100}%`;
-    this.hpText.textContent = `${h.hp} / ${HERO.maxHp}`;
+    const cls = CLASSES[h.classId];
+    this.hpFill.style.width = `${(h.hp / h.maxHp) * 100}%`;
+    this.hpText.textContent = `${h.hp} / ${h.maxHp}`;
     this.gold.textContent = String(sim.roomGold);
     this.deaths.textContent = String(sim.deaths);
+    this.potions.textContent = String(h.potions);
+    this.potionCount.textContent = String(h.potions);
+    this.potionBtn.disabled = h.potions === 0;
 
     const ms = sim.elapsedMs;
     this.timer.textContent = formatTime(ms);
@@ -76,8 +138,14 @@ export class Hud {
     this.timer.classList.toggle('danger', sim.timeLimitMs - ms < 10_000);
     this.limitFill.style.width = `${Math.min(100, (ms / sim.timeLimitMs) * 100)}%`;
 
-    const dashTotal = HERO.dash.cooldown * TICK_RATE;
+    const dashTotal = DASH.cooldown * TICK_RATE;
+    const skillTotal = cls.skill.cooldown * TICK_RATE;
     this.dashCd.style.height = `${(h.dashCooldown / dashTotal) * 100}%`;
+    this.skillCd.style.height = `${(h.skillCooldown / skillTotal) * 100}%`;
+    this.setState(this.skillState, h.skillCooldown);
+    this.setState(this.dashState, h.dashCooldown);
+
+    this.updateBossBar();
 
     if (h.dead && sim.status === 'running') {
       this.banner.textContent = `Du falt! Tilbake om ${Math.ceil(h.respawnTicks / TICK_RATE)} …`;
@@ -85,6 +153,40 @@ export class Hud {
     } else {
       this.banner.classList.add('hidden');
     }
+  }
+
+  /** Big bar for the final boss, or for an elite fighting the hero in its room. */
+  private updateBossBar(): void {
+    const sim = this.sim;
+    const h = sim.hero;
+    const target =
+      sim.monsters.find((m) => m.boss && m.mode !== 'dead' && m.aware) ??
+      sim.monsters.find((m) => m.elite && m.mode !== 'dead' && m.aware && m.homeRoom === h.room) ??
+      null;
+    if (!target) {
+      this.bossBar.classList.add('hidden');
+      this.bossShown = -1;
+      return;
+    }
+    if (this.bossShown !== target.id) {
+      this.bossShown = target.id;
+      const name = MONSTERS[target.type].name;
+      this.bossName.innerHTML = '';
+      this.bossName.append(target.elite ? `${ELITE.namePrefix} ${name}` : name);
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = target.boss ? 'sluttboss' : 'elite';
+      this.bossName.append(tag);
+    }
+    this.bossBar.classList.remove('hidden');
+    this.bossBar.classList.toggle('enraged', target.enraged);
+    this.bossFill.style.width = `${(target.hp / target.maxHp) * 100}%`;
+  }
+
+  private setState(el: HTMLElement, cooldownTicks: number): void {
+    const ready = cooldownTicks === 0;
+    el.textContent = ready ? 'klar' : `${Math.ceil(cooldownTicks / TICK_RATE)} s`;
+    el.classList.toggle('ready', ready);
   }
 
   private float(x: number, y: number, text: string, cls: string): void {
@@ -100,5 +202,6 @@ export class Hud {
 
   hide(): void {
     this.root.classList.add('hidden');
+    this.bossBar.classList.add('hidden');
   }
 }

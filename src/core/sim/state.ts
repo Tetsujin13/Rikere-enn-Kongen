@@ -1,0 +1,167 @@
+// Plain state objects for the raid simulation. Numbers only, so the whole
+// state can be hashed, compared and (later) sent to the server.
+
+import type { ClassId, MonsterId, TrapId } from '../types';
+
+export type RaidStatus = 'running' | 'won' | 'lost';
+
+export interface HeroState {
+  classId: ClassId;
+  x: number;
+  y: number;
+  /** Facing, unit vector. */
+  fx: number;
+  fy: number;
+  hp: number;
+  maxHp: number;
+  attackCooldown: number;
+  /** Ticks left of the swing/shot animation (for the renderer). */
+  swingTicks: number;
+  skillCooldown: number;
+  /** Ticks left of the Whirl spin. */
+  whirlTicks: number;
+  whirlHitsDone: number;
+  dashCooldown: number;
+  dashTicks: number;
+  dashX: number;
+  dashY: number;
+  invulnerableTicks: number;
+  dead: boolean;
+  respawnTicks: number;
+  room: number;
+  checkpointX: number;
+  checkpointY: number;
+  potions: number;
+  potionCooldown: number;
+  slowTicks: number;
+  rootTicks: number;
+}
+
+export type MonsterMode = 'idle' | 'dormant' | 'chase' | 'windup' | 'recover' | 'fuse' | 'dead';
+
+export interface MonsterState {
+  id: number;
+  placementId: string;
+  type: MonsterId;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  mode: MonsterMode;
+  aware: boolean;
+  /** Not killed while the owner validated: barely notices anything until hit. */
+  asleep: boolean;
+  modeTicks: number;
+  attackCooldown: number;
+  fx: number;
+  fy: number;
+  slowTicks: number;
+  rootTicks: number;
+  /** Where a lobbed fireball will land (set at windup start). */
+  aimX: number;
+  aimY: number;
+  pulseTicks: number;
+  /** Mid-way boss: stronger, stays in its room, guards bonus chests. */
+  elite: boolean;
+  /** Final boss: seals the vault while alive. */
+  boss: boolean;
+  /** Below half HP: faster attacks. */
+  enraged: boolean;
+  /** Room it was placed in; elites and bosses never leave it. */
+  homeRoom: number;
+  /** Where it was placed; elites and bosses walk back here when the hero leaves their room. */
+  spawnX: number;
+  spawnY: number;
+  /** Boss pattern being wound up, or −1. */
+  pattern: number;
+  /** Ticks left on each boss pattern's cooldown. */
+  cooldowns: number[];
+  /** Boss charge: ticks left, direction, and whether it already hit. */
+  chargeTicks: number;
+  chargeX: number;
+  chargeY: number;
+  chargeHit: boolean;
+  /** Hidden minion waiting to be summoned by a boss (counts as dead until then). */
+  reserve: boolean;
+}
+
+export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone' | 'open';
+
+export interface TrapState {
+  id: number;
+  placementId: string;
+  type: TrapId;
+  tx: number;
+  ty: number;
+  dirX: number;
+  dirY: number;
+  /** Tick offset so neighbouring traps alternate. */
+  phase: number;
+  hp: number;
+  mode: TrapMode;
+  timer: number;
+  /** Hamster wheel: offset along its axis and travel direction (+1 / −1). */
+  wheelPos: number;
+  wheelDir: number;
+  wheelMin: number;
+  wheelMax: number;
+  /** Flamethrower: the tiles its flame reaches. */
+  flameTiles: number[];
+  /**
+   * Last tick (or cycle) each target was hit: index 0 = hero, 1.. = monsters.
+   * Stops one spike or one wheel pass from hitting the same target twice.
+   */
+  lastHit: Int32Array;
+}
+
+export type ProjectileKind = 'arrow' | 'bolt' | 'fireball' | 'trap_arrow' | 'snot';
+
+export interface Projectile {
+  id: number;
+  kind: ProjectileKind;
+  fromHero: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  ticksLeft: number;
+  /** Fireballs explode when they reach (tx, ty). */
+  tx: number;
+  ty: number;
+  blastRadius: number;
+  /** Slows the hero on hit, in ticks (boss snot). */
+  slowTicks: number;
+}
+
+export type SimEvent =
+  | { type: 'swing' }
+  | { type: 'shot'; from: 'hero' | 'monster' | 'trap'; id: number }
+  | { type: 'skill' }
+  | { type: 'dash' }
+  | { type: 'potion'; amount: number }
+  | { type: 'heroHit'; amount: number; source: 'monster' | 'trap' | 'blast' }
+  | { type: 'heroRooted' }
+  | { type: 'monsterHit'; id: number; amount: number; blocked: boolean }
+  | { type: 'monsterHealed'; id: number; amount: number }
+  | { type: 'monsterWindup'; id: number }
+  | { type: 'monsterAggro'; id: number }
+  | { type: 'monsterDied'; id: number; gold: number }
+  | { type: 'mimicRevealed'; id: number }
+  | { type: 'trapHit'; id: number }
+  | { type: 'trapTriggered'; id: number }
+  | { type: 'trapDestroyed'; id: number }
+  | { type: 'explosion'; x: number; y: number; radius: number }
+  | { type: 'slam'; x: number; y: number; radius: number }
+  | { type: 'bossPattern'; id: number; pattern: number; name: string }
+  | { type: 'enraged'; id: number }
+  | { type: 'monsterSpawned'; id: number }
+  | { type: 'blink'; id: number; fromX: number; fromY: number }
+  | { type: 'chestOpened'; id: number; gold: number }
+  | { type: 'vaultSealed'; boss: number }
+  | { type: 'vaultOpened' }
+  | { type: 'heroDied' }
+  | { type: 'heroRespawned' }
+  | { type: 'roomEntered'; room: number }
+  | { type: 'won' }
+  | { type: 'lost' };

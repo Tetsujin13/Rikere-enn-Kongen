@@ -19,8 +19,10 @@ Add `?bot` to the URL to let the autopilot play the raid.
 
 ## Controls
 
-- **PC:** WASD/arrows to move, mouse to aim, left click (or J) to strike, Space/Shift to dash.
-- **Tablet:** joystick on the left, *Slag* and *Dash* on the right. Strikes aim automatically.
+- **PC:** WASD/arrows to move, mouse to aim, left click (or J) to attack, E or right click for the
+  class skill, Space/Shift to dash, Q to drink a potion.
+- **Tablet:** joystick on the left, *Slag*, *Evne*, *Dash* and *Drikk* on the right. Attacks and
+  skills aim automatically.
 
 ## Structure
 
@@ -29,10 +31,16 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
   types.ts         Castle, RoomInstance, Placement … the data contract
   content.ts       hero, monster and trap numbers
   rules.ts         tick rate, time limit, stars
-  rooms.ts         room templates (13 × 13 tiles, rotatable)
+  rooms.ts         13 room templates (cells of 13 × 13 tiles, 1 × 1 or 2 × 1, rotatable)
   castleMap.ts     Castle → tile map + playability checks
   rng.ts           seeded RNG + hash
   sim/             deterministic raid simulation at 20 Hz
+    raidSim.ts       state, damage, explosions, blockers, flow field
+    heroLogic.ts     movement, dash, potions, attacks and skills
+    monsterLogic.ts  melee, archer, lobber, healer, bomber, guard, mimic
+    trapLogic.ts     spikes, flamethrower, slime, barricade, wheel, arrows, bear trap, barrel
+    bossLogic.ts     final bosses: attack patterns, telegraphs, enrage, summons
+    projectileLogic.ts
   bot.ts           autopilot (tests now, AI-castle target times later)
   castles/demo.ts  the M1 test castle
 src/game/          Three.js renderer, controls, HUD (browser only)
@@ -43,5 +51,12 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
 
 ## Milestone status
 
-- **M1 – Raid prototype:** done. One castle (4 rooms), Knight with strike and dash,
-  snotlings, spikes, timer, stars, respawn. Placeholder models; KayKit models come next.
+- **M1 – Raid prototype:** done. Knight with strike and dash, snotlings, spikes, timer,
+  stars, respawn.
+- **M2 – Full content:** done. 8 monsters, 8 traps, 13 room templates (incl. 2 × 1 Longhall),
+  two classes picked by weapon (Knight: Sverdslag + Virvel, Hunter: Pil + Flerskudd), dash,
+  3 potions, sleeping monsters, a 14-room demo castle that uses everything. Placeholder
+  models; KayKit models come later.
+- **Bosses:** the vault is sealed until the final boss in the treasure room is dead
+  (Trollhøvdingen, Snørrkongen or Ildheksa, three attack patterns each, enraged below half HP).
+  Any monster can be an elite mid-way boss that guards the bonus chests in its room.

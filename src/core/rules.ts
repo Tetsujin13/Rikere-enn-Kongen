@@ -6,6 +6,9 @@ import type { ProfileType } from './types';
 export const TICK_RATE = 20;
 export const TICK_SECONDS = 1 / TICK_RATE;
 
+/** Seconds → whole simulation ticks. */
+export const ticks = (seconds: number): number => Math.round(seconds * TICK_RATE);
+
 export const RULES = {
   minTimeLimitSeconds: 60,
   /** Time limit = max(min, factor × target time). Factor follows the attacker's profile. */
@@ -13,6 +16,10 @@ export const RULES = {
   respawnDelaySeconds: 3,
   /** Distance from the vault's centre that counts as reaching it. */
   treasureReach: 1.2,
+  /** Invulnerability after respawning. */
+  respawnInvulnerableSeconds: 1,
+  /** Sleeping monsters only notice a hero this close (or when hit). */
+  sleepingAggroRange: 1.5,
 } as const;
 
 export function timeLimitSeconds(targetTimeMs: number, profile: ProfileType): number {
