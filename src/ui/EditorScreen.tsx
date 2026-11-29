@@ -19,6 +19,7 @@ import { CELL_TILES, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../core/rooms';
 import { BOSS_IDS, isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type RoomTemplateId, type Rotation, type TrapId } from '../core/types';
 import { DIRECTIONAL, drawCastle, drawRoom, MONSTER_STYLE, placementLabel, TRAP_STYLE } from './editorDraw';
 import { sfx } from '../game/sound';
+import { lockedInCastle, UNLOCKS, type UnlockId } from '../core/economy';
 
 type Tool =
   | { kind: 'select' }
@@ -29,8 +30,11 @@ type Tool =
 
 export interface EditorProps {
   castle: Castle;
-  /** Gold-unlocked monster and trap types; undefined = everything (before the economy). */
+  /** Gold-unlocked monster and trap types; undefined = everything. */
   unlocked?: Set<string>;
+  gold?: number;
+  /** Buy an unlock; resolves when done. */
+  onUnlock?: (id: UnlockId) => Promise<void>;
   onSave: (c: Castle) => void;
   onTest: (c: Castle, startRoom: number) => void;
   onValidate: (c: Castle) => void;
@@ -41,7 +45,7 @@ const NORMAL_MONSTERS = (Object.keys(MONSTERS) as MonsterId[]).filter((id) => !i
 const TRAP_IDS = Object.keys(TRAPS) as TrapId[];
 const rotateBy = (r: Rotation): Rotation => ((r + 90) % 360) as Rotation;
 
-export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onValidate, onClose }: EditorProps) {
+export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, onSave, onTest, onValidate, onClose }: EditorProps) {
   const [castle, setCastle] = useState<Castle>(initial);
   const [dirty, setDirty] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -60,8 +64,38 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
   const room = castle.rooms.find((r) => r.id === roomId) ?? null;
   const limits = heartLimits(castle.heartLevel);
   const bp = castleBuildPoints(castle);
-  const problems = useMemo(() => castleProblems(castle), [castle]);
+  const problems = useMemo(() => {
+    const list = castleProblems(castle);
+    const locked = unlocked ? lockedInCastle(castle, [...unlocked]) : [];
+    if (locked.length > 0) list.push(`Slottet bruker noe du ikke har låst opp: ${locked.map((id) => (id === 'elite' ? 'eliter' : id in MONSTERS ? MONSTERS[id as MonsterId].name : TRAPS[id as TrapId].name)).join(', ')}.`);
+    return list;
+  }, [castle, unlocked]);
   const state = validationState(castle);
+  const isLocked = (id: UnlockId) => !!unlocked && !unlocked.has(id);
+  const lockText = (id: UnlockId) => (castle.heartLevel < UNLOCKS[id].heart ? `krever hjerte ${UNLOCKS[id].heart}` : `${UNLOCKS[id].gold} 💰`);
+  /** Picking a locked item offers to buy it. Returns true if it's usable now. */
+  const ensureUnlocked = (id: UnlockId, name: string): boolean => {
+    if (!isLocked(id)) return true;
+    const rule = UNLOCKS[id];
+    if (castle.heartLevel < rule.heart) {
+      setMessage(`${name} krever hjertenivå ${rule.heart}.`);
+      return false;
+    }
+    if (gold < rule.gold) {
+      setMessage(`${name} koster ${rule.gold} gull. Du har ${gold}.`);
+      return false;
+    }
+    if (onUnlock && window.confirm(`Låse opp ${name} for ${rule.gold} gull?`)) {
+      onUnlock(id).then(
+        () => {
+          setMessage(`${name} er låst opp!`);
+          sfx.fanfare();
+        },
+        (e: unknown) => setMessage(e instanceof Error ? e.message : String(e)),
+      );
+    }
+    return false;
+  };
 
   const change = (next: Castle) => {
     setCastle(next);
@@ -124,7 +158,7 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
     if (cx < 0 || cy < 0 || cx > 5 || cy > 5) return;
     const hit = roomAtCell(cx, cy);
     if (tool.kind === 'room' && !hit) {
-      if (castle.rooms.length >= limits.maxRooms) return setMessage(`Maks ${limits.maxRooms} rom på hjertnivå ${castle.heartLevel}.`);
+      if (castle.rooms.length >= limits.maxRooms) return setMessage(`Maks ${limits.maxRooms} rom på hjertenivå ${castle.heartLevel}.`);
       const newRoom: RoomInstance = { id: newId('r'), template: tool.template, cell: { x: cx, y: cy }, rotation: tool.rotation, placements: [] };
       if (!roomFits(castle, newRoom)) return setMessage('Rommet får ikke plass der.');
       if (tool.template === 'treasure' && castle.rooms.some((r) => r.template === 'treasure')) return setMessage('Slottet har allerede et skattkammer.');
@@ -169,7 +203,8 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
       return;
     }
     if (tool.kind === 'room') return;
-    if (unlocked && !unlocked.has(tool.type)) return setMessage('Denne er ikke låst opp ennå.');
+    if (isLocked(tool.type)) return setMessage('Denne er ikke låst opp ennå.');
+    if (tool.kind === 'monster' && tool.elite && isLocked('elite')) return setMessage('Eliter er ikke låst opp ennå.');
     // Final boss: replaces the current one.
     if (tool.kind === 'monster' && isBossId(tool.type)) {
       if (room.template !== 'treasure') return setMessage('Sluttbossen må stå i skattkammeret.');
@@ -389,21 +424,26 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
                 <input
                   type="checkbox"
                   checked={tool.kind === 'monster' && tool.elite}
-                  onChange={(e) => tool.kind === 'monster' && setTool({ ...tool, elite: e.target.checked })}
+                  onChange={(e) => {
+                    if (tool.kind !== 'monster') return;
+                    if (e.target.checked && !ensureUnlocked('elite', 'Eliter')) return;
+                    setTool({ ...tool, elite: e.target.checked });
+                  }}
                   disabled={tool.kind !== 'monster' || isBossId(tool.type)}
                 />
-                Elite (×{ELITE.buildPointFactor} BP, vokter bonuskister i rommet)
+                Elite (×{ELITE.buildPointFactor} BP, vokter bonuskister i rommet){isLocked('elite') ? ` · låst (${lockText('elite')})` : ''}
               </label>
               {NORMAL_MONSTERS.map((id) => (
                 <PaletteItem
                   key={id}
                   on={tool.kind === 'monster' && tool.type === id}
-                  locked={!!unlocked && !unlocked.has(id)}
+                  locked={isLocked(id)}
+                  lockText={lockText(id)}
                   color={MONSTER_STYLE[id].color}
                   label={MONSTER_STYLE[id].label}
                   name={MONSTERS[id].name}
                   detail={`${MONSTERS[id].buildPoints} BP · ${MONSTERS[id].description}`}
-                  onClick={() => setTool({ kind: 'monster', type: id, elite: tool.kind === 'monster' ? tool.elite : false })}
+                  onClick={() => ensureUnlocked(id, MONSTERS[id].name) && setTool({ kind: 'monster', type: id, elite: tool.kind === 'monster' ? tool.elite : false })}
                 />
               ))}
               <p className="hint">Sluttboss (bare i skattkammeret, gratis):</p>
@@ -411,12 +451,13 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
                 <PaletteItem
                   key={id}
                   on={tool.kind === 'monster' && tool.type === id}
-                  locked={false}
+                  locked={isLocked(id)}
+                  lockText={lockText(id)}
                   color={MONSTER_STYLE[id].color}
                   label={MONSTER_STYLE[id].label}
                   name={MONSTERS[id].name}
                   detail={MONSTERS[id].description}
-                  onClick={() => setTool({ kind: 'monster', type: id, elite: false })}
+                  onClick={() => ensureUnlocked(id, MONSTERS[id].name) && setTool({ kind: 'monster', type: id, elite: false })}
                 />
               ))}
             </div>
@@ -434,13 +475,14 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
                 <PaletteItem
                   key={id}
                   on={tool.kind === 'trap' && tool.type === id}
-                  locked={!!unlocked && !unlocked.has(id)}
+                  locked={isLocked(id)}
+                  lockText={lockText(id)}
                   color={TRAP_STYLE[id].color}
                   label={TRAP_STYLE[id].label}
                   name={TRAPS[id].name}
                   detail={`${TRAPS[id].buildPoints} BP · ${TRAPS[id].description}`}
                   square
-                  onClick={() => setTool({ kind: 'trap', type: id, rotation: tool.kind === 'trap' ? tool.rotation : 0 })}
+                  onClick={() => ensureUnlocked(id, TRAPS[id].name) && setTool({ kind: 'trap', type: id, rotation: tool.kind === 'trap' ? tool.rotation : 0 })}
                 />
               ))}
             </div>
@@ -531,7 +573,7 @@ export function EditorScreen({ castle: initial, unlocked, onSave, onTest, onVali
   );
 }
 
-function PaletteItem(props: { on: boolean; locked: boolean; color: string; label: string; name: string; detail: string; square?: boolean; onClick: () => void }) {
+function PaletteItem(props: { on: boolean; locked: boolean; lockText?: string; color: string; label: string; name: string; detail: string; square?: boolean; onClick: () => void }) {
   return (
     <button className={`item ${props.on ? 'on' : ''} ${props.locked ? 'locked' : ''}`} onClick={props.onClick}>
       <span className={`swatch ${props.square ? 'sq' : ''}`} style={{ background: props.color }}>
@@ -540,7 +582,7 @@ function PaletteItem(props: { on: boolean; locked: boolean; color: string; label
       <span className="item-text">
         <b>
           {props.name}
-          {props.locked ? ' · låst' : ''}
+          {props.locked ? ` · 🔒 ${props.lockText ?? ''}` : ''}
         </b>
         <small>{props.detail}</small>
       </span>

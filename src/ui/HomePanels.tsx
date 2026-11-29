@@ -1,0 +1,188 @@
+// Home screen panels: treasury (gold, mine, heart), leaderboard, getting started.
+
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { MAX_HEART_LEVEL, heartLimits } from '../core/building';
+import { heartUpgradeCost, mineAmount, mineCapacity, mineRate } from '../core/economy';
+import { sfx } from '../game/sound';
+import { store, type Profile } from '../meta/store';
+import { collectMine, isShielded, markTutorial, upgradeHeart } from '../meta/wallet';
+import { online, type LeaderRow } from '../net/online';
+
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+function timeLeft(ms: number): string {
+  const m = Math.ceil(ms / 60_000);
+  return m >= 60 ? `${Math.floor(m / 60)} t ${m % 60} min` : `${m} min`;
+}
+
+export function TreasuryPanel({ profile }: { profile: Profile }) {
+  const now = useNow(5000);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const heart = profile.castle.heartLevel;
+  const mined = mineAmount(profile.mineCollectedAt, now, heart);
+  const cap = mineCapacity(heart);
+  const cost = heartUpgradeCost(heart);
+  const next = heart < MAX_HEART_LEVEL ? heartLimits(heart + 1) : null;
+
+  const run = (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setMessage(null);
+    fn().then(
+      () => setBusy(false),
+      (e: unknown) => {
+        setBusy(false);
+        setMessage(e instanceof Error ? e.message : String(e));
+      },
+    );
+  };
+
+  return (
+    <section className="panel">
+      <h2>Skattkammeret</h2>
+      <div className="wallet">
+        <span className="gold-big">💰 {profile.gold}</span>
+        <span className="crowns-big">👑 {profile.crowns}</span>
+      </div>
+      <p className="dim small">30 % av gullet er alltid trygt. Den som raider deg tar en del av resten, men du mister bare halvparten av det de får.</p>
+      {isShielded(profile, now) && <p className="status live">🛡️ Skjold i {timeLeft((profile.shieldUntil ?? now) - now)} – ingen kan raide deg.</p>}
+
+      <div className="mine">
+        <div className="mine-bar">
+          <div className="mine-fill" style={{ width: `${Math.min(100, (mined / cap) * 100)}%` }} />
+        </div>
+        <div className="mine-row">
+          <span>
+            ⛏️ Gruva: {mined}/{cap} ({mineRate(heart)}/t)
+          </span>
+          <button
+            className="go small"
+            disabled={busy || mined <= 0}
+            onClick={() =>
+              run(async () => {
+                const got = await collectMine(profile);
+                if (got > 0) sfx.coin();
+                markTutorial(profile, 'mine');
+              })
+            }
+          >
+            Samle
+          </button>
+        </div>
+      </div>
+
+      <div className="mine-row">
+        <span>
+          ❤️ Hjertenivå {heart}
+          {next && (
+            <small className="dim">
+              {' '}
+              → {next.maxRooms} rom, {next.buildPoints} BP
+            </small>
+          )}
+        </span>
+        {cost !== null ? (
+          <button
+            className="go small"
+            disabled={busy || profile.gold < cost}
+            onClick={() => {
+              if (window.confirm(`Oppgradere hjertet til nivå ${heart + 1} for ${cost} gull?`)) run(() => upgradeHeart(profile).then(() => sfx.fanfare()));
+            }}
+          >
+            {cost} 💰
+          </button>
+        ) : (
+          <span className="dim small">Toppnivå</span>
+        )}
+      </div>
+      {message && <p className="check bad">{message}</p>}
+    </section>
+  );
+}
+
+export function LeaderboardPanel({ profile }: { profile: Profile }) {
+  const save = useSyncExternalStore(
+    (l) => store.subscribe(l),
+    () => store.snapshot,
+  );
+  const net = useSyncExternalStore(
+    (l) => online.subscribe(l),
+    () => online.status,
+  );
+  const [rows, setRows] = useState<LeaderRow[] | null>(null);
+  useEffect(() => {
+    if (net.kind !== 'on') {
+      setRows(null);
+      return;
+    }
+    let live = true;
+    online.leaderboard(profile).then(
+      (r) => live && setRows(r),
+      () => live && setRows(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [net.kind, profile.id, profile.crowns]);
+
+  const list: LeaderRow[] =
+    rows ??
+    [...save.profiles]
+      .sort((a, b) => b.crowns - a.crowns || a.name.localeCompare(b.name))
+      .map((p) => ({ playerId: p.id, name: p.name, crowns: p.crowns, heartLevel: p.castle.heartLevel, isMe: p.id === profile.id }));
+
+  return (
+    <section className="panel">
+      <h2>Rangering</h2>
+      <p className="dim small">{rows ? 'Deg, vennene dine og familien.' : 'Spillerne på denne enheten.'} Kroner får du for raid og for slott som holder stand.</p>
+      <ol className="leaders">
+        {list.slice(0, 10).map((r, i) => (
+          <li key={r.playerId} className={r.isMe ? 'me' : ''}>
+            <span className="rank">{i === 0 ? '👑' : i + 1}</span>
+            <span className="who">{r.name}</span>
+            <span className="dim small">❤️{r.heartLevel}</span>
+            <b>{r.crowns}</b>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+const STEPS: { id: string; text: string }[] = [
+  { id: 'raid', text: 'Vinn et raid – prøv Prøveborgen eller et AI-slott' },
+  { id: 'mine', text: 'Samle gull fra gruva' },
+  { id: 'build', text: 'Bygg om slottet ditt og lagre' },
+  { id: 'validate', text: 'Valider slottet så andre kan raide det' },
+];
+
+export function GettingStarted({ profile }: { profile: Profile }) {
+  if (profile.tutorial.includes('hidden')) return null;
+  const done = STEPS.filter((s) => profile.tutorial.includes(s.id)).length;
+  if (done === STEPS.length) return null;
+  return (
+    <section className="panel wide getting-started">
+      <h2>
+        Kom i gang <small className="dim">{done}/{STEPS.length}</small>
+      </h2>
+      <p className="dim small">Kongen er rik. Du er det ikke – ennå. Raid slott, fyll skattkammeret og bygg et slott som får vennene dine til å gråte.</p>
+      <ul>
+        {STEPS.map((s) => (
+          <li key={s.id} className={profile.tutorial.includes(s.id) ? 'done' : ''}>
+            {profile.tutorial.includes(s.id) ? '✔' : '○'} {s.text}
+          </li>
+        ))}
+      </ul>
+      <button className="link" onClick={() => markTutorial(profile, 'hidden')}>
+        Skjul
+      </button>
+    </section>
+  );
+}
