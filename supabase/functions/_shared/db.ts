@@ -195,6 +195,17 @@ export class SupabaseRaidDb {
     return !!data;
   }
 
+  async questClaims(playerId: string) {
+    const { data } = await this.sb.from('players').select('quest_claims').eq('id', playerId).maybeSingle();
+    return (data?.quest_claims as string[] | undefined) ?? [];
+  }
+
+  async claimQuest(playerId: string, key: string) {
+    const { data, error } = await this.sb.rpc('claim_quest', { p: playerId, quest: key });
+    if (error) throw error;
+    return !!data;
+  }
+
   async setValidation(playerId: string, version: number, validation: unknown) {
     const { data, error } = await this.sb.from('castles').update({ validation }).eq('player_id', playerId).eq('version', version).select('player_id');
     if (error) throw error;

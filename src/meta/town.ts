@@ -21,6 +21,7 @@ import {
 } from '../core/hero/weapons';
 import { online } from '../net/online';
 import { store, type Profile } from './store';
+import { recordQuestEvent } from './quests';
 
 const latest = (p: Profile) => store.snapshot.profiles.find((x) => x.id === p.id) ?? p;
 const useServer = (p: Profile) => online.on && !!latest(p).remoteId;
@@ -54,6 +55,7 @@ export async function forge(profile: Profile, nodeId: string, fromUid: string): 
   if (useServer(p)) {
     const res = await online.town(p, { action: 'forge', nodeId, fromUid });
     if (!res.item) throw new Error('Smeden fant ikke noe.');
+    recordQuestEvent(p, { kind: 'forge' });
     return res.item;
   }
   const item = makeWeapon(forgeRng(p.id, p.forgeCounter), node, { level: Math.max(1, Math.min(20, heroLevel(p.hero) + 1)) });
@@ -65,6 +67,7 @@ export async function forge(profile: Profile, nodeId: string, fromUid: string): 
     forgeCounter: q.forgeCounter + 1,
     hero: { ...q.hero, items: [...q.hero.items.filter((i) => fromUid.startsWith('w-') || i.uid !== fromUid), item] },
   }));
+  recordQuestEvent(p, { kind: 'forge' });
   return item;
 }
 

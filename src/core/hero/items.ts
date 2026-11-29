@@ -192,6 +192,34 @@ export function rollItem(rng: Rng, level: number, rarity: Rarity, baseId?: strin
   return { base: base.id, name: suffix ? `${base.name} ${suffix}` : base.name, slot: base.slot, level, rarity, mods, teaches };
 }
 
+/** Final bosses' own loot: named pieces with fixed flavour (stats still roll). */
+export const BOSS_LOOT: Record<string, { base: string; name: string; teaches: string[] }[]> = {
+  troll_chieftain: [
+    { base: 'helm', name: 'Trollhøvdingens Krone', teaches: ['stoneskin'] },
+    { base: 'pauldrons', name: 'Skuldrene til en Høvding', teaches: ['brute'] },
+    { base: 'belt', name: 'Høvdingens Bukseseler', teaches: ['extra_potion'] },
+  ],
+  snot_king: [
+    { base: 'robe', name: 'Snørrkongens Kappe', teaches: ['heal'] },
+    { base: 'signet', name: 'Den Klissete Seglringen', teaches: ['gold_nose'] },
+    { base: 'slippers', name: 'Kongelige Slimtøfler', teaches: ['blink'] },
+  ],
+  fire_witch: [
+    { base: 'hat', name: 'Ildheksas Spisse Hatt', teaches: ['meteor'] },
+    { base: 'idol', name: 'Askedukken', teaches: ['meteor'] },
+    { base: 'cuffs', name: 'Glødende Mansjetter', teaches: ['haste'] },
+  ],
+};
+
+/** A boss's own piece: epic, at the given level. */
+export function rollBossItem(rng: Rng, boss: string, level: number): Omit<Item, 'uid'> | null {
+  const table = BOSS_LOOT[boss];
+  if (!table) return null;
+  const pickOne = table[Math.floor(rng.next() * table.length)]!;
+  const it = rollItem(rng, level, 'epic', pickOne.base);
+  return { ...it, name: pickOne.name, teaches: pickOne.teaches, tags: ['boss'] };
+}
+
 export function rollRarity(rng: Rng, luck: number): Rarity {
   const r = rng.next() / Math.max(0.2, luck);
   if (r < 0.01) return 'legendary';

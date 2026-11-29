@@ -313,6 +313,7 @@ class Online {
       let items = p.hero.items;
       if (res.removed) items = items.filter((i) => i.uid !== res.removed);
       if (res.item && !items.some((i) => i.uid === res.item!.uid)) items = [...items, res.item];
+      for (const it of res.items ?? []) if (!items.some((i) => i.uid === it.uid)) items = [...items, it];
       return { ...p, materials: res.town.materials, plans: res.town.plans, smithyLevel: res.town.smithyLevel, forgeCounter: res.town.forgeCounter, hero: { ...p.hero, items } };
     });
     return res;

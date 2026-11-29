@@ -41,6 +41,8 @@ export interface Profile {
   plans: string[];
   smithyLevel: number;
   forgeCounter: number;
+  /** Quest progress by quest key, and claimed keys (M9). */
+  quests: { progress: Record<string, number>; claimed: string[] };
 }
 
 /** The class follows the weapon in the active spec. */
@@ -65,6 +67,7 @@ function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'typ
     plans: [],
     smithyLevel: 1,
     forgeCounter: 0,
+    quests: { progress: {}, claimed: [] },
     ...p,
   } as Profile;
 }
@@ -144,6 +147,7 @@ class Store {
       plans: [],
       smithyLevel: 1,
       forgeCounter: 0,
+      quests: { progress: {}, claimed: [] },
     };
     this.data = { ...this.data, profiles: [...this.data.profiles, profile], activeId: id };
     this.persist();

@@ -169,4 +169,21 @@ do $$ begin
   if (select count(*) from player_items) <> 0 then raise exception 'B sees A items'; end if;
 end $$;
 reset role;
+do $$ begin
+  if not claim_quest((select id from players where name = 'Anna'), 's:s1') then raise exception 'first claim should work'; end if;
+  if claim_quest((select id from players where name = 'Anna'), 's:s1') then raise exception 'second claim should fail'; end if;
+end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+  begin
+    update players set quest_claims = '{}';
+    raise exception 'client claims update should fail';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform claim_quest((select id from players where name = 'Anna'), 's:s2');
+    raise exception 'client claim_quest should fail';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
 select 'RLS OK' as result;

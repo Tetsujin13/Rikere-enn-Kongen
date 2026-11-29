@@ -5,7 +5,7 @@ import { CLASSES, MONSTERS } from '../content';
 import { createRng } from '../rng';
 import { CLASS_IDS, type ClassId } from '../types';
 import { ABILITIES, ABILITY_SLOTS, isActive, usableBy, type AbilityKind, type ActiveAbility, type Effect } from './abilities';
-import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollItem, rollRarity, STARTER_WEAPONS, type EquipSlot, type Item } from './items';
+import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollBossItem, rollItem, rollRarity, STARTER_WEAPONS, type EquipSlot, type Item } from './items';
 import { addMods, levelMods, resolveStats, type HeroStats, type StatMods } from './stats';
 import { weaponProblem } from './weapons';
 import { MAX_LEVEL, pointsAvailable, talentMods, talentProblems, type TalentPoints } from './talents';
@@ -218,7 +218,11 @@ export interface RaidFacts {
   killedBp: number;
   bossKilled: boolean;
   chestsOpened: number;
+  /** Which monsters died (finds the boss for its own loot). */
+  killedTypes?: Partial<Record<string, number>>;
 }
+
+const BOSSES = ['troll_chieftain', 'snot_king', 'fire_witch'];
 
 export interface HeroGains {
   xp: number;
@@ -242,6 +246,15 @@ export function rollDrops(seed: number, f: RaidFacts, level: number): Item[] {
   count = Math.min(4, count);
   const luck = 1 + f.stars * 0.15 + (f.bossKilled ? 0.3 : 0);
   const items: Item[] = [];
+  // The final boss: a one in four chance of one of its own pieces.
+  const boss = f.bossKilled ? BOSSES.find((b) => (f.killedTypes?.[b] ?? 0) > 0) : undefined;
+  if (boss && rng.next() < 0.25) {
+    const unique = rollBossItem(rng, boss, Math.max(1, Math.min(MAX_LEVEL, level + 1)));
+    if (unique) {
+      items.push({ ...unique, uid: newUid(rng) });
+      count--;
+    }
+  }
   for (let i = 0; i < count; i++) {
     const itemLevel = Math.max(1, Math.min(MAX_LEVEL, level + (rng.next() < 0.3 ? 1 : 0)));
     items.push({ ...rollItem(rng, itemLevel, rollRarity(rng, luck)), uid: newUid(rng) });

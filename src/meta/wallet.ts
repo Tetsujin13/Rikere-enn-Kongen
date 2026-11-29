@@ -15,6 +15,7 @@ import {
 import type { RaidOutcome } from '../core/sim/raidSim';
 import { online } from '../net/online';
 import { store, type Profile } from './store';
+import { recordQuestEvent } from './quests';
 
 export interface Reward {
   gold: number;
@@ -33,11 +34,13 @@ export async function collectMine(profile: Profile): Promise<number> {
   const before = latest(profile).gold;
   if (useServer(profile)) {
     const row = await online.economy(profile, { action: 'collect' });
+    if (row.gold > before) recordQuestEvent(profile, { kind: 'mine' });
     return row.gold - before;
   }
   const now = Date.now();
   const amount = mineAmount(profile.mineCollectedAt, now, profile.castle.heartLevel);
   store.update(profile.id, (p) => ({ ...p, gold: p.gold + amount, mineCollectedAt: now }));
+  if (amount > 0) recordQuestEvent(profile, { kind: 'mine' });
   return amount;
 }
 

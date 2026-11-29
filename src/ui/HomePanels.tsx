@@ -6,6 +6,7 @@ import { heartUpgradeCost, mineAmount, mineCapacity, mineRate } from '../core/ec
 import { sfx } from '../game/sound';
 import { store, type Profile } from '../meta/store';
 import { collectMine, isShielded, markTutorial, upgradeHeart } from '../meta/wallet';
+import { currentQuests, questProgress } from '../meta/quests';
 import { online, type LeaderRow } from '../net/online';
 import { CLASSES } from '../core/content';
 import { buildLoadout, heroLevel, learningAbilities, xpForLevel } from '../core/hero/hero';
@@ -226,3 +227,53 @@ export function GettingStarted({ profile }: { profile: Profile }) {
   );
 }
 
+
+// ------------------------------------------------------------ quests on home
+
+export function QuestChip({ profile, onClick }: { profile: Profile; onClick: () => void }) {
+  const ready = currentQuests(profile).filter((q) => questProgress(profile, q.key) >= q.def.target && !profile.quests.claimed.includes(q.key)).length;
+  return (
+    <button className={`chip ${ready > 0 ? 'online' : ''}`} onClick={onClick}>
+      📜 Oppdrag{ready > 0 ? ` (${ready})` : ''}
+    </button>
+  );
+}
+
+const HUBERT_IDLE = [
+  'Visste du at Kongen har en egen stol bare for å telle gull? Den har puter. Gullputer.',
+  'Kongen sier han er rik fordi han jobber hardt. Han har ikke jobbet siden 1987.',
+  'Tips fra en narr: Bonuskister er bevoktet av eliter. Elitene er bevoktet av … ingen. Bare slå dem.',
+  'Kongens skattmester har to regnskap. Ett for Kongen, og ett som stemmer.',
+  'Hvis du dør i et raid, ikke tenk på det. Kongen har dødd tre ganger. På papiret. Av skattemessige årsaker.',
+  'Gubben Gnom selger tegninger billig. Ikke spør hvor han får dem fra. Det gjorde jeg. Han spurte hvor jeg fikk lua fra.',
+  'Bygg feller i døråpningene! Bare ikke foran inngangen. Folk må jo komme inn for å bli lurt.',
+];
+
+/** Hubert the jester: rivalry, nudges and gossip. */
+export function HubertBubble({ profile, onQuests }: { profile: Profile; onQuests: () => void }) {
+  const save = useSyncExternalStore(
+    (l) => store.subscribe(l),
+    () => store.snapshot,
+  );
+  const [i] = useState(() => Math.floor(Math.random() * HUBERT_IDLE.length));
+  const rival = save.profiles.filter((p) => p.id !== profile.id && p.crowns > profile.crowns).sort((a, b) => b.crowns - a.crowns)[0];
+  const story = currentQuests(profile).find((q) => q.kind === 'story');
+  let line = HUBERT_IDLE[i]!;
+  if (isShielded(profile)) line = 'Noen har vært innom slottet ditt og forsynt seg. Skjoldet er oppe – nå er det din tur til å forsyne deg.';
+  else if (rival) line = `${rival.name} har ${rival.crowns} kroner. Du har ${profile.crowns}. Jeg sier ikke noe. Jeg bare nevner det.`;
+  else if (story && questProgress(profile, story.key) === 0 && !profile.quests.claimed.length) line = 'Psst! Du der! Har du lyst til å bli rikere enn Kongen? Jeg har en plan. Den er nesten lovlig.';
+  return (
+    <section className="panel wide hubert">
+      <div className="npc">🃏</div>
+      <div>
+        <b>Hubert, hoffnarren</b>
+        <p className="npc-line">«{line}»</p>
+        {story && (
+          <button className="link" onClick={onQuests}>
+            Fortelling: {story.def.title}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

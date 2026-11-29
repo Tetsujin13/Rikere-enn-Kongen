@@ -9,6 +9,7 @@ import { RARITY_COLORS } from '../core/hero/items';
 import { MATERIALS, WEAPON_NODES, type MaterialDrops } from '../core/hero/weapons';
 import { MerchantPanel } from './TownScreen';
 import type { Profile } from '../meta/store';
+import type { ActiveQuest } from '../core/quests';
 
 function LootLine({ loot }: { loot: MaterialDrops | null }) {
   if (!loot) return null;
@@ -96,6 +97,7 @@ export function ResultCard({
   loot = null,
   merchant = null,
   profile,
+  questsDone = [],
   onAgain,
   onBack,
 }: {
@@ -108,6 +110,7 @@ export function ResultCard({
   loot?: MaterialDrops | null;
   merchant?: { seed: number; raidId: string | null } | null;
   profile?: Profile;
+  questsDone?: ActiveQuest[];
   onAgain: () => void;
   onBack: () => void;
 }) {
@@ -169,6 +172,7 @@ export function ResultCard({
         <RewardLine reward={reward} check={check} />
         <GainsLine gains={gains} />
         <LootLine loot={loot} />
+        {questsDone.length > 0 && <p className="level-up">📜 Oppdrag fullført: {questsDone.map((q) => q.def.title).join(', ')} – hent belønningen under Oppdrag.</p>}
         {merchant && profile && <MerchantPanel profile={profile} seed={merchant.seed} raidId={merchant.raidId} />}
         {plan.mode === 'raid' && !plan.recordKey?.startsWith('ai:') && !plan.recordKey?.startsWith('castle:') && <p className="dim small">Øvingsslott – ingen gull.</p>}
         <CheckLine check={check} />
