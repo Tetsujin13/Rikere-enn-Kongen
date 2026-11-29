@@ -16,7 +16,10 @@ import { store } from '../meta/store';
 import { online, type Ticket } from '../net/online';
 import { markTutorial, settleLocally, unlock, type Reward } from '../meta/wallet';
 import { applyHeroRaid } from '../meta/heroActions';
-import { raidLoadouts, type HeroGains } from '../core/hero/hero';
+import { heroLevel, raidLoadouts, type HeroGains } from '../core/hero/hero';
+import { applyLoot } from '../meta/town';
+import type { MaterialDrops } from '../core/hero/weapons';
+import { TownScreen } from './TownScreen';
 import { AI_PAID_TRIES } from '../core/economy';
 import { HeroScreen } from './HeroScreen';
 import { EditorScreen } from './EditorScreen';
@@ -46,11 +49,12 @@ type Screen =
   | { kind: 'home' }
   | { kind: 'friends' }
   | { kind: 'hero' }
+  | { kind: 'town' }
   | { kind: 'editor' }
   | { kind: 'starting'; plan: RaidPlan }
   | { kind: 'start-failed'; plan: RaidPlan; message: string }
   | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null }
-  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; reward: Reward | null; gains: HeroGains | null };
+  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; reward: Reward | null; gains: HeroGains | null; loot: MaterialDrops | null; merchant: { seed: number; raidId: string | null } | null };
 
 /** `?bot` in the URL lets the autopilot play: a demo mode and a test hook. */
 const BOT_MODE = new URLSearchParams(location.search).has('bot');
@@ -85,11 +89,15 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   useEffect(() => {
     if (net.kind !== 'on' || !activeId) return;
     const p = store.snapshot.profiles.find((x) => x.id === activeId);
-    if (p) online.economy(p, { action: 'state' }).catch(() => undefined);
+    if (p)
+      online
+        .economy(p, { action: 'state' })
+        .then(() => online.town(p, { action: 'state' }))
+        .catch(() => undefined);
   }, [net.kind, activeId]);
 
   // Attract mode behind the menus.
-  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'friends' || screen.kind === 'hero';
+  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'friends' || screen.kind === 'hero' || screen.kind === 'town';
   useEffect(() => {
     if (!wantPreview) return;
     const p = new PreviewRunner(gl, () => DEMO_CASTLE);
@@ -146,8 +154,10 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         }
         let reward: Reward | null = null;
         let gains: HeroGains | null = null;
+        let loot: MaterialDrops | null = null;
         if (plan.mode === 'raid') {
           const o = result.outcome;
+          loot = applyLoot(profile, o, seed, heroLevel(store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero));
           const key = plan.recordKey ?? '';
           const practice = !(key.startsWith('ai:') || key.startsWith('castle:')) || (key.startsWith('ai:') && (profile.records?.[key]?.tries ?? 0) >= AI_PAID_TRIES);
           gains = applyHeroRaid(profile, o, seed, practice, o.specsUsed);
@@ -160,7 +170,8 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         }
         if (validated) markTutorial(profile, 'validate');
         runner.current = null;
-        setScreen({ kind: 'result', plan, result, validated, reward, gains, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
+        const merchant = plan.mode === 'raid' && result.outcome.merchantMet ? { seed, raidId: ticket?.raidId ?? null } : null;
+        setScreen({ kind: 'result', plan, result, validated, reward, gains, loot, merchant, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
         if (ticket) {
           online.finishRaid(ticket.raidId, encodeInputs(result.inputs)).then(
             (res) => {
@@ -221,8 +232,11 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           onProfiles={() => setScreen({ kind: 'profiles' })}
           onFriends={() => setScreen({ kind: 'friends' })}
           onHero={() => setScreen({ kind: 'hero' })}
+          onTown={() => setScreen({ kind: 'town' })}
         />
       );
+    case 'town':
+      return <TownScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
     case 'hero':
       return <HeroScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
     case 'friends':
@@ -282,6 +296,9 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           check={screen.check}
           reward={screen.reward}
           gains={screen.gains}
+          loot={screen.loot}
+          merchant={screen.merchant}
+          profile={profile}
           onAgain={() => void startRaid(screen.plan)}
           onBack={() => back(screen.plan)}
         />

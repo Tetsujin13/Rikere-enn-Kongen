@@ -1,0 +1,149 @@
+// Server side of the town: smithy, forging, the shopkeeper and the wandering
+// merchant. Items the server creates go in a ledger, so selling and forging
+// can only use items that really were found, forged or bought.
+
+import { todayKey } from '../core/ai/generator';
+import { levelForXp } from '../core/hero/hero';
+import type { Item } from '../core/hero/items';
+import {
+  forgeProblem,
+  forgeRng,
+  makeWeapon,
+  merchantStock,
+  sellValue,
+  shopStock,
+  smithyUpgradeCost,
+  WEAPON_NODES,
+  type Offer,
+} from '../core/hero/weapons';
+import { EconomyError, type EconomyDb, type EconomyRow } from './economy';
+
+export interface TownRow {
+  materials: Record<string, number>;
+  plans: string[];
+  smithyLevel: number;
+  forgeCounter: number;
+}
+
+export interface TownPatch {
+  goldDelta?: number;
+  materialsDelta?: Record<string, number>;
+  addPlan?: string;
+  smithyLevel?: number;
+  bumpForge?: boolean;
+}
+
+export interface TownDb extends EconomyDb {
+  town(playerId: string): Promise<TownRow | null>;
+  /** Atomic; fails without changes if gold or a material would go below zero. */
+  applyTown(playerId: string, patch: TownPatch): Promise<TownRow>;
+  ledgerItem(playerId: string, uid: string): Promise<Item | null>;
+  ledgerAdd(playerId: string, items: Item[]): Promise<void>;
+  ledgerRemove(playerId: string, uid: string): Promise<boolean>;
+  /** For the merchant: the raid's seed, attacker, whether he was met, and what's been bought. */
+  merchantRaid(raidId: string): Promise<{ attackerId: string; seed: number; met: boolean; bought: string[] } | null>;
+  markMerchantBought(raidId: string, offerId: string): Promise<boolean>;
+}
+
+export type TownRequest =
+  | { playerId: string; action: 'state' }
+  | { playerId: string; action: 'upgrade-smithy' }
+  | { playerId: string; action: 'forge'; nodeId: string; fromUid: string }
+  | { playerId: string; action: 'buy'; day: string; offerId: string }
+  | { playerId: string; action: 'buy-merchant'; raidId: string; offerId: string }
+  | { playerId: string; action: 'sell'; uid: string };
+
+export interface TownResult {
+  economy: EconomyRow;
+  town: TownRow;
+  /** New item (forged or bought). */
+  item?: Item;
+  /** Item that left the inventory (forged from or sold). */
+  removed?: string;
+  plan?: string;
+}
+
+function negate(m: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, -v]));
+}
+
+async function buyOffer(db: TownDb, playerId: string, offer: Offer, eco: EconomyRow, town: TownRow): Promise<{ item?: Item; plan?: string }> {
+  if (eco.gold < offer.price) throw new EconomyError('not-enough', `Du trenger ${offer.price} gull.`);
+  if (offer.kind === 'plan' && offer.plan && town.plans.includes(offer.plan)) throw new EconomyError('invalid', 'Du har allerede den tegningen.');
+  await db.applyTown(playerId, {
+    goldDelta: -offer.price,
+    ...(offer.kind === 'material' && offer.material ? { materialsDelta: { [offer.material.id]: offer.material.count } } : {}),
+    ...(offer.kind === 'plan' && offer.plan ? { addPlan: offer.plan } : {}),
+  });
+  if (offer.kind === 'weapon' && offer.item) {
+    // A bought item gets its own uid, so buying the same offer twice gives two items.
+    const item = { ...offer.item, uid: `${offer.item.uid}-${playerId.slice(0, 6)}-${eco.gold}` };
+    await db.ledgerAdd(playerId, [item]);
+    return { item };
+  }
+  return offer.plan ? { plan: offer.plan } : {};
+}
+
+export async function townAction(db: TownDb, accountId: string, req: TownRequest, now: number): Promise<TownResult> {
+  if ((await db.playerAccount(req.playerId)) !== accountId) throw new EconomyError('forbidden', 'Ikke din spiller.');
+  const eco = await db.economy(req.playerId);
+  const town = await db.town(req.playerId);
+  if (!eco || !town) throw new EconomyError('forbidden', 'Ikke din spiller.');
+  const done = async (extra: Partial<TownResult> = {}): Promise<TownResult> => ({
+    economy: (await db.economy(req.playerId))!,
+    town: (await db.town(req.playerId))!,
+    ...extra,
+  });
+
+  switch (req.action) {
+    case 'state':
+      return done();
+    case 'upgrade-smithy': {
+      const cost = smithyUpgradeCost(town.smithyLevel);
+      if (cost === null) throw new EconomyError('invalid', 'Smia er allerede på toppnivå.');
+      if (eco.gold < cost) throw new EconomyError('not-enough', `Du trenger ${cost} gull.`);
+      await db.applyTown(req.playerId, { goldDelta: -cost, smithyLevel: town.smithyLevel + 1 });
+      return done();
+    }
+    case 'forge': {
+      const node = WEAPON_NODES[req.nodeId];
+      if (!node) throw new EconomyError('invalid', 'Ukjent våpen.');
+      const starter = req.fromUid.startsWith('w-');
+      const from = starter ? { uid: req.fromUid, base: `w_${({ knight: 'sword', hunter: 'bow', barbarian: 'axe', mage: 'staff' } as const)[req.fromUid.slice(2) as 'knight']}` } : await db.ledgerItem(req.playerId, req.fromUid);
+      if (!from) throw new EconomyError('invalid', 'Finner ikke våpenet du vil smi fra.');
+      const why = forgeProblem(node, from as Item, { gold: eco.gold, smithyLevel: town.smithyLevel, materials: town.materials, plans: town.plans });
+      if (why) throw new EconomyError(why.startsWith('Trenger') && why.includes('gull') ? 'not-enough' : 'invalid', why);
+      const item = makeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { level: Math.max(1, Math.min(20, levelForXp(eco.xp) + 1)) });
+      await db.applyTown(req.playerId, { goldDelta: -node.gold, materialsDelta: negate(node.materials), bumpForge: true });
+      if (!starter) await db.ledgerRemove(req.playerId, req.fromUid);
+      await db.ledgerAdd(req.playerId, [item]);
+      return done({ item, ...(starter ? {} : { removed: req.fromUid }) });
+    }
+    case 'buy': {
+      // Today's stock (allow yesterday's/tomorrow's date for time zones).
+      const age = Math.abs(now - Date.parse(`${req.day}T12:00:00Z`));
+      if (!(age < 36 * 3600_000)) throw new EconomyError('invalid', 'Den varen er utsolgt.');
+      const offer = shopStock(req.day, levelForXp(eco.xp)).find((o) => o.id === req.offerId);
+      if (!offer) throw new EconomyError('invalid', 'Den varen finnes ikke.');
+      return done(await buyOffer(db, req.playerId, offer, eco, town));
+    }
+    case 'buy-merchant': {
+      const raid = await db.merchantRaid(req.raidId);
+      if (!raid || raid.attackerId !== req.playerId || !raid.met) throw new EconomyError('invalid', 'Du møtte ikke Gubben Gnom i det raidet.');
+      if (raid.bought.includes(req.offerId)) throw new EconomyError('invalid', 'Allerede kjøpt.');
+      const offer = merchantStock(raid.seed, levelForXp(eco.xp), town.plans).find((o) => o.id === req.offerId);
+      if (!offer) throw new EconomyError('invalid', 'Den varen finnes ikke.');
+      if (!(await db.markMerchantBought(req.raidId, req.offerId))) throw new EconomyError('invalid', 'Allerede kjøpt.');
+      return done(await buyOffer(db, req.playerId, offer, eco, town));
+    }
+    case 'sell': {
+      const item = await db.ledgerItem(req.playerId, req.uid);
+      if (!item) throw new EconomyError('invalid', 'Den tingen kan ikke selges.');
+      if (!(await db.ledgerRemove(req.playerId, req.uid))) throw new EconomyError('invalid', 'Allerede solgt.');
+      await db.applyTown(req.playerId, { goldDelta: sellValue(item) });
+      return done({ removed: req.uid });
+    }
+  }
+}
+
+export { todayKey };

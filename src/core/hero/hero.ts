@@ -7,6 +7,7 @@ import { CLASS_IDS, type ClassId } from '../types';
 import { ABILITIES, ABILITY_SLOTS, isActive, usableBy, type AbilityKind, type ActiveAbility, type Effect } from './abilities';
 import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollItem, rollRarity, STARTER_WEAPONS, type EquipSlot, type Item } from './items';
 import { addMods, levelMods, resolveStats, type HeroStats, type StatMods } from './stats';
+import { weaponProblem } from './weapons';
 import { MAX_LEVEL, pointsAvailable, talentMods, talentProblems, type TalentPoints } from './talents';
 
 export interface Spec {
@@ -184,6 +185,12 @@ export function heroProblems(h: HeroData, level: number): string[] {
   if (h.dualSpec === false && h.activeSpec !== 0) out.push('Ugyldig spesialisering.');
   for (const it of h.items) {
     if (it.base.startsWith('w_') && it.uid.startsWith('w-')) continue; // starter weapons
+    if (it.slot === 'weapon') {
+      const wp = weaponProblem(it);
+      if (wp) out.push(wp);
+      if (it.level > level + 2) out.push(`${it.name} har for høyt nivå.`);
+      continue;
+    }
     const p = itemProblem(it, level);
     if (p) out.push(p);
   }

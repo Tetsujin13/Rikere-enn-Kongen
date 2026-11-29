@@ -8,12 +8,58 @@ import { TICK_RATE } from '../src/core/rules';
 import type { Validation } from '../src/core/types';
 import { finishRaid, RaidError, startRaid, type CastleRow, type GameDb, type PlayerRow, type RaidRow } from '../src/server/raids';
 import { economyAction, type EconomyPatch, type EconomyRow } from '../src/server/economy';
+import { townAction, type TownPatch, type TownRow } from '../src/server/town';
+import type { Item } from '../src/core/hero/items';
+import { merchantStock, shopStock, WEAPON_NODES } from '../src/core/hero/weapons';
 import { STARTER_UNLOCKS } from '../src/core/economy';
 import { newHero, raidLoadouts, type HeroData } from '../src/core/hero/hero';
 import type { Loadout } from '../src/core/hero/hero';
 
 class MemoryDb implements GameDb {
   eco = new Map<string, EconomyRow>();
+  towns = new Map<string, TownRow>();
+  ledger = new Map<string, Map<string, Item>>();
+  bought = new Map<string, string[]>();
+  async town(id: string) {
+    return this.towns.get(id) ?? null;
+  }
+  async applyTown(id: string, p: TownPatch) {
+    const t = this.towns.get(id)!;
+    const e = this.eco.get(id)!;
+    const materials = { ...t.materials };
+    for (const [k, v] of Object.entries(p.materialsDelta ?? {})) materials[k] = (materials[k] ?? 0) + v;
+    if (Object.values(materials).some((v) => v < 0) || e.gold + (p.goldDelta ?? 0) < 0) throw new Error('negative');
+    this.eco.set(id, { ...e, gold: e.gold + (p.goldDelta ?? 0) });
+    const next: TownRow = {
+      materials,
+      plans: p.addPlan && !t.plans.includes(p.addPlan) ? [...t.plans, p.addPlan] : t.plans,
+      smithyLevel: p.smithyLevel ?? t.smithyLevel,
+      forgeCounter: t.forgeCounter + (p.bumpForge ? 1 : 0),
+    };
+    this.towns.set(id, next);
+    return next;
+  }
+  async ledgerItem(id: string, uid: string) {
+    return this.ledger.get(id)?.get(uid) ?? null;
+  }
+  async ledgerAdd(id: string, items: Item[]) {
+    const m = this.ledger.get(id) ?? new Map<string, Item>();
+    for (const it of items) m.set(it.uid, it);
+    this.ledger.set(id, m);
+  }
+  async ledgerRemove(id: string, uid: string) {
+    return this.ledger.get(id)?.delete(uid) ?? false;
+  }
+  async merchantRaid(raidId: string) {
+    const r = this.raids.get(raidId) as (RaidRow & { outcome?: { merchantMet: boolean } }) | undefined;
+    return r ? { attackerId: r.attackerId, seed: r.seed, met: !!r.outcome?.merchantMet, bought: this.bought.get(raidId) ?? [] } : null;
+  }
+  async markMerchantBought(raidId: string, offerId: string) {
+    const list = this.bought.get(raidId) ?? [];
+    if (list.includes(offerId)) return false;
+    this.bought.set(raidId, [...list, offerId]);
+    return true;
+  }
   players = new Map<string, PlayerRow>();
   castles = new Map<string, CastleRow>();
   friends = new Set<string>();
@@ -41,9 +87,9 @@ class MemoryDb implements GameDb {
   async raidsSince(attackerId: string, ownerId: string | null, _ai: string | null, since: number) {
     return [...this.raids.values()].filter((r) => r.attackerId === attackerId && r.ownerId === ownerId && r.startedAt >= since).length;
   }
-  async finishRaid(id: string, patch: { status: RaidRow['status']; gold: number; finishedAt: number; stars: number | null }) {
+  async finishRaid(id: string, patch: { status: RaidRow['status']; gold: number; finishedAt: number; stars: number | null; outcome: unknown }) {
     const r = this.raids.get(id)!;
-    this.raids.set(id, { ...r, status: patch.status, gold: patch.gold, finishedAt: patch.finishedAt, stars: patch.stars ?? 0 } as typeof r);
+    this.raids.set(id, { ...r, status: patch.status, gold: patch.gold, finishedAt: patch.finishedAt, stars: patch.stars ?? 0, outcome: patch.outcome } as typeof r);
   }
   async setRaidGold(id: string, gold: number) {
     this.raids.set(id, { ...this.raids.get(id)!, gold });
@@ -90,6 +136,7 @@ function setup() {
   db.players.set('bo', { id: 'bo', accountId: 'acc2', name: 'Bo', profileType: 'junior', classId: 'hunter' });
   db.players.set('cy', { id: 'cy', accountId: 'acc3', name: 'Cy', profileType: 'standard', classId: 'knight' });
   for (const id of ['anna', 'bo', 'cy']) db.eco.set(id, { gold: 1000, crowns: 0, heartLevel: 1, unlocks: [...STARTER_UNLOCKS], mineCollectedAt: db.clock, shieldUntil: null, imported: false, xp: 0, dualSpec: false });
+  for (const id of ['anna', 'bo', 'cy']) db.towns.set(id, { materials: {}, plans: [], smithyLevel: 1, forgeCounter: 0 });
   for (const id of ['anna', 'bo', 'cy']) db.castles.set(id, { playerId: id, data: starterCastle(id, `${id}borg`), version: 1, validation: null });
   db.friends.add('bo|anna');
   db.friends.add('anna|bo');
@@ -265,5 +312,42 @@ describe('server raids', () => {
     await economyAction(db, 'acc1', { playerId: 'anna', action: 'buy-dual-spec' }, db.clock);
     const t2 = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: dual }, db.clock, () => 3);
     expect(t2.loadouts.map((l) => l.classId)).toEqual(['knight', 'hunter']);
+  });
+
+  it('forges, sells only ledger items, and sells shop stock', async () => {
+    const db = setup();
+    const node = WEAPON_NODES.k_iron!;
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    db.towns.set('anna', { ...db.towns.get('anna')!, materials: { ...node.materials } });
+    const forged = await townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-knight' }, db.clock);
+    expect(forged.item?.base).toBe('k_iron');
+    expect(forged.economy.gold).toBe(1000 - node.gold);
+    expect(forged.town.materials.scrap).toBe(0);
+    const sold = await townAction(db, 'acc1', { playerId: 'anna', action: 'sell', uid: forged.item!.uid }, db.clock);
+    expect(sold.economy.gold).toBeGreaterThan(1000 - node.gold);
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'sell', uid: forged.item!.uid }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'sell', uid: 'made-up' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    const mat = shopStock(day, 1).find((o) => o.kind === 'material');
+    if (mat) {
+      const r = await townAction(db, 'acc1', { playerId: 'anna', action: 'buy', day, offerId: mat.id }, db.clock);
+      expect(r.town.materials[mat.material!.id]).toBe(mat.material!.count);
+    }
+  });
+
+  it('only sells merchant wares to someone who met him', async () => {
+    const db = setup();
+    db.eco.set('anna', { ...db.eco.get('anna')!, gold: 100000 });
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    // Find a seed where the merchant shows up and the bot walks into him is luck; fake the outcome instead.
+    const a = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0) }, db.clock, () => 77);
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'buy-merchant', raidId: a.raidId, offerId: 'mat' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    const r = db.raids.get(a.raidId)!;
+    db.raids.set(a.raidId, { ...r, outcome: { merchantMet: true } } as typeof r);
+    const offer = merchantStock(77, 1, []).find((o) => o.id === 'mat')!;
+    const res = await townAction(db, 'acc1', { playerId: 'anna', action: 'buy-merchant', raidId: a.raidId, offerId: 'mat' }, db.clock);
+    expect(res.town.materials[offer.material!.id]).toBe(1);
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'buy-merchant', raidId: a.raidId, offerId: 'mat' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
   });
 });

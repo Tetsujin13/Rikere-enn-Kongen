@@ -146,6 +146,55 @@ export class SupabaseRaidDb {
     return { tries: rows.length, bestStars: rows.reduce((m: number, r: Row) => Math.max(m, r.stars ?? 0), 0) };
   }
 
+  // ---------------------------------------------------------- town
+
+  async town(playerId: string) {
+    const { data } = await this.sb.from('players').select('materials, plans, smithy_level, forge_counter').eq('id', playerId).maybeSingle();
+    return data ? { materials: data.materials ?? {}, plans: data.plans ?? [], smithyLevel: data.smithy_level, forgeCounter: data.forge_counter } : null;
+  }
+
+  async applyTown(playerId: string, p: Row) {
+    const { data, error } = await this.sb.rpc('apply_town', {
+      p: playerId,
+      gold_delta: p.goldDelta ?? 0,
+      materials_delta: p.materialsDelta ?? {},
+      add_plan: p.addPlan ?? null,
+      new_smithy: p.smithyLevel ?? null,
+      bump_forge: !!p.bumpForge,
+    });
+    if (error) throw Object.assign(new Error('Ikke nok gull eller materialer.'), { code: 'not-enough' });
+    const r = data as Row;
+    return { materials: r.materials ?? {}, plans: r.plans ?? [], smithyLevel: r.smithy_level, forgeCounter: r.forge_counter };
+  }
+
+  async ledgerItem(playerId: string, uid: string) {
+    const { data } = await this.sb.from('player_items').select('item').eq('player_id', playerId).eq('uid', uid).maybeSingle();
+    return data ? (data.item as Row as never) : null;
+  }
+
+  async ledgerAdd(playerId: string, items: Row[]) {
+    if (items.length === 0) return;
+    const { error } = await this.sb.from('player_items').upsert(items.map((item) => ({ player_id: playerId, uid: item.uid, item })));
+    if (error) throw error;
+  }
+
+  async ledgerRemove(playerId: string, uid: string) {
+    const { data, error } = await this.sb.from('player_items').delete().eq('player_id', playerId).eq('uid', uid).select('uid');
+    if (error) throw error;
+    return (data ?? []).length > 0;
+  }
+
+  async merchantRaid(raidId: string) {
+    const { data } = await this.sb.from('raids').select('attacker_id, seed, outcome, merchant_bought').eq('id', raidId).maybeSingle();
+    return data ? { attackerId: data.attacker_id, seed: Number(data.seed), met: !!data.outcome?.merchantMet, bought: data.merchant_bought ?? [] } : null;
+  }
+
+  async markMerchantBought(raidId: string, offerId: string) {
+    const { data, error } = await this.sb.rpc('mark_merchant_bought', { raid: raidId, offer: offerId });
+    if (error) throw error;
+    return !!data;
+  }
+
   async setValidation(playerId: string, version: number, validation: unknown) {
     const { data, error } = await this.sb.from('castles').update({ validation }).eq('player_id', playerId).eq('version', version).select('player_id');
     if (error) throw error;

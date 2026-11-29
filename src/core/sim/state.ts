@@ -177,6 +177,7 @@ export type SimEvent =
   | { type: 'swapInterrupted' }
   | { type: 'noKraft' }
   | { type: 'crit'; id: number }
+  | { type: 'merchantMet' }
   | { type: 'dash' }
   | { type: 'potion'; amount: number }
   | { type: 'heroHit'; amount: number; source: 'monster' | 'trap' | 'blast' }

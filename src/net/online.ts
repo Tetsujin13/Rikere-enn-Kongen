@@ -6,6 +6,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { RaidOutcome } from '../core/sim/raidSim';
 import type { Castle, Validation } from '../core/types';
 import type { EconomyRow, RaidSettlement } from '../server/economy';
+import type { TownRequest, TownResult } from '../server/town';
+import type { Item } from '../core/hero/items';
 import type { UnlockId } from '../core/economy';
 import type { HeroData, Loadout } from '../core/hero/hero';
 import { store, type Profile } from '../meta/store';
@@ -78,6 +80,8 @@ export interface FinishResult {
   gold: number;
   validation: Validation | null;
   settlement: RaidSettlement | null;
+  xp?: number;
+  loot?: { items: Item[]; materials: Record<string, number>; plans: string[] } | null;
 }
 
 export interface LeaderRow {
@@ -104,6 +108,8 @@ export function mirrorEconomy(profileId: string, row: EconomyRow): void {
     hero: { ...p.hero, xp: Math.max(p.hero.xp, row.xp ?? 0) },
   }));
 }
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 type Status = { kind: 'off' } | { kind: 'connecting' } | { kind: 'on'; userId: string; email: string | null } | { kind: 'error'; message: string };
 
@@ -297,6 +303,19 @@ class Online {
     const row = await this.invoke<EconomyRow>('economy', { playerId, ...call });
     mirrorEconomy(profile.id, row);
     return row;
+  }
+
+  async town(profile: Profile, call: DistributiveOmit<TownRequest, 'playerId'>): Promise<TownResult> {
+    const playerId = await this.ensurePlayer(profile);
+    const res = await this.invoke<TownResult>('town', { playerId, ...call });
+    mirrorEconomy(profile.id, res.economy);
+    store.update(profile.id, (p) => {
+      let items = p.hero.items;
+      if (res.removed) items = items.filter((i) => i.uid !== res.removed);
+      if (res.item && !items.some((i) => i.uid === res.item!.uid)) items = [...items, res.item];
+      return { ...p, materials: res.town.materials, plans: res.town.plans, smithyLevel: res.town.smithyLevel, forgeCounter: res.town.forgeCounter, hero: { ...p.hero, items } };
+    });
+    return res;
   }
 
   async leaderboard(profile: Profile): Promise<LeaderRow[]> {

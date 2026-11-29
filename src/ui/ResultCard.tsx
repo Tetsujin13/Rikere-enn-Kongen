@@ -6,6 +6,31 @@ import type { Reward } from '../meta/wallet';
 import type { HeroGains } from '../core/hero/hero';
 import { ABILITIES } from '../core/hero/abilities';
 import { RARITY_COLORS } from '../core/hero/items';
+import { MATERIALS, WEAPON_NODES, type MaterialDrops } from '../core/hero/weapons';
+import { MerchantPanel } from './TownScreen';
+import type { Profile } from '../meta/store';
+
+function LootLine({ loot }: { loot: MaterialDrops | null }) {
+  if (!loot) return null;
+  const mats = Object.entries(loot.materials);
+  if (mats.length === 0 && loot.weapons.length === 0 && loot.plans.length === 0) return null;
+  return (
+    <div className="gains">
+      {mats.length > 0 && <p>Materialer: {mats.map(([id, n]) => `${n} × ${MATERIALS[id]?.name ?? id}`).join(', ')}</p>}
+      {loot.weapons.length > 0 && (
+        <p>
+          Våpen:{' '}
+          {loot.weapons.map((w) => (
+            <span key={w.uid} style={{ color: RARITY_COLORS[w.rarity] }}>
+              {w.name}{' '}
+            </span>
+          ))}
+        </p>
+      )}
+      {loot.plans.length > 0 && <p className="level-up">En tegning! {loot.plans.map((id) => WEAPON_NODES[id]?.name).join(', ')}</p>}
+    </div>
+  );
+}
 
 function GainsLine({ gains }: { gains: HeroGains | null }) {
   if (!gains || (gains.xp === 0 && gains.items.length === 0)) return null;
@@ -68,6 +93,9 @@ export function ResultCard({
   check,
   reward,
   gains = null,
+  loot = null,
+  merchant = null,
+  profile,
   onAgain,
   onBack,
 }: {
@@ -77,6 +105,9 @@ export function ResultCard({
   check: ServerCheck;
   reward: Reward | null;
   gains?: HeroGains | null;
+  loot?: MaterialDrops | null;
+  merchant?: { seed: number; raidId: string | null } | null;
+  profile?: Profile;
   onAgain: () => void;
   onBack: () => void;
 }) {
@@ -137,6 +168,8 @@ export function ResultCard({
         </div>
         <RewardLine reward={reward} check={check} />
         <GainsLine gains={gains} />
+        <LootLine loot={loot} />
+        {merchant && profile && <MerchantPanel profile={profile} seed={merchant.seed} raidId={merchant.raidId} />}
         {plan.mode === 'raid' && !plan.recordKey?.startsWith('ai:') && !plan.recordKey?.startsWith('castle:') && <p className="dim small">Øvingsslott – ingen gull.</p>}
         <CheckLine check={check} />
         <button className="primary" onClick={onAgain}>

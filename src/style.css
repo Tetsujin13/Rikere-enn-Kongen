@@ -1865,3 +1865,89 @@ button:disabled {
   display: block;
   color: var(--ink-dim);
 }
+
+/* ------------------------------------------------------------ town */
+
+.panel.narrow {
+  max-width: 980px;
+  margin: 0 auto 10px;
+}
+
+.forge-tree {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  max-width: 1100px;
+  margin: 10px auto;
+}
+
+@media (max-width: 900px) {
+  .forge-tree {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tier-label {
+  text-align: center;
+  font-weight: 800;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+
+.forge-node {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-edge);
+  background: linear-gradient(180deg, rgba(48, 32, 22, 0.92), rgba(30, 20, 14, 0.92));
+}
+
+.forge-node.owned {
+  border-color: var(--good);
+}
+
+.forge-node.unknown {
+  align-items: center;
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.forge-node.unknown b {
+  font-size: 30px;
+  color: var(--ink-dim);
+}
+
+.forge-node small {
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.forge-node small.desc {
+  color: var(--ink);
+  opacity: 0.85;
+}
+
+.forge-node small.ok,
+.ok.small {
+  color: var(--good);
+}
+
+.forge-node select {
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--ink);
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.merchant {
+  margin: 8px 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(122, 79, 160, 0.2);
+  border: 1px solid rgba(181, 138, 255, 0.5);
+  text-align: left;
+}
