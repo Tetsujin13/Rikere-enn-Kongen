@@ -30,6 +30,7 @@ supabase link --project-ref xxxx
 supabase db push                # lager tabeller, regler (RLS) og funksjoner
 supabase functions deploy start-raid
 supabase functions deploy finish-raid
+supabase functions deploy economy
 ```
 
 Serverfunksjonene får `SUPABASE_URL` og `SUPABASE_SERVICE_ROLE_KEY` automatisk fra Supabase.
@@ -68,8 +69,11 @@ Velg én av disse måtene:
 - Etterpå sender klienten alle tastetrykk (komprimert) til `finish-raid`. Serveren spiller raidet
   av igjen med den samme deterministiske simuleringen. Bare serverens resultat teller.
 - Et raid som leveres fortere enn det tar å spille, blir avvist.
-- Gull, kroner og validering kan bare skrives av serverfunksjonene. Kolonnetillatelsene i
-  databasen sperrer for alt annet.
+- Gull, kroner, hjertenivå, opplåsinger og validering kan bare skrives av serverfunksjonene.
+  Kolonnetillatelsene i databasen sperrer for alt annet. Serveren bruker sitt eget hjertenivå og
+  sine egne opplåsinger når den sjekker et slott.
+- Fremgang fra spill uten nett blir tatt med én gang, når spilleren kobler seg til første gang.
+  Det er begrenset til 5000 gull og hjertenivå 3.
 - Hver spiller kan raide det samme slottet høyst 3 ganger per 8 timer.
 
 ## Teste databasereglene lokalt

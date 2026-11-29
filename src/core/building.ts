@@ -85,7 +85,7 @@ export function castleProblems(c: Castle): string[] {
   const problems = [...map.errors];
   if (problems.length === 0 && trapsBlockVault(map)) problems.push('Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.');
   const limits = heartLimits(c.heartLevel);
-  if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertnivå ${c.heartLevel}.`);
+  if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertenivå ${c.heartLevel}.`);
   const bp = castleBuildPoints(c);
   if (bp > limits.buildPoints) problems.push(`For mange byggepoeng: ${bp} av maks ${limits.buildPoints}.`);
   for (const r of c.rooms) for (const p of r.placements) {

@@ -11,3 +11,6 @@ verify_jwt = true
 
 [functions.finish-raid]
 verify_jwt = true
+
+[functions.economy]
+verify_jwt = true

@@ -9,6 +9,8 @@ import { RULES, TICK_RATE } from '../core/rules';
 import { decodeInputs } from '../core/sim/input';
 import { RaidSim, type RaidOutcome } from '../core/sim/raidSim';
 import type { Castle, ClassId, ProfileType, Validation } from '../core/types';
+import { lockedInCastle } from '../core/economy';
+import { settleRaid, type EconomyDb, type RaidSettlement } from './economy';
 
 export interface PlayerRow {
   id: string;
@@ -53,13 +55,14 @@ export interface RaidDb {
   raidsSince(attackerId: string, ownerId: string | null, aiKey: string | null, since: number): Promise<number>;
   finishRaid(id: string, patch: { status: RaidRow['status']; outcome: RaidOutcome | null; stars: number | null; gold: number; finishedAt: number }): Promise<void>;
   setValidation(playerId: string, version: number, validation: Validation): Promise<boolean>;
-  /** Economy hook (M6): pay out gold to attacker and take from owner. */
-  settle?(raid: RaidRow, outcome: RaidOutcome): Promise<{ gold: number }>;
+  setRaidGold(id: string, gold: number): Promise<void>;
 }
+
+export type GameDb = RaidDb & EconomyDb;
 
 export class RaidError extends Error {
   constructor(
-    public code: 'not-found' | 'forbidden' | 'not-live' | 'invalid' | 'too-many' | 'bad-replay',
+    public code: 'not-found' | 'forbidden' | 'not-live' | 'invalid' | 'too-many' | 'bad-replay' | 'shielded',
     message: string,
   ) {
     super(message);
@@ -84,7 +87,7 @@ export interface StartRaidResponse {
   timeLimitSeconds: number | null;
 }
 
-export async function startRaid(db: RaidDb, accountId: string, req: StartRaidRequest, now: number, randomSeed: () => number): Promise<StartRaidResponse> {
+export async function startRaid(db: GameDb, accountId: string, req: StartRaidRequest, now: number, randomSeed: () => number): Promise<StartRaidResponse> {
   const me = await db.player(req.playerId);
   if (!me || me.accountId !== accountId) throw new RaidError('forbidden', 'Ikke din spiller.');
 
@@ -97,7 +100,11 @@ export async function startRaid(db: RaidDb, accountId: string, req: StartRaidReq
     const own = await db.castle(me.id);
     if (!own) throw new RaidError('not-found', 'Du har ikke noe slott ennå.');
     if (castleProblems(own.data).length > 0) throw new RaidError('invalid', 'Slottet har problemer som må rettes først.');
-    castle = { ...own.data, version: own.version, validation: null };
+    const eco = await db.economy(me.id);
+    castle = { ...own.data, version: own.version, validation: null, heartLevel: eco?.heartLevel ?? 1 };
+    if (castleProblems(castle).length > 0) throw new RaidError('invalid', 'Slottet bruker mer enn hjertenivået tillater.');
+    const locked = lockedInCastle(castle, eco?.unlocks ?? []);
+    if (locked.length > 0) throw new RaidError('invalid', `Slottet bruker ting du ikke har låst opp: ${locked.join(', ')}.`);
     mode = 'validate';
     ownerId = me.id;
   } else if (req.ownerId) {
@@ -105,8 +112,11 @@ export async function startRaid(db: RaidDb, accountId: string, req: StartRaidReq
     if (!(await db.mayRaid(me.id, req.ownerId))) throw new RaidError('forbidden', 'Dere er ikke venner.');
     const target = await db.castle(req.ownerId);
     if (!target) throw new RaidError('not-found', 'Slottet finnes ikke.');
-    castle = { ...target.data, version: target.version, validation: target.validation };
-    if (validationState(castle).kind === 'needs-validation' || castleProblems(castle).length > 0) throw new RaidError('not-live', 'Slottet er ikke live.');
+    const ownerEco = await db.economy(req.ownerId);
+    castle = { ...target.data, version: target.version, validation: target.validation, heartLevel: ownerEco?.heartLevel ?? 1 };
+    if (validationState(castle).kind === 'needs-validation' || castleProblems(castle).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0)
+      throw new RaidError('not-live', 'Slottet er ikke live.');
+    if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError('shielded', 'Slottet har skjold etter et raid. Prøv igjen senere.');
     ownerId = req.ownerId;
     const recent = await db.raidsSince(me.id, ownerId, null, now - RULES.raidCooldownHours * 3600_000);
     if (recent >= RULES.raidsPerCooldown) throw new RaidError('too-many', `Du har raidet dette slottet ${RULES.raidsPerCooldown} ganger nylig. Prøv igjen senere.`);
@@ -139,6 +149,7 @@ export interface FinishRaidResponse {
   status: RaidRow['status'];
   gold: number;
   validation: Validation | null;
+  settlement: RaidSettlement | null;
 }
 
 /** Replays a raid. Exported for tests and for the client to double-check itself. */
@@ -158,7 +169,7 @@ export function replay(raid: Pick<RaidRow, 'castleSnapshot' | 'seed' | 'profileT
   return sim;
 }
 
-export async function finishRaid(db: RaidDb, accountId: string, req: FinishRaidRequest, now: number): Promise<FinishRaidResponse> {
+export async function finishRaid(db: GameDb, accountId: string, req: FinishRaidRequest, now: number): Promise<FinishRaidResponse> {
   const raid = await db.raid(req.raidId);
   if (!raid) throw new RaidError('not-found', 'Raidet finnes ikke.');
   const me = await db.player(raid.attackerId);
@@ -184,7 +195,7 @@ export async function finishRaid(db: RaidDb, accountId: string, req: FinishRaidR
   if (sim.status === 'running') {
     // Gave up (or the app closed): no result.
     await db.finishRaid(raid.id, { status: 'abandoned', outcome: null, stars: null, gold: 0, finishedAt: now });
-    return { outcome: null, status: 'abandoned', gold: 0, validation: null };
+    return { outcome: null, status: 'abandoned', gold: 0, validation: null, settlement: null };
   }
 
   const outcome = sim.outcome();
@@ -195,7 +206,9 @@ export async function finishRaid(db: RaidDb, accountId: string, req: FinishRaidR
     const ok = await db.setValidation(raid.attackerId, raid.castleSnapshot.version, validation);
     if (!ok) validation = null;
   }
-  const gold = raid.mode === 'raid' && db.settle ? (await db.settle(raid, outcome)).gold : 0;
-  await db.finishRaid(raid.id, { status: 'finished', outcome, stars: outcome.stars, gold, finishedAt: now });
-  return { outcome, status: 'finished', gold, validation };
+  // Mark finished first so a retried request can't be paid twice.
+  await db.finishRaid(raid.id, { status: 'finished', outcome, stars: outcome.stars, gold: 0, finishedAt: now });
+  const settlement = await settleRaid(db, raid, outcome, now);
+  if (settlement.gold) await db.setRaidGold(raid.id, settlement.gold);
+  return { outcome, status: 'finished', gold: settlement.gold, validation, settlement };
 }

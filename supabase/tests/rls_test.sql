@@ -106,5 +106,33 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c
 do $$ begin
   if (select count(*) from raids) <> 0 or (select count(*) from reactions) <> 0 then raise exception 'C sees raids'; end if;
 end $$;
+-- Economy: clients can't touch it, the server function can; gold never goes negative.
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+  begin
+    update players set heart_level = 5;
+    raise exception 'heart update should fail';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform apply_economy((select id from players where name = 'Anna'), 1000);
+    raise exception 'client apply_economy should fail';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select gold from apply_economy((select id from players where name = 'Anna'), 500, 3, 2, 'troll');
+do $$ begin
+  begin
+    perform apply_economy((select id from players where name = 'Anna'), -501);
+    raise exception 'negative gold should fail';
+  exception when check_violation then null; end;
+  if (select gold from players where name = 'Anna') <> 500 then raise exception 'gold changed by failed apply'; end if;
+  if not (select 'troll' = any(unlocks) from players where name = 'Anna') then raise exception 'unlock missing'; end if;
+end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin
+  if (select count(*) from leaderboard((select id from players where name = 'Bo'))) <> 2 then raise exception 'leaderboard should have Bo and Anna'; end if;
+  if (select name from leaderboard((select id from players where name = 'Bo')) limit 1) <> 'Anna' then raise exception 'Anna should lead with 3 crowns'; end if;
+end $$;
 reset role;
 select 'RLS OK' as result;

@@ -33,6 +33,16 @@ const raid = (r: Row) => ({
   startedAt: Date.parse(r.started_at),
 });
 
+const eco = (r: Row) => ({
+  gold: Number(r.gold),
+  crowns: r.crowns,
+  heartLevel: r.heart_level,
+  unlocks: r.unlocks ?? [],
+  mineCollectedAt: Date.parse(r.mine_collected_at),
+  shieldUntil: r.shield_until ? Date.parse(r.shield_until) : null,
+  imported: r.imported,
+});
+
 export class SupabaseRaidDb {
   constructor(private sb: SupabaseClient) {}
 
@@ -92,6 +102,42 @@ export class SupabaseRaidDb {
       .eq('id', id)
       .eq('status', 'started');
     if (error) throw error;
+  }
+
+  async setRaidGold(id: string, gold: number) {
+    const { error } = await this.sb.from('raids').update({ gold }).eq('id', id);
+    if (error) throw error;
+  }
+
+  async economy(playerId: string) {
+    const { data } = await this.sb.from('players').select('*').eq('id', playerId).maybeSingle();
+    return data ? eco(data) : null;
+  }
+
+  async playerAccount(playerId: string) {
+    const { data } = await this.sb.from('players').select('account_id').eq('id', playerId).maybeSingle();
+    return (data?.account_id as string | undefined) ?? null;
+  }
+
+  async applyEconomy(playerId: string, p: Row) {
+    const { data, error } = await this.sb.rpc('apply_economy', {
+      p: playerId,
+      gold_delta: p.goldDelta ?? 0,
+      crowns_delta: p.crownsDelta ?? 0,
+      new_heart: p.heartLevel ?? null,
+      add_unlock: p.addUnlock ?? null,
+      mine_at: p.mineCollectedAt ? new Date(p.mineCollectedAt).toISOString() : null,
+      shield: p.shieldUntil ? new Date(p.shieldUntil).toISOString() : null,
+      mark_imported: p.imported ?? null,
+    });
+    if (error) throw Object.assign(new Error('Ikke nok gull.'), { code: 'not-enough' });
+    return eco(data as Row);
+  }
+
+  async aiHistory(attackerId: string, aiKey: string, excludeRaidId: string) {
+    const { data } = await this.sb.from('raids').select('stars').eq('attacker_id', attackerId).eq('ai_key', aiKey).eq('status', 'finished').neq('id', excludeRaidId);
+    const rows = data ?? [];
+    return { tries: rows.length, bestStars: rows.reduce((m: number, r: Row) => Math.max(m, r.stars ?? 0), 0) };
   }
 
   async setValidation(playerId: string, version: number, validation: unknown) {

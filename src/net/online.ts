@@ -5,6 +5,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { RaidOutcome } from '../core/sim/raidSim';
 import type { Castle, Validation } from '../core/types';
+import type { EconomyRow, RaidSettlement } from '../server/economy';
+import type { UnlockId } from '../core/economy';
 import { store, type Profile } from '../meta/store';
 
 export interface OnlineConfig {
@@ -72,6 +74,30 @@ export interface FinishResult {
   status: string;
   gold: number;
   validation: Validation | null;
+  settlement: RaidSettlement | null;
+}
+
+export interface LeaderRow {
+  playerId: string;
+  name: string;
+  crowns: number;
+  heartLevel: number;
+  isMe: boolean;
+}
+
+export type EconomyCall = { action: 'state' } | { action: 'collect' } | { action: 'upgrade-heart' } | { action: 'unlock'; id: UnlockId };
+
+/** Copies the server's wallet into the local save. */
+export function mirrorEconomy(profileId: string, row: EconomyRow): void {
+  store.update(profileId, (p) => ({
+    ...p,
+    gold: row.gold,
+    crowns: row.crowns,
+    unlocks: row.unlocks,
+    mineCollectedAt: row.mineCollectedAt,
+    shieldUntil: row.shieldUntil,
+    castle: { ...p.castle, heartLevel: row.heartLevel },
+  }));
 }
 
 type Status = { kind: 'off' } | { kind: 'connecting' } | { kind: 'on'; userId: string; email: string | null } | { kind: 'error'; message: string };
@@ -178,6 +204,9 @@ class Online {
     if (error) throw error;
     store.update(profile.id, (p) => ({ ...p, remoteId: data.id, friendCode: data.friend_code }));
     await this.pushCastle({ ...profile, remoteId: data.id });
+    // Bring offline progress along (once, capped by the server).
+    const row = await this.invoke<EconomyRow>('economy', { playerId: data.id, action: 'import', gold: profile.gold, heartLevel: profile.castle.heartLevel, castle: profile.castle });
+    mirrorEconomy(profile.id, row);
     return data.id as string;
   }
 
@@ -254,6 +283,28 @@ class Online {
 
   finishRaid(raidId: string, inputs: string): Promise<FinishResult> {
     return this.invoke<FinishResult>('finish-raid', { raidId, inputs });
+  }
+
+  // ------------------------------------------------------------ economy
+
+  async economy(profile: Profile, call: EconomyCall): Promise<EconomyRow> {
+    const playerId = await this.ensurePlayer(profile);
+    const row = await this.invoke<EconomyRow>('economy', { playerId, ...call });
+    mirrorEconomy(profile.id, row);
+    return row;
+  }
+
+  async leaderboard(profile: Profile): Promise<LeaderRow[]> {
+    const playerId = await this.ensurePlayer(profile);
+    const { data, error } = await this.client().rpc('leaderboard', { my_player: playerId });
+    if (error) throw error;
+    return ((data ?? []) as { player_id: string; name: string; crowns: number; heart_level: number; is_me: boolean }[]).map((r) => ({
+      playerId: r.player_id,
+      name: r.name,
+      crowns: r.crowns,
+      heartLevel: r.heart_level,
+      isMe: r.is_me,
+    }));
   }
 
   // ------------------------------------------------------------ raid log

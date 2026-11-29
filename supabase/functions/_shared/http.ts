@@ -10,7 +10,7 @@ export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 }
 
-const STATUS: Record<string, number> = { 'not-found': 404, forbidden: 403, 'not-live': 409, invalid: 400, 'too-many': 429, 'bad-replay': 422 };
+const STATUS: Record<string, number> = { 'not-found': 404, forbidden: 403, 'not-live': 409, invalid: 400, 'too-many': 429, 'bad-replay': 422, shielded: 423, 'not-enough': 402 };
 
 export function errorResponse(e: unknown): Response {
   const err = e as { code?: string; message?: string };

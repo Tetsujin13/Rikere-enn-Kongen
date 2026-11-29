@@ -1188,7 +1188,7 @@ function castleProblems(c) {
 	const problems = [...map.errors];
 	if (problems.length === 0 && trapsBlockVault(map)) problems.push("Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.");
 	const limits = heartLimits(c.heartLevel);
-	if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertnivå ${c.heartLevel}.`);
+	if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertenivå ${c.heartLevel}.`);
 	const bp = castleBuildPoints(c);
 	if (bp > limits.buildPoints) problems.push(`For mange byggepoeng: ${bp} av maks ${limits.buildPoints}.`);
 	for (const r of c.rooms) for (const p of r.placements) {
@@ -4043,6 +4043,350 @@ function aiCastleFromKey(key) {
 		level: Number(level)
 	});
 }
+// src/core/economy.ts
+/** What it takes to use a monster, trap or elites in your own castle. */
+var UNLOCKS = {
+	snotling: {
+		heart: 1,
+		gold: 0
+	},
+	skeleton_archer: {
+		heart: 1,
+		gold: 150
+	},
+	shaman: {
+		heart: 1,
+		gold: 200
+	},
+	troll: {
+		heart: 2,
+		gold: 400
+	},
+	bomb_beetle: {
+		heart: 2,
+		gold: 300
+	},
+	shield_guard: {
+		heart: 2,
+		gold: 450
+	},
+	fire_imp: {
+		heart: 3,
+		gold: 600
+	},
+	mimic: {
+		heart: 3,
+		gold: 500
+	},
+	troll_chieftain: {
+		heart: 1,
+		gold: 0
+	},
+	snot_king: {
+		heart: 2,
+		gold: 500
+	},
+	fire_witch: {
+		heart: 3,
+		gold: 900
+	},
+	spikes: {
+		heart: 1,
+		gold: 0
+	},
+	barricade: {
+		heart: 1,
+		gold: 0
+	},
+	slime: {
+		heart: 1,
+		gold: 100
+	},
+	bear_trap: {
+		heart: 1,
+		gold: 150
+	},
+	arrow_trap: {
+		heart: 2,
+		gold: 250
+	},
+	powder_barrel: {
+		heart: 2,
+		gold: 250
+	},
+	flamethrower: {
+		heart: 2,
+		gold: 350
+	},
+	hamster_wheel: {
+		heart: 3,
+		gold: 500
+	},
+	bonus_chest: {
+		heart: 2,
+		gold: 200
+	},
+	elite: {
+		heart: 2,
+		gold: 300
+	}
+};
+var STARTER_UNLOCKS = Object.keys(UNLOCKS).filter((id) => UNLOCKS[id].gold === 0);
+/** Gold to go from `level` to `level + 1`. */
+var HEART_UPGRADE_COST = [
+	400,
+	1200,
+	3e3,
+	7e3
+];
+function heartUpgradeCost(level) {
+	return level >= MAX_HEART_LEVEL ? null : HEART_UPGRADE_COST[level - 1] ?? null;
+}
+/** The mine fills the vault slowly; collect it before it's full. */
+var MINE = {
+	perHour: [
+		30,
+		45,
+		65,
+		90,
+		120
+	],
+	capHours: 8
+};
+function mineRate(heart) {
+	return MINE.perHour[Math.max(1, Math.min(MAX_HEART_LEVEL, heart)) - 1] ?? 30;
+}
+function mineAmount(collectedAt, now, heart) {
+	const hours = Math.max(0, Math.min(MINE.capHours, (now - collectedAt) / 36e5));
+	return Math.floor(hours * mineRate(heart));
+}
+var PLUNDER = {
+	/** This share of the owner's gold can never be taken. */
+	protectedShare: .3,
+	/** Share of the unprotected gold the raider takes, by stars. */
+	shareByStars: [
+		0,
+		.08,
+		.12,
+		.16
+	],
+	/** The owner only loses half of what the raider gets (the rest is "found"). */
+	ownerLossFactor: .5,
+	/** Most a single raid can take, per raider heart level. */
+	capPerHeart: 400,
+	shieldHours: 4,
+	crownsByStars: [
+		0,
+		8,
+		12,
+		16
+	],
+	/** Owner keeps the castle safe: crowns and gold. */
+	defenseCrowns: 4,
+	defenseGoldPerHeart: 15,
+	/** Owner loses this many crowns per star the raider got. */
+	ownerCrownLossPerStar: 2
+};
+/** AI castles: vault gold by level, paid by how much better than your best you did. */
+var AI_VAULT = [
+	120,
+	220,
+	360,
+	540,
+	760
+];
+var STAR_FRACTION = [
+	0,
+	.5,
+	.75,
+	1
+];
+function settlePlayerRaid(args) {
+	const stars = Math.max(0, Math.min(3, args.stars));
+	const unprotected = Math.max(0, args.ownerGold * (1 - PLUNDER.protectedShare));
+	const plunder = Math.min(Math.floor(unprotected * (PLUNDER.shareByStars[stars] ?? 0)), PLUNDER.capPerHeart * Math.max(1, args.attackerHeart));
+	const won = stars > 0;
+	return {
+		attackerGold: args.roomGold + plunder,
+		plunder,
+		ownerGoldLoss: Math.ceil(plunder * PLUNDER.ownerLossFactor),
+		ownerGoldGain: won ? 0 : PLUNDER.defenseGoldPerHeart * Math.max(1, args.ownerHeart),
+		attackerCrowns: PLUNDER.crownsByStars[stars] ?? 0,
+		ownerCrowns: won ? -PLUNDER.ownerCrownLossPerStar * stars : PLUNDER.defenseCrowns,
+		shield: won
+	};
+}
+function settleAiRaid(args) {
+	if (args.triesBefore >= 3) return {
+		gold: 0,
+		crowns: 0,
+		practice: true
+	};
+	const lv = Math.max(1, Math.min(5, args.level));
+	const gain = Math.max(0, (STAR_FRACTION[args.stars] ?? 0) - (STAR_FRACTION[args.prevBestStars] ?? 0));
+	return {
+		gold: args.roomGold + Math.floor((AI_VAULT[lv - 1] ?? 120) * gain),
+		crowns: Math.max(0, args.stars - args.prevBestStars),
+		practice: false
+	};
+}
+/** Monster/trap types in a castle that the owner hasn't unlocked. */
+function lockedInCastle(castle, unlocks) {
+	const have = new Set(unlocks);
+	const missing = /* @__PURE__ */ new Set();
+	for (const r of castle.rooms) for (const p of r.placements) {
+		if (!have.has(p.type)) missing.add(p.type);
+		if (p.kind === "monster" && p.elite && !have.has("elite")) missing.add("elite");
+	}
+	return [...missing];
+}
+/** Everything a castle already uses, for saves made before unlocks existed. */
+function grandfatheredUnlocks(castle) {
+	return [.../* @__PURE__ */ new Set([...STARTER_UNLOCKS, ...lockedInCastle(castle, [])])];
+}
+function unlockProblem(id, heart, gold, unlocks) {
+	if (unlocks.includes(id)) return "owned";
+	const rule = UNLOCKS[id];
+	if (heart < rule.heart) return "heart";
+	if (gold < rule.gold) return "gold";
+	return null;
+}
+// src/server/economy.ts
+var EconomyError = class extends Error {
+	code;
+	constructor(code, message) {
+		super(message);
+		this.code = code;
+	}
+};
+/** Offline progress may be brought along once, within reason. */
+var IMPORT_LIMITS = {
+	gold: 5e3,
+	heartLevel: 3
+};
+async function economyAction(db, accountId, req, now) {
+	if (await db.playerAccount(req.playerId) !== accountId) throw new EconomyError("forbidden", "Ikke din spiller.");
+	const eco = await db.economy(req.playerId);
+	if (!eco) throw new EconomyError("forbidden", "Ikke din spiller.");
+	switch (req.action) {
+		case "state": return eco;
+		case "collect": {
+			const amount = mineAmount(eco.mineCollectedAt, now, eco.heartLevel);
+			return db.applyEconomy(req.playerId, {
+				goldDelta: amount,
+				mineCollectedAt: now
+			});
+		}
+		case "upgrade-heart": {
+			const cost = heartUpgradeCost(eco.heartLevel);
+			if (cost === null) throw new EconomyError("invalid", "Hjertet er allerede på toppnivå.");
+			if (eco.gold < cost) throw new EconomyError("not-enough", `Du trenger ${cost} gull.`);
+			const mined = mineAmount(eco.mineCollectedAt, now, eco.heartLevel);
+			return db.applyEconomy(req.playerId, {
+				goldDelta: mined - cost,
+				heartLevel: eco.heartLevel + 1,
+				mineCollectedAt: now
+			});
+		}
+		case "unlock": {
+			if (!(req.id in UNLOCKS)) throw new EconomyError("invalid", "Ukjent.");
+			const problem = unlockProblem(req.id, eco.heartLevel, eco.gold, eco.unlocks);
+			if (problem === "owned") return eco;
+			if (problem === "heart") throw new EconomyError("invalid", `Krever hjertenivå ${UNLOCKS[req.id].heart}.`);
+			if (problem === "gold") throw new EconomyError("not-enough", `Du trenger ${UNLOCKS[req.id].gold} gull.`);
+			return db.applyEconomy(req.playerId, {
+				goldDelta: -UNLOCKS[req.id].gold,
+				addUnlock: req.id
+			});
+		}
+		case "import": {
+			if (eco.imported) return eco;
+			const gold = Math.max(0, Math.min(IMPORT_LIMITS.gold, Math.floor(req.gold)));
+			const heart = Math.max(eco.heartLevel, Math.min(IMPORT_LIMITS.heartLevel, MAX_HEART_LEVEL, Math.floor(req.heartLevel)));
+			let row = await db.applyEconomy(req.playerId, {
+				goldDelta: gold,
+				heartLevel: heart,
+				imported: true
+			});
+			for (const id of grandfatheredUnlocks(req.castle)) if (!row.unlocks.includes(id) && UNLOCKS[id].heart <= heart) row = await db.applyEconomy(req.playerId, { addUnlock: id });
+			return row;
+		}
+	}
+}
+/** Pays out a finished raid. Validation runs pay nothing. */
+async function settleRaid(db, raid, outcome, now) {
+	if (raid.mode !== "raid") return {
+		gold: 0,
+		plunder: 0,
+		crowns: 0,
+		practice: false
+	};
+	const attacker = await db.economy(raid.attackerId);
+	if (!attacker) return {
+		gold: 0,
+		plunder: 0,
+		crowns: 0,
+		practice: false
+	};
+	if (raid.aiKey) {
+		const level = Number(raid.aiKey.split(":")[2] ?? 1);
+		const hist = await db.aiHistory(raid.attackerId, raid.aiKey, raid.id);
+		const s = settleAiRaid({
+			level,
+			stars: outcome.stars,
+			prevBestStars: hist.bestStars,
+			roomGold: outcome.roomGold,
+			triesBefore: hist.tries
+		});
+		if (s.gold || s.crowns) await db.applyEconomy(raid.attackerId, {
+			goldDelta: s.gold,
+			crownsDelta: s.crowns
+		});
+		return {
+			gold: s.gold,
+			plunder: 0,
+			crowns: s.crowns,
+			practice: s.practice
+		};
+	}
+	if (raid.ownerId && raid.ownerId !== raid.attackerId) {
+		const owner = await db.economy(raid.ownerId);
+		if (!owner) return {
+			gold: 0,
+			plunder: 0,
+			crowns: 0,
+			practice: false
+		};
+		const s = settlePlayerRaid({
+			stars: outcome.stars,
+			roomGold: outcome.roomGold,
+			ownerGold: owner.gold,
+			attackerHeart: attacker.heartLevel,
+			ownerHeart: owner.heartLevel
+		});
+		await db.applyEconomy(raid.attackerId, {
+			goldDelta: s.attackerGold,
+			crownsDelta: s.attackerCrowns
+		});
+		await db.applyEconomy(raid.ownerId, {
+			goldDelta: s.ownerGoldGain - Math.min(owner.gold, s.ownerGoldLoss),
+			crownsDelta: s.ownerCrowns,
+			...s.shield ? { shieldUntil: now + PLUNDER.shieldHours * 36e5 } : {}
+		});
+		return {
+			gold: s.attackerGold,
+			plunder: s.plunder,
+			crowns: s.attackerCrowns,
+			practice: false
+		};
+	}
+	return {
+		gold: 0,
+		plunder: 0,
+		crowns: 0,
+		practice: false
+	};
+}
 // src/server/raids.ts
 var RaidError = class extends Error {
 	code;
@@ -4062,11 +4406,16 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		const own = await db.castle(me.id);
 		if (!own) throw new RaidError("not-found", "Du har ikke noe slott ennå.");
 		if (castleProblems(own.data).length > 0) throw new RaidError("invalid", "Slottet har problemer som må rettes først.");
+		const eco = await db.economy(me.id);
 		castle = {
 			...own.data,
 			version: own.version,
-			validation: null
+			validation: null,
+			heartLevel: eco?.heartLevel ?? 1
 		};
+		if (castleProblems(castle).length > 0) throw new RaidError("invalid", "Slottet bruker mer enn hjertenivået tillater.");
+		const locked = lockedInCastle(castle, eco?.unlocks ?? []);
+		if (locked.length > 0) throw new RaidError("invalid", `Slottet bruker ting du ikke har låst opp: ${locked.join(", ")}.`);
 		mode = "validate";
 		ownerId = me.id;
 	} else if (req.ownerId) {
@@ -4074,12 +4423,15 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		if (!await db.mayRaid(me.id, req.ownerId)) throw new RaidError("forbidden", "Dere er ikke venner.");
 		const target = await db.castle(req.ownerId);
 		if (!target) throw new RaidError("not-found", "Slottet finnes ikke.");
+		const ownerEco = await db.economy(req.ownerId);
 		castle = {
 			...target.data,
 			version: target.version,
-			validation: target.validation
+			validation: target.validation,
+			heartLevel: ownerEco?.heartLevel ?? 1
 		};
-		if (validationState(castle).kind === "needs-validation" || castleProblems(castle).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
+		if (validationState(castle).kind === "needs-validation" || castleProblems(castle).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
+		if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError("shielded", "Slottet har skjold etter et raid. Prøv igjen senere.");
 		ownerId = req.ownerId;
 		if (await db.raidsSince(me.id, ownerId, null, now - RULES.raidCooldownHours * 36e5) >= RULES.raidsPerCooldown) throw new RaidError("too-many", `Du har raidet dette slottet ${RULES.raidsPerCooldown} ganger nylig. Prøv igjen senere.`);
 	} else if (req.aiKey) {
@@ -4168,7 +4520,8 @@ async function finishRaid(db, accountId, req, now) {
 			outcome: null,
 			status: "abandoned",
 			gold: 0,
-			validation: null
+			validation: null,
+			settlement: null
 		};
 	}
 	const outcome = sim.outcome();
@@ -4178,19 +4531,21 @@ async function finishRaid(db, accountId, req, now) {
 		validation = makeValidation(raid.castleSnapshot, outcome.timeMs, killed);
 		if (!await db.setValidation(raid.attackerId, raid.castleSnapshot.version, validation)) validation = null;
 	}
-	const gold = raid.mode === "raid" && db.settle ? (await db.settle(raid, outcome)).gold : 0;
 	await db.finishRaid(raid.id, {
 		status: "finished",
 		outcome,
 		stars: outcome.stars,
-		gold,
+		gold: 0,
 		finishedAt: now
 	});
+	const settlement = await settleRaid(db, raid, outcome, now);
+	if (settlement.gold) await db.setRaidGold(raid.id, settlement.gold);
 	return {
 		outcome,
 		status: "finished",
-		gold,
-		validation
+		gold: settlement.gold,
+		validation,
+		settlement
 	};
 }
-export { RaidError, castleProblems, finishRaid, replay, startRaid, validationState };
+export { EconomyError, RaidError, castleProblems, economyAction, finishRaid, replay, settleRaid, startRaid, validationState };

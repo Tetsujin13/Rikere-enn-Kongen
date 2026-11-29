@@ -6,9 +6,12 @@ import { encodeInputs, decodeInputs, type TickInput } from '../src/core/sim/inpu
 import { RaidSim } from '../src/core/sim/raidSim';
 import { TICK_RATE } from '../src/core/rules';
 import type { Validation } from '../src/core/types';
-import { finishRaid, RaidError, startRaid, type CastleRow, type PlayerRow, type RaidDb, type RaidRow } from '../src/server/raids';
+import { finishRaid, RaidError, startRaid, type CastleRow, type GameDb, type PlayerRow, type RaidRow } from '../src/server/raids';
+import { economyAction, type EconomyPatch, type EconomyRow } from '../src/server/economy';
+import { STARTER_UNLOCKS } from '../src/core/economy';
 
-class MemoryDb implements RaidDb {
+class MemoryDb implements GameDb {
+  eco = new Map<string, EconomyRow>();
   players = new Map<string, PlayerRow>();
   castles = new Map<string, CastleRow>();
   friends = new Set<string>();
@@ -36,9 +39,38 @@ class MemoryDb implements RaidDb {
   async raidsSince(attackerId: string, ownerId: string | null, _ai: string | null, since: number) {
     return [...this.raids.values()].filter((r) => r.attackerId === attackerId && r.ownerId === ownerId && r.startedAt >= since).length;
   }
-  async finishRaid(id: string, patch: { status: RaidRow['status']; gold: number; finishedAt: number }) {
+  async finishRaid(id: string, patch: { status: RaidRow['status']; gold: number; finishedAt: number; stars: number | null }) {
     const r = this.raids.get(id)!;
-    this.raids.set(id, { ...r, status: patch.status, gold: patch.gold, finishedAt: patch.finishedAt });
+    this.raids.set(id, { ...r, status: patch.status, gold: patch.gold, finishedAt: patch.finishedAt, stars: patch.stars ?? 0 } as typeof r);
+  }
+  async setRaidGold(id: string, gold: number) {
+    this.raids.set(id, { ...this.raids.get(id)!, gold });
+  }
+  async economy(id: string) {
+    return this.eco.get(id) ?? null;
+  }
+  async applyEconomy(id: string, p: EconomyPatch) {
+    const e = this.eco.get(id)!;
+    const gold = e.gold + (p.goldDelta ?? 0);
+    if (gold < 0) throw new Error('gold < 0');
+    const next: EconomyRow = {
+      gold,
+      crowns: Math.max(0, e.crowns + (p.crownsDelta ?? 0)),
+      heartLevel: p.heartLevel ?? e.heartLevel,
+      unlocks: p.addUnlock && !e.unlocks.includes(p.addUnlock) ? [...e.unlocks, p.addUnlock] : e.unlocks,
+      mineCollectedAt: p.mineCollectedAt ?? e.mineCollectedAt,
+      shieldUntil: p.shieldUntil ?? e.shieldUntil,
+      imported: p.imported ?? e.imported,
+    };
+    this.eco.set(id, next);
+    return next;
+  }
+  async aiHistory(attackerId: string, aiKey: string, exclude: string) {
+    const rs = [...this.raids.values()].filter((r) => r.attackerId === attackerId && r.aiKey === aiKey && r.id !== exclude && r.status === 'finished');
+    return { tries: rs.length, bestStars: Math.max(0, ...rs.map((r) => (r as unknown as { stars?: number }).stars ?? 0)) };
+  }
+  async playerAccount(id: string) {
+    return this.players.get(id)?.accountId ?? null;
   }
   async setValidation(playerId: string, version: number, validation: Validation) {
     const c = this.castles.get(playerId);
@@ -53,6 +85,7 @@ function setup() {
   db.players.set('anna', { id: 'anna', accountId: 'acc1', name: 'Anna', profileType: 'standard', classId: 'knight' });
   db.players.set('bo', { id: 'bo', accountId: 'acc2', name: 'Bo', profileType: 'junior', classId: 'hunter' });
   db.players.set('cy', { id: 'cy', accountId: 'acc3', name: 'Cy', profileType: 'standard', classId: 'knight' });
+  for (const id of ['anna', 'bo', 'cy']) db.eco.set(id, { gold: 1000, crowns: 0, heartLevel: 1, unlocks: [...STARTER_UNLOCKS], mineCollectedAt: db.clock, shieldUntil: null, imported: false });
   for (const id of ['anna', 'bo', 'cy']) db.castles.set(id, { playerId: id, data: starterCastle(id, `${id}borg`), version: 1, validation: null });
   db.friends.add('bo|anna');
   db.friends.add('anna|bo');
@@ -129,5 +162,72 @@ describe('server raids', () => {
     const fast = play(b.castle, b.seed, 'standard', 'knight');
     await expect(finishRaid(db, 'acc1', { raidId: b.raidId, inputs: encodeInputs(fast.inputs) }, db.clock + 1000)).rejects.toMatchObject({ code: 'bad-replay' });
     expect(db.raids.get(b.raidId)!.status).toBe('rejected');
+  });
+
+  it('pays plunder: the owner loses half, gets a shield, and the raider gets crowns', async () => {
+    const db = setup();
+    const v = await startRaid(db, 'acc1', { playerId: 'anna', validate: true }, db.clock, () => 5);
+    const run = play(v.castle, v.seed, 'standard', 'knight', 300);
+    db.clock += 200_000;
+    await finishRaid(db, 'acc1', { raidId: v.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
+    expect(db.eco.get('anna')!.gold).toBe(1000); // validation pays nothing
+
+    const r = await startRaid(db, 'acc2', { playerId: 'bo', ownerId: 'anna' }, db.clock, () => 7);
+    const raid = play(r.castle, r.seed, 'junior', 'hunter');
+    db.clock += 200_000;
+    const res = await finishRaid(db, 'acc2', { raidId: r.raidId, inputs: encodeInputs(raid.inputs) }, db.clock);
+    const stars = res.outcome!.stars;
+    expect(stars).toBeGreaterThan(0);
+    const plunder = res.settlement!.plunder;
+    expect(plunder).toBe(Math.floor(700 * [0, 0.08, 0.12, 0.16][stars]!));
+    expect(db.eco.get('bo')!.gold).toBe(1000 + res.outcome!.roomGold + plunder);
+    expect(db.eco.get('anna')!.gold).toBe(1000 - Math.ceil(plunder / 2));
+    expect(db.eco.get('bo')!.crowns).toBeGreaterThan(0);
+    expect(db.raids.get(r.raidId)!.gold).toBe(res.gold);
+    // Shielded now.
+    await expect(startRaid(db, 'acc2', { playerId: 'bo', ownerId: 'anna' }, db.clock, () => 8)).rejects.toMatchObject({ code: 'shielded' });
+  });
+
+  it('pays AI castles only for improvements, and only the first tries', async () => {
+    const db = setup();
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    const key = aiKey(day, 1, 0);
+    const golds: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: key }, db.clock, () => 3);
+      const run = play(a.castle, a.seed, 'standard', 'knight');
+      db.clock += 200_000;
+      const res = await finishRaid(db, 'acc1', { raidId: a.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
+      golds.push(res.gold - (i < 3 ? res.outcome!.roomGold : 0));
+    }
+    expect(golds[0]).toBeGreaterThan(0); // vault share for the first clear
+    expect(golds[1]).toBe(0); // same stars again: rooms only
+    expect(golds[3]).toBe(0); // fourth try: practice
+  });
+
+  it('runs the mine, heart upgrades and unlocks', async () => {
+    const db = setup();
+    db.clock += 2 * 3600_000;
+    const after = await economyAction(db, 'acc1', { playerId: 'anna', action: 'collect' }, db.clock);
+    expect(after.gold).toBe(1000 + 60);
+    await expect(economyAction(db, 'acc1', { playerId: 'anna', action: 'unlock', id: 'troll' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    const up = await economyAction(db, 'acc1', { playerId: 'anna', action: 'upgrade-heart' }, db.clock);
+    expect(up.heartLevel).toBe(2);
+    expect(up.gold).toBe(1060 - 400);
+    const un = await economyAction(db, 'acc1', { playerId: 'anna', action: 'unlock', id: 'troll' }, db.clock);
+    expect(un.unlocks).toContain('troll');
+    expect(un.gold).toBe(660 - 400);
+    await expect(economyAction(db, 'acc1', { playerId: 'anna', action: 'upgrade-heart' }, db.clock)).rejects.toMatchObject({ code: 'not-enough' });
+    await expect(economyAction(db, 'acc2', { playerId: 'anna', action: 'collect' }, db.clock)).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('imports offline progress once, within limits', async () => {
+    const db = setup();
+    const castle = starterCastle('cy', 'x');
+    const a = await economyAction(db, 'acc3', { playerId: 'cy', action: 'import', gold: 99999, heartLevel: 5, castle }, db.clock);
+    expect(a.gold).toBe(1000 + 5000);
+    expect(a.heartLevel).toBe(3);
+    const b = await economyAction(db, 'acc3', { playerId: 'cy', action: 'import', gold: 5000, heartLevel: 3, castle }, db.clock);
+    expect(b.gold).toBe(6000);
   });
 });

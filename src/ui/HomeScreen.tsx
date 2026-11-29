@@ -10,6 +10,8 @@ import { store, type Profile } from '../meta/store';
 import { sfx } from '../game/sound';
 import { cachedDailyAi, dailyAiCastles, personalityOf, type DailyAi } from '../meta/aiCastles';
 import { online, type FriendTarget } from '../net/online';
+import { isShielded } from '../meta/wallet';
+import { GettingStarted, LeaderboardPanel, TreasuryPanel } from './HomePanels';
 import type { RaidPlan } from './App';
 
 interface Target {
@@ -110,7 +112,8 @@ export function HomeScreen({
     for (const p of save.profiles) {
       if (p.id === profile.id) continue;
       if (validationState(p.castle).kind === 'needs-validation') continue;
-      targets.push({ key: `castle:${p.castle.id}`, castle: p.castle, owner: p.name, note: `Mål ${formatClock(p.castle.validation?.targetTimeMs ?? 60_000)}`, tag: 'Familie' });
+      if (isShielded(p)) continue;
+      targets.push({ key: `castle:${p.castle.id}`, castle: p.castle, owner: p.name, note: `Mål ${formatClock(p.castle.validation?.targetTimeMs ?? 60_000)} · ${p.gold} gull`, tag: 'Familie' });
     }
   }
   const aiTargets: Target[] = (ai ?? []).map((a) => ({
@@ -140,6 +143,9 @@ export function HomeScreen({
           >
             {muted ? '🔇' : '🔊'}
           </button>
+          <span className="chip wallet-chip">
+            💰 {profile.gold} · 👑 {profile.crowns}
+          </span>
           <button className={`chip ${net.kind === 'on' ? 'online' : ''}`} onClick={onFriends}>
             {net.kind === 'on' ? '● Venner' : 'Venner'}
           </button>
@@ -150,6 +156,7 @@ export function HomeScreen({
       </header>
 
       <div className="home-grid">
+        <GettingStarted profile={profile} />
         <section className="panel">
           <h2>{castle.name}</h2>
           <p className={`status ${state.kind}`}>
@@ -158,7 +165,7 @@ export function HomeScreen({
             {state.kind === 'needs-validation' && state.reason}
           </p>
           <p className="dim">
-            {castle.rooms.length}/{limits.maxRooms} rom · {castleBuildPoints(castle)}/{limits.buildPoints} byggepoeng · hjertnivå {castle.heartLevel}
+            {castle.rooms.length}/{limits.maxRooms} rom · {castleBuildPoints(castle)}/{limits.buildPoints} byggepoeng · hjertenivå {castle.heartLevel}
           </p>
           <button className="primary" onClick={onEdit}>
             Bygg slottet
@@ -186,6 +193,9 @@ export function HomeScreen({
           </div>
           <p className="dim small">Profil: {profile.type === 'junior' ? 'Junior (mer tid)' : 'Standard'}</p>
         </section>
+
+        <TreasuryPanel profile={profile} />
+        <LeaderboardPanel profile={profile} />
 
         <section className="panel wide">
           <h2>Raid</h2>

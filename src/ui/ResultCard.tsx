@@ -2,6 +2,7 @@ import type { RaidResult } from '../app/raidRunner';
 import { CLASSES } from '../core/content';
 import { formatClock, formatTime } from '../game/hud';
 import type { RaidPlan } from './App';
+import type { Reward } from '../meta/wallet';
 
 export type ServerCheck = { kind: 'offline' } | { kind: 'checking' } | { kind: 'ok'; gold: number } | { kind: 'mismatch' } | { kind: 'failed'; message: string };
 
@@ -12,7 +13,7 @@ function CheckLine({ check }: { check: ServerCheck }) {
     case 'checking':
       return <p className="check checking">Sjekker raidet på serveren …</p>;
     case 'ok':
-      return <p className="check ok">✔ Registrert på nett{check.gold > 0 ? ` · +${check.gold} gull` : ''}</p>;
+      return <p className="check ok">✔ Registrert på nett</p>;
     case 'mismatch':
       return <p className="check bad">Serveren fikk et annet resultat. Det er serverens som teller.</p>;
     case 'failed':
@@ -20,7 +21,36 @@ function CheckLine({ check }: { check: ServerCheck }) {
   }
 }
 
-export function ResultCard({ plan, result, validated, check, onAgain, onBack }: { plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; onAgain: () => void; onBack: () => void }) {
+function RewardLine({ reward, check }: { reward: Reward | null; check: ServerCheck }) {
+  if (check.kind === 'checking') return null;
+  if (!reward) return null;
+  if (reward.practice) return <p className="reward dim">Øvingsrunde – du har brukt opp gullforsøkene på dette slottet i dag.</p>;
+  return (
+    <p className="reward">
+      <span className="gold">+{reward.gold} gull</span>
+      {reward.plunder > 0 && <span className="dim"> (hvorav {reward.plunder} fra skattkammeret)</span>}
+      {reward.crowns !== 0 && <span className="crowns"> · {reward.crowns > 0 ? '+' : ''}{reward.crowns} 👑</span>}
+    </p>
+  );
+}
+
+export function ResultCard({
+  plan,
+  result,
+  validated,
+  check,
+  reward,
+  onAgain,
+  onBack,
+}: {
+  plan: RaidPlan;
+  result: RaidResult;
+  validated: boolean;
+  check: ServerCheck;
+  reward: Reward | null;
+  onAgain: () => void;
+  onBack: () => void;
+}) {
   const o = result.outcome;
   const won = o.reachedTreasure;
   const star = (on: boolean) => <span className={on ? 'on' : 'off'}>★</span>;
@@ -76,6 +106,8 @@ export function ResultCard({ plan, result, validated, check, onAgain, onBack }: 
             <b>{o.deaths}</b>døde
           </div>
         </div>
+        <RewardLine reward={reward} check={check} />
+        {plan.mode === 'raid' && !plan.recordKey?.startsWith('ai:') && !plan.recordKey?.startsWith('castle:') && <p className="dim small">Øvingsslott – ingen gull.</p>}
         <CheckLine check={check} />
         <button className="primary" onClick={onAgain}>
           {plan.mode === 'validate' && validated ? 'Valider på nytt' : 'Prøv igjen'}

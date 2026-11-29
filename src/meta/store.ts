@@ -4,6 +4,7 @@
 // shapes.
 
 import { starterCastle } from '../core/building';
+import { grandfatheredUnlocks, STARTER_UNLOCKS } from '../core/economy';
 import type { Castle, ClassId, ProfileType } from '../core/types';
 
 export interface RaidRecord {
@@ -24,6 +25,29 @@ export interface Profile {
   /** Online: the player's id on the server and friend code. */
   remoteId?: string | undefined;
   friendCode?: string | undefined;
+  // Economy (M6). Online, the server's values are mirrored here.
+  gold: number;
+  crowns: number;
+  unlocks: string[];
+  mineCollectedAt: number;
+  shieldUntil: number | null;
+  /** Onboarding steps done. */
+  tutorial: string[];
+}
+
+/** Fills in fields added after a profile was saved. */
+function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'type' | 'castle'>): Profile {
+  return {
+    classId: 'knight',
+    createdAt: Date.now(),
+    gold: 0,
+    crowns: 0,
+    unlocks: grandfatheredUnlocks(p.castle),
+    mineCollectedAt: Date.now(),
+    shieldUntil: null,
+    tutorial: [],
+    ...p,
+  } as Profile;
 }
 
 export interface SaveData {
@@ -53,7 +77,7 @@ class Store {
       if (!raw) return emptySave();
       const parsed = JSON.parse(raw) as SaveData;
       if (parsed.version !== 1 || !Array.isArray(parsed.profiles)) return emptySave();
-      return parsed;
+      return { ...parsed, profiles: parsed.profiles.map(upgradeProfile) };
     } catch {
       return emptySave();
     }
@@ -83,7 +107,20 @@ class Store {
 
   createProfile(name: string, type: ProfileType): Profile {
     const id = `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
-    const profile: Profile = { id, name, type, classId: 'knight', castle: starterCastle(id, `${name}s borg`), createdAt: Date.now() };
+    const profile: Profile = {
+      id,
+      name,
+      type,
+      classId: 'knight',
+      castle: starterCastle(id, `${name}s borg`),
+      createdAt: Date.now(),
+      gold: 150,
+      crowns: 0,
+      unlocks: [...STARTER_UNLOCKS],
+      mineCollectedAt: Date.now(),
+      shieldUntil: null,
+      tutorial: [],
+    };
     this.data = { ...this.data, profiles: [...this.data.profiles, profile], activeId: id };
     this.persist();
     return profile;

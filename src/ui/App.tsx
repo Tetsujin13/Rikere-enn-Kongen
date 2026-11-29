@@ -14,6 +14,7 @@ import { DEMO_CASTLE } from '../core/castles/demo';
 import { PreviewRunner, RaidRunner, type RaidResult } from '../app/raidRunner';
 import { store } from '../meta/store';
 import { online, type Ticket } from '../net/online';
+import { markTutorial, settleLocally, unlock, type Reward } from '../meta/wallet';
 import { EditorScreen } from './EditorScreen';
 import { HomeScreen } from './HomeScreen';
 import { OnlineScreen } from './OnlineScreen';
@@ -44,7 +45,7 @@ type Screen =
   | { kind: 'starting'; plan: RaidPlan }
   | { kind: 'start-failed'; plan: RaidPlan; message: string }
   | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null }
-  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck };
+  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; reward: Reward | null };
 
 /** `?bot` in the URL lets the autopilot play: a demo mode and a test hook. */
 const BOT_MODE = new URLSearchParams(location.search).has('bot');
@@ -79,7 +80,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   useEffect(() => {
     if (net.kind !== 'on' || !activeId) return;
     const p = store.snapshot.profiles.find((x) => x.id === activeId);
-    if (p) online.ensurePlayer(p).catch(() => undefined);
+    if (p) online.economy(p, { action: 'state' }).catch(() => undefined);
   }, [net.kind, activeId]);
 
   // Attract mode behind the menus.
@@ -137,17 +138,23 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
             validated = true;
           }
         }
+        let reward: Reward | null = null;
         if (plan.mode === 'raid' && plan.recordKey) {
           const o = result.outcome;
+          if (!ticket) reward = settleLocally(profile, plan.recordKey, o);
           store.recordRaid(profile.id, plan.recordKey, o.stars, o.timeMs, o.reachedTreasure);
+          if (o.reachedTreasure) markTutorial(profile, 'raid');
         }
+        if (validated) markTutorial(profile, 'validate');
         runner.current = null;
-        setScreen({ kind: 'result', plan, result, validated, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
+        setScreen({ kind: 'result', plan, result, validated, reward, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
         if (ticket) {
           online.finishRaid(ticket.raidId, encodeInputs(result.inputs)).then(
             (res) => {
               const same = !!res.outcome && res.outcome.timeMs === result.outcome.timeMs && res.outcome.stars === result.outcome.stars;
-              setScreen((s) => (s.kind === 'result' && s.result === result ? { ...s, check: same ? { kind: 'ok', gold: res.gold } : { kind: 'mismatch' } } : s));
+              const reward: Reward | null = res.settlement ? { gold: res.settlement.gold, plunder: res.settlement.plunder, crowns: res.settlement.crowns, practice: res.settlement.practice } : null;
+              setScreen((s) => (s.kind === 'result' && s.result === result ? { ...s, reward, check: same ? { kind: 'ok', gold: res.gold } : { kind: 'mismatch' } } : s));
+              online.economy(profile, { action: 'state' }).catch(() => undefined);
             },
             (e: unknown) => {
               const message = e instanceof Error ? e.message : String(e);
@@ -209,8 +216,12 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         <EditorScreen
           key={profile.id}
           castle={profile.castle}
+          unlocked={new Set(profile.unlocks)}
+          gold={profile.gold}
+          onUnlock={(id) => unlock(profile, id)}
           onSave={(c) => {
             store.update(profile.id, (p) => ({ ...p, castle: c }));
+            markTutorial(profile, 'build');
             if (online.on) online.pushCastle({ ...profile, castle: c }).catch(() => undefined);
           }}
           onTest={(c, startRoom) => void startRaid({ mode: 'test', castle: c, title: `Test av ${c.name}`, startRoom, returnTo: 'editor' })}
@@ -253,6 +264,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           result={screen.result}
           validated={screen.validated}
           check={screen.check}
+          reward={screen.reward}
           onAgain={() => void startRaid(screen.plan)}
           onBack={() => back(screen.plan)}
         />

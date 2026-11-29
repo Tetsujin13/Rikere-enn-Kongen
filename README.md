@@ -42,6 +42,7 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
     bossLogic.ts     final bosses: attack patterns, telegraphs, enrage, summons
     projectileLogic.ts
   building.ts      build points, heart levels, placement rules, soft/full change, validation
+  economy.ts       gold, mine, heart upgrades, unlocks, plunder, shields, crowns
   bot.ts           autopilot: tests, demo mode, AI-castle target times
   ai/              AI castle generator + personalities (Snørrklanen, Skyttergildet, …)
   castles/demo.ts  the M1 test castle
@@ -88,3 +89,10 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   the recorded inputs with the same simulation and only that result counts (also validation).
   Cooldown of 3 raids per castle per 8 h. Column grants keep gold, crowns and validation
   server-only. Setup guide: [docs/SUPABASE.md](docs/SUPABASE.md). Offline play is unchanged.
+- **M6 – Economy:** done. Gold from rooms, AI vaults (paid for improving your best, 3 paid
+  tries per castle per day) and plunder (30 % of a vault is protected; the owner loses only
+  half of what the raider takes; 4 h shield after a lost defence; defence bonus). Mine with
+  capacity, heart upgrades (rooms, build points, mine rate), unlocks for monsters, traps,
+  bosses and elites, crowns and a leaderboard (device or friends), a getting-started
+  checklist. Server-authoritative online (`economy` edge function, `apply_economy`), same
+  rules offline; offline progress is imported once (capped) when going online.
