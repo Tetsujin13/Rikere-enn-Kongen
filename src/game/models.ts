@@ -124,6 +124,18 @@ export function createHero(classId: ClassId): HeroModel {
   return { root, weaponPivot, body, materials: [armour, skin] };
 }
 
+/** The wandering merchant: a little gnome with a big backpack. */
+export function createMerchant(): THREE.Group {
+  const root = new THREE.Group();
+  root.add(mesh(capsule(0.2, 0.3), mat(0x7a4fa0, { roughness: 0.8 }), 0, 0.4, 0));
+  root.add(mesh(sphere(0.17, 14, 10), mat(0xf0c8a0), 0, 0.82, 0));
+  root.add(mesh(sphere(0.12, 10, 8), mat(0xeeeeee), 0, 0.72, 0.1));
+  root.add(mesh(cone(0.2, 0.42, 12), mat(0xd94a3d), 0, 1.1, 0));
+  root.add(mesh(box(0.42, 0.5, 0.26), mat(0x8a5a2b, { roughness: 0.8 }), 0, 0.6, -0.27));
+  root.add(mesh(sphere(0.07, 8, 6), mat(0xf2c14e, { metalness: 0.6, emissive: 0x6a4a00, emissiveIntensity: 0.6 }), 0.16, 0.95, -0.35));
+  return root;
+}
+
 // -------------------------------------------------------------- monsters
 
 export interface MonsterModel {

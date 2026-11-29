@@ -31,6 +31,7 @@ supabase db push                # lager tabeller, regler (RLS) og funksjoner
 supabase functions deploy start-raid
 supabase functions deploy finish-raid
 supabase functions deploy economy
+supabase functions deploy town
 ```
 
 Serverfunksjonene får `SUPABASE_URL` og `SUPABASE_SERVICE_ROLE_KEY` automatisk fra Supabase.

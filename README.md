@@ -107,3 +107,14 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   weapon, gear and abilities, swapped mid-raid out of combat with a 3 s cast. Online, XP and
   dual spec are server-side, the server checks the hero's plausibility and replays with its own
   build of the loadout.
+- **M8 – Weapons and the town:** done. Each class has a weapon synthesis tree (8 weapons,
+  tiers 1–5, the higher ones hidden as "?" until you have the plan). Weapons are forged at the
+  smithy (Smia, levels 1–5) from the weapon below plus materials and gold. Twelve materials
+  drop from the monsters that carry them (bosses drop their own; Kongegull is very rare).
+  Weapons drop from monsters and rarely bosses, with rarity and rolled stats; they teach their
+  class's moves. Plans come from the shopkeeper (very expensive), the wandering merchant
+  Gubben Gnom (12 % of raids, somewhere in the castle; walk up to him and shop after the raid)
+  or as very rare drops. The shopkeeper's rare, extremely expensive stock changes daily and is
+  the same for everyone; he also buys your loot. Online, an item ledger means only items the
+  server handed out can be sold or forged, and materials, plans and the smithy are
+  server-only (`town` edge function).

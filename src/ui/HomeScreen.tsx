@@ -42,6 +42,7 @@ export function HomeScreen({
   onProfiles,
   onFriends,
   onHero,
+  onTown,
 }: {
   profile: Profile;
   onEdit: () => void;
@@ -49,6 +50,7 @@ export function HomeScreen({
   onProfiles: () => void;
   onFriends: () => void;
   onHero: () => void;
+  onTown: () => void;
 }) {
   const net = useSyncExternalStore(
     (l) => online.subscribe(l),
@@ -147,6 +149,9 @@ export function HomeScreen({
           <span className="chip wallet-chip">
             💰 {profile.gold} · 👑 {profile.crowns}
           </span>
+          <button className="chip" onClick={onTown}>
+            ⚒️ Byen
+          </button>
           <button className={`chip ${net.kind === 'on' ? 'online' : ''}`} onClick={onFriends}>
             {net.kind === 'on' ? '● Venner' : 'Venner'}
           </button>

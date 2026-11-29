@@ -12,6 +12,7 @@ import {
   createCoin,
   createEliteRing,
   createHero,
+  createMerchant,
   createMonster,
   createProjectile,
   createTextSprite,
@@ -69,6 +70,7 @@ export class RaidRenderer {
   /** Landing markers for fireballs in flight. */
   private landing = new Map<number, THREE.Mesh>();
   private vault: ReturnType<typeof createVault>;
+  private merchant: THREE.Group | null = null;
   private prevHero = { x: 0, y: 0 };
   private prevMonsters: Float64Array;
   private prevProjectiles = new Map<number, { x: number; y: number }>();
@@ -133,6 +135,11 @@ export class RaidRenderer {
     }
 
     this.vault = createVault();
+    if (sim.merchant) {
+      this.merchant = createMerchant();
+      this.merchant.position.set(sim.merchant.x, 0, sim.merchant.y);
+      this.scene.add(this.merchant);
+    }
     this.vault.root.position.set(sim.map.vault.x, 0, sim.map.vault.y);
     this.scene.add(this.vault.root);
 
@@ -402,6 +409,9 @@ export class RaidRenderer {
           if (a?.effect.kind === 'buff') this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
           break;
         }
+        case 'merchantMet':
+          if (this.sim.merchant) this.spawnCoins(this.sim.merchant.x, this.sim.merchant.y, 6);
+          break;
         case 'strikeIncoming':
           this.spawnWarning(e.x, e.y, e.radius, e.delay);
           break;
@@ -427,6 +437,12 @@ export class RaidRenderer {
     const t = this.time;
     const h = sim.hero;
     const cls = CLASSES[h.classId];
+
+    if (this.merchant && sim.merchant) {
+      // Bobs and turns to watch the hero; waves after you've met.
+      this.merchant.position.y = Math.abs(Math.sin(t * (sim.merchant.met ? 6 : 2))) * 0.06;
+      this.merchant.rotation.y = Math.atan2(h.x - sim.merchant.x, h.y - sim.merchant.y);
+    }
 
     // Hero.
     const hx = this.prevHero.x + (h.x - this.prevHero.x) * alpha;

@@ -169,6 +169,9 @@ export class Hud {
           this.float(h.x, h.y - 0.6, CLASSES[e.classId].name, 'gold');
           this.buildAbilityBar();
           break;
+        case 'merchantMet':
+          if (sim.merchant) this.float(sim.merchant.x, sim.merchant.y - 0.8, 'Gubben Gnom: «Psst! Kom innom etter raidet.»', 'gold');
+          break;
         case 'swapInterrupted':
           this.float(h.x, h.y - 0.6, 'Byttet ble avbrutt', 'hurt');
           break;

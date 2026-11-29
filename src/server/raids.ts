@@ -11,7 +11,11 @@ import { RaidSim, type RaidOutcome } from '../core/sim/raidSim';
 import type { Castle, ClassId, ProfileType, Validation } from '../core/types';
 import { lockedInCastle } from '../core/economy';
 import { defaultLoadout, heroProblems, levelForXp, raidLoadouts, raidXp, type HeroData, type Loadout } from '../core/hero/hero';
-import { settleRaid, type EconomyDb, type RaidSettlement } from './economy';
+import { settleRaid, type RaidSettlement } from './economy';
+import type { TownDb } from './town';
+import { rollWeaponDrops } from '../core/hero/weapons';
+import { rollDrops } from '../core/hero/hero';
+import type { Item } from '../core/hero/items';
 
 export interface PlayerRow {
   id: string;
@@ -61,7 +65,7 @@ export interface RaidDb {
   setRaidGold(id: string, gold: number): Promise<void>;
 }
 
-export type GameDb = RaidDb & EconomyDb;
+export type GameDb = RaidDb & TownDb;
 
 export class RaidError extends Error {
   constructor(
@@ -169,6 +173,8 @@ export interface FinishRaidResponse {
   validation: Validation | null;
   settlement: RaidSettlement | null;
   xp: number;
+  /** What the server put in your bags (the app rolls the same from the seed). */
+  loot: { items: Item[]; materials: Record<string, number>; plans: string[] } | null;
 }
 
 /** Replays a raid. Exported for tests and for the client to double-check itself. */
@@ -215,7 +221,7 @@ export async function finishRaid(db: GameDb, accountId: string, req: FinishRaidR
   if (sim.status === 'running') {
     // Gave up (or the app closed): no result.
     await db.finishRaid(raid.id, { status: 'abandoned', outcome: null, stars: null, gold: 0, finishedAt: now });
-    return { outcome: null, status: 'abandoned', gold: 0, validation: null, settlement: null, xp: 0 };
+    return { outcome: null, status: 'abandoned', gold: 0, validation: null, settlement: null, xp: 0, loot: null };
   }
 
   const outcome = sim.outcome();
@@ -232,10 +238,22 @@ export async function finishRaid(db: GameDb, accountId: string, req: FinishRaidR
   if (settlement.gold) await db.setRaidGold(raid.id, settlement.gold);
   // Experience (the client works out the same; the server's number is the real one).
   let xp = 0;
+  let loot: FinishRaidResponse['loot'] = null;
   if (raid.mode === 'raid') {
+    // Loot first, at the level the hero had going in.
+    const eco = await db.economy(raid.attackerId);
+    const town = await db.town(raid.attackerId);
+    const level = levelForXp(eco?.xp ?? 0);
+    const armour = rollDrops(raid.seed, outcome, level);
+    const wd = rollWeaponDrops(raid.seed, outcome, level, town?.plans ?? []);
+    const items = [...armour, ...wd.weapons];
+    if (items.length > 0) await db.ledgerAdd(raid.attackerId, items);
+    if (Object.keys(wd.materials).length > 0) await db.applyTown(raid.attackerId, { materialsDelta: wd.materials });
+    for (const plan of wd.plans) await db.applyTown(raid.attackerId, { addPlan: plan });
+    loot = { items, materials: wd.materials, plans: wd.plans };
     const practice = settlement.practice || (!raid.aiKey && !raid.ownerId);
     xp = raidXp(outcome, raid.loadouts?.[0]?.stats.xpBonus ?? 1, practice);
     if (xp > 0) await db.applyEconomy(raid.attackerId, { xpDelta: xp });
   }
-  return { outcome, status: 'finished', gold: settlement.gold, validation, settlement, xp };
+  return { outcome, status: 'finished', gold: settlement.gold, validation, settlement, xp, loot };
 }

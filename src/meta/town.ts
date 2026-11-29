@@ -1,0 +1,139 @@
+// The town: smithy, forging, the shopkeeper and the wandering merchant.
+// Online the server decides (and keeps a ledger of real items); offline the
+// same rules run on the save.
+
+import { todayKey } from '../core/ai/generator';
+import { heroLevel } from '../core/hero/hero';
+import type { Item } from '../core/hero/items';
+import {
+  forgeProblem,
+  forgeRng,
+  makeWeapon,
+  merchantStock,
+  rollWeaponDrops,
+  sellValue,
+  shopStock,
+  smithyUpgradeCost,
+  WEAPON_NODES,
+  type DropFacts,
+  type MaterialDrops,
+  type Offer,
+} from '../core/hero/weapons';
+import { online } from '../net/online';
+import { store, type Profile } from './store';
+
+const latest = (p: Profile) => store.snapshot.profiles.find((x) => x.id === p.id) ?? p;
+const useServer = (p: Profile) => online.on && !!latest(p).remoteId;
+
+function addMaterials(into: Record<string, number>, delta: Record<string, number>): Record<string, number> {
+  const out = { ...into };
+  for (const [k, v] of Object.entries(delta)) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+
+export async function upgradeSmithy(profile: Profile): Promise<void> {
+  const p = latest(profile);
+  const cost = smithyUpgradeCost(p.smithyLevel);
+  if (cost === null) throw new Error('Smia er allerede på toppnivå.');
+  if (p.gold < cost) throw new Error(`Du trenger ${cost} gull.`);
+  if (useServer(p)) {
+    await online.town(p, { action: 'upgrade-smithy' });
+    return;
+  }
+  store.update(p.id, (q) => ({ ...q, gold: q.gold - cost, smithyLevel: q.smithyLevel + 1 }));
+}
+
+export async function forge(profile: Profile, nodeId: string, fromUid: string): Promise<Item> {
+  const p = latest(profile);
+  const node = WEAPON_NODES[nodeId];
+  if (!node) throw new Error('Ukjent våpen.');
+  const from = p.hero.items.find((i) => i.uid === fromUid) ?? null;
+  const why = forgeProblem(node, from, { gold: p.gold, smithyLevel: p.smithyLevel, materials: p.materials, plans: p.plans });
+  if (why) throw new Error(why);
+  if (p.hero.specs.some((s) => Object.values(s.equipment).includes(fromUid)) && !fromUid.startsWith('w-')) throw new Error('Ta av våpenet før du smir det om.');
+  if (useServer(p)) {
+    const res = await online.town(p, { action: 'forge', nodeId, fromUid });
+    if (!res.item) throw new Error('Smeden fant ikke noe.');
+    return res.item;
+  }
+  const item = makeWeapon(forgeRng(p.id, p.forgeCounter), node, { level: Math.max(1, Math.min(20, heroLevel(p.hero) + 1)) });
+  const negative = Object.fromEntries(Object.entries(node.materials).map(([k, v]) => [k, -v]));
+  store.update(p.id, (q) => ({
+    ...q,
+    gold: q.gold - node.gold,
+    materials: addMaterials(q.materials, negative),
+    forgeCounter: q.forgeCounter + 1,
+    hero: { ...q.hero, items: [...q.hero.items.filter((i) => fromUid.startsWith('w-') || i.uid !== fromUid), item] },
+  }));
+  return item;
+}
+
+export function todaysShop(profile: Profile, now = new Date()): { day: string; offers: Offer[] } {
+  const day = todayKey(now);
+  return { day, offers: shopStock(day, heroLevel(profile.hero)) };
+}
+
+function applyOffer(p: Profile, offer: Offer): void {
+  store.update(p.id, (q) => ({
+    ...q,
+    gold: q.gold - offer.price,
+    materials: offer.material ? addMaterials(q.materials, { [offer.material.id]: offer.material.count }) : q.materials,
+    plans: offer.plan && !q.plans.includes(offer.plan) ? [...q.plans, offer.plan] : q.plans,
+    hero: offer.item ? { ...q.hero, items: [...q.hero.items, { ...offer.item, uid: `${offer.item.uid}-${q.gold}` }] } : q.hero,
+  }));
+}
+
+export async function buyFromShop(profile: Profile, day: string, offer: Offer): Promise<void> {
+  const p = latest(profile);
+  if (p.gold < offer.price) throw new Error(`Du trenger ${offer.price} gull.`);
+  if (offer.plan && p.plans.includes(offer.plan)) throw new Error('Du har allerede den tegningen.');
+  if (useServer(p)) {
+    await online.town(p, { action: 'buy', day, offerId: offer.id });
+    return;
+  }
+  applyOffer(p, offer);
+}
+
+/** Merchant wares for a raid where you met him. `bought` tracks offers already taken. */
+export function merchantOffers(profile: Profile, seed: number): Offer[] {
+  const p = latest(profile);
+  return merchantStock(seed, heroLevel(p.hero), p.plans);
+}
+
+export async function buyFromMerchant(profile: Profile, raidId: string | null, offer: Offer): Promise<void> {
+  const p = latest(profile);
+  if (p.gold < offer.price) throw new Error(`Du trenger ${offer.price} gull.`);
+  if (raidId && useServer(p)) {
+    await online.town(p, { action: 'buy-merchant', raidId, offerId: offer.id });
+    return;
+  }
+  applyOffer(p, offer);
+}
+
+export async function sell(profile: Profile, uid: string): Promise<number> {
+  const p = latest(profile);
+  const item = p.hero.items.find((i) => i.uid === uid);
+  if (!item) throw new Error('Finner ikke tingen.');
+  if (uid.startsWith('w-')) throw new Error('Startvåpen kan ikke selges.');
+  if (p.hero.specs.some((s) => Object.values(s.equipment).includes(uid))) throw new Error('Ta den av først.');
+  const value = sellValue(item);
+  if (useServer(p)) {
+    await online.town(p, { action: 'sell', uid });
+    return value;
+  }
+  store.update(p.id, (q) => ({ ...q, gold: q.gold + value, hero: { ...q.hero, items: q.hero.items.filter((i) => i.uid !== uid) } }));
+  return value;
+}
+
+/** Materials, weapons and plans from a raid (the server rolls the same). */
+export function applyLoot(profile: Profile, facts: DropFacts, seed: number, level: number): MaterialDrops {
+  const p = latest(profile);
+  const drops = rollWeaponDrops(seed, facts, level, p.plans);
+  store.update(p.id, (q) => ({
+    ...q,
+    materials: addMaterials(q.materials, drops.materials),
+    plans: [...q.plans, ...drops.plans.filter((x) => !q.plans.includes(x))],
+    hero: { ...q.hero, items: [...q.hero.items, ...drops.weapons] },
+  }));
+  return drops;
+}

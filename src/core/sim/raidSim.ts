@@ -8,7 +8,7 @@ import { ELITE, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, TRAPS } from '../conte
 import { defaultLoadout, type Loadout } from '../hero/hero';
 import { createRng, hashString, type Rng } from '../rng';
 import { computeStars, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
-import type { Castle, ClassId, ProfileType } from '../types';
+import type { Castle, ClassId, MonsterId, ProfileType } from '../types';
 import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
 import { stepHero } from './heroLogic';
 import { stepStrikes } from './abilityLogic';
@@ -45,7 +45,14 @@ export interface RaidOutcome extends StarResult {
   chestsOpened: number;
   /** Specs used (dual spec swaps). */
   specsUsed: number[];
+  /** Kills by monster type (for materials). */
+  killedTypes: Partial<Record<MonsterId, number>>;
+  /** Met the wandering merchant in this raid. */
+  merchantMet: boolean;
 }
+
+/** Chance that the wandering merchant is somewhere in the castle. */
+export const MERCHANT_CHANCE = 0.12;
 
 const FLOW_REFRESH_TICKS = 5;
 
@@ -66,6 +73,8 @@ export class RaidSim {
   chestsOpened = 0;
   private specsUsed = new Set<number>([0]);
   strikes: GroundStrike[] = [];
+  /** The wandering merchant, if he's visiting this castle. */
+  merchant: { x: number; y: number; met: boolean } | null = null;
   hero: HeroState;
   monsters: MonsterState[];
   traps: TrapState[];
@@ -189,6 +198,15 @@ export class RaidSim {
       }
     }
 
+    // The wandering merchant: his own random stream, so nothing else shifts.
+    const mrng = createRng(hashString(`merchant:${options.seed}`));
+    const rooms = castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && x.r.template !== 'treasure');
+    if (rooms.length > 0 && mrng.next() < MERCHANT_CHANCE) {
+      const pick = rooms[Math.floor(mrng.next() * rooms.length)]!;
+      const at = this.roomStart(pick.i);
+      this.merchant = { x: at.x, y: at.y, met: false };
+    }
+
     this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
     for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
     this.flow = new Int32Array(width * height).fill(-1);
@@ -214,6 +232,11 @@ export class RaidSim {
     stepTraps(this, events);
     stepProjectiles(this, events);
     stepStrikes(this, events);
+    const mer = this.merchant;
+    if (mer && !mer.met && !this.hero.dead && (mer.x - this.hero.x) ** 2 + (mer.y - this.hero.y) ** 2 < 1.6 * 1.6) {
+      mer.met = true;
+      events.push({ type: 'merchantMet' });
+    }
     for (const e of events) if (e.type === 'chestOpened') this.chestsOpened++;
     this.checkEnd(events);
     return events;
@@ -233,6 +256,11 @@ export class RaidSim {
       bossKilled: this.monsters.some((m) => m.boss && m.mode === 'dead'),
       chestsOpened: this.chestsOpened,
       specsUsed: [...this.specsUsed].sort(),
+      killedTypes: this.monsters.reduce<Partial<Record<MonsterId, number>>>((acc, m) => {
+        if (m.mode === 'dead' && !m.reserve) acc[m.type] = (acc[m.type] ?? 0) + 1;
+        return acc;
+      }, {}),
+      merchantMet: !!this.merchant?.met,
     };
   }
 

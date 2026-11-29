@@ -36,6 +36,11 @@ export interface Profile {
   tutorial: string[];
   /** Level, equipment, abilities, talents, specs (M7). */
   hero: HeroData;
+  // Town (M8): materials, known weapon plans, smithy level.
+  materials: Record<string, number>;
+  plans: string[];
+  smithyLevel: number;
+  forgeCounter: number;
 }
 
 /** The class follows the weapon in the active spec. */
@@ -56,6 +61,10 @@ function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'typ
     shieldUntil: null,
     tutorial: [],
     hero: newHero(p.classId ?? 'knight'),
+    materials: {},
+    plans: [],
+    smithyLevel: 1,
+    forgeCounter: 0,
     ...p,
   } as Profile;
 }
@@ -131,6 +140,10 @@ class Store {
       shieldUntil: null,
       tutorial: [],
       hero: newHero('knight'),
+      materials: {},
+      plans: [],
+      smithyLevel: 1,
+      forgeCounter: 0,
     };
     this.data = { ...this.data, profiles: [...this.data.profiles, profile], activeId: id };
     this.persist();

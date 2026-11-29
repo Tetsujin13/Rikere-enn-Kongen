@@ -142,5 +142,31 @@ do $$ begin
   if (select count(*) from leaderboard((select id from players where name = 'Bo'))) <> 2 then raise exception 'leaderboard should have Bo and Anna'; end if;
   if (select name from leaderboard((select id from players where name = 'Bo')) limit 1) <> 'Anna' then raise exception 'Anna should lead with 3 crowns'; end if;
 end $$;
+-- Town: materials can't go negative, merchant offers sell once, clients can't touch the ledger.
+reset role;
+select smithy_level from apply_town((select id from players where name = 'Anna'), 0, '{"snot": 3}'::jsonb, 'k_flame', 2, true);
+do $$ begin
+  begin
+    perform apply_town((select id from players where name = 'Anna'), 0, '{"snot": -4}'::jsonb);
+    raise exception 'negative material should fail';
+  exception when check_violation then null; end;
+  if ((select materials ->> 'snot' from players where name = 'Anna')::int) <> 3 then raise exception 'materials changed by failed apply'; end if;
+  if not mark_merchant_bought((select id from raids limit 1), 'plan') then raise exception 'first buy should work'; end if;
+  if mark_merchant_bought((select id from raids limit 1), 'plan') then raise exception 'second buy should fail'; end if;
+end $$;
+insert into player_items (player_id, uid, item) select id, 'i1', '{}' from players where name = 'Anna';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+  if (select count(*) from player_items) <> 1 then raise exception 'owner should see own items'; end if;
+  begin
+    insert into player_items (player_id, uid, item) select id, 'fake', '{}' from players where name = 'Anna';
+    raise exception 'client ledger insert should fail';
+  exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin
+  if (select count(*) from player_items) <> 0 then raise exception 'B sees A items'; end if;
+end $$;
 reset role;
 select 'RLS OK' as result;
