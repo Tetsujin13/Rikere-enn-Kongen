@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b1410" />
+    <title>Rikere enn Kongen</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%91%91%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+      <div id="hud" class="hidden">
+        <div class="hud-top-left">
+          <div class="hp"><div class="hp-fill"></div><span class="hp-text"></span></div>
+          <div class="stats"><span class="gold">0</span> gull · <span class="deaths">0</span> døde</div>
+        </div>
+        <div class="hud-top-center">
+          <div class="timer">0:00.0</div>
+          <div class="target">Mål 0:30 · Grense 1:00</div>
+          <div class="limit"><div class="limit-fill"></div><div class="limit-target"></div></div>
+        </div>
+        <div class="hud-top-right">
+          <button class="icon-btn" id="btn-restart" title="Start på nytt">↻</button>
+        </div>
+        <div class="banner hidden"></div>
+        <div id="touch-controls" class="hidden">
+          <div id="stick-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
+          <div id="buttons">
+            <button id="btn-dash" class="action small">Dash<span class="cd"></span></button>
+            <button id="btn-attack" class="action big">Slag</button>
+          </div>
+        </div>
+      </div>
+      <div id="floaters"></div>
+      <div id="overlay"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
