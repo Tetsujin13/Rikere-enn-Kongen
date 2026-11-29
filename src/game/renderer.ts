@@ -3,13 +3,14 @@
 
 import * as THREE from 'three';
 import { Tile, type CastleMap } from '../core/castleMap';
-import { CLASSES, MONSTERS, TRAPS } from '../core/content';
+import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
 import { CELL_TILES } from '../core/rooms';
 import { createRng } from '../core/rng';
 import { ticks } from '../core/rules';
 import type { MonsterState, RaidSim, SimEvent, TrapState } from '../core/sim/raidSim';
 import {
   createCoin,
+  createEliteRing,
   createHero,
   createMonster,
   createProjectile,
@@ -35,6 +36,10 @@ interface MonsterView {
   windupAt: number;
   diedAt: number;
   telegraph: THREE.Mesh | null;
+  /** Boss attack warning: a circle for blasts, a strip for charges. */
+  warnCircle: THREE.Mesh | null;
+  warnStrip: THREE.Mesh | null;
+  scale: number;
 }
 
 interface TrapView {
@@ -61,6 +66,8 @@ export class RaidRenderer {
   private monsters: MonsterView[] = [];
   private traps: TrapView[] = [];
   private projectiles = new Map<number, THREE.Object3D>();
+  /** Landing markers for fireballs in flight. */
+  private landing = new Map<number, THREE.Mesh>();
   private vault: ReturnType<typeof createVault>;
   private prevHero = { x: 0, y: 0 };
   private prevMonsters: Float64Array;
@@ -251,6 +258,10 @@ export class RaidRenderer {
     const model = createMonster(m.type);
     model.root.position.set(m.x, 0, m.y);
     model.root.rotation.y = Math.atan2(m.fx, m.fy);
+    const scale = m.elite ? ELITE.scale : 1;
+    model.root.scale.setScalar(scale);
+    if (m.elite) model.root.add(createEliteRing());
+    if (m.reserve) model.root.visible = false;
     this.scene.add(model.root);
 
     const hpBar = new THREE.Group();
@@ -265,7 +276,7 @@ export class RaidRenderer {
     zzz.visible = false;
     this.scene.add(zzz);
 
-    return { model, hpBar, hpFill, zzz, flashUntil: 0, windupAt: -1, diedAt: -1, telegraph: null };
+    return { model, hpBar, hpFill, zzz, flashUntil: 0, windupAt: -1, diedAt: -1, telegraph: null, warnCircle: null, warnStrip: null, scale };
   }
 
   // ------------------------------------------------------------ frame
@@ -329,6 +340,49 @@ export class RaidRenderer {
         case 'potion':
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff5a8a, 1.0, 0.6);
           break;
+        case 'slam':
+          this.spawnRing(e.x, e.y, 0xffd08a, e.radius, 0.35);
+          this.spawnDust(e.x, e.y, e.radius);
+          break;
+        case 'monsterSpawned': {
+          const v = this.monsters[e.id] as MonsterView;
+          const m = this.sim.monsters[e.id];
+          v.diedAt = -1;
+          v.model.root.visible = true;
+          v.model.root.position.y = 0;
+          v.model.root.scale.setScalar(v.scale);
+          if (m) {
+            this.prevMonsters[e.id * 2] = m.x;
+            this.prevMonsters[e.id * 2 + 1] = m.y;
+            this.spawnRing(m.x, m.y, 0x7dff6a, 0.8, 0.4);
+          }
+          break;
+        }
+        case 'blink': {
+          const m = this.sim.monsters[e.id];
+          this.spawnRing(e.fromX, e.fromY, 0xff7a1a, 1.2, 0.4);
+          if (m) {
+            this.prevMonsters[e.id * 2] = m.x;
+            this.prevMonsters[e.id * 2 + 1] = m.y;
+            this.spawnRing(m.x, m.y, 0xff7a1a, 1.2, 0.4);
+          }
+          break;
+        }
+        case 'enraged': {
+          const m = this.sim.monsters[e.id];
+          if (m) this.spawnRing(m.x, m.y, 0xff2a1a, 2.2, 0.6);
+          break;
+        }
+        case 'chestOpened': {
+          const tr = this.sim.traps[e.id];
+          if (tr) this.spawnCoins(tr.tx + 0.5, tr.ty + 0.5, 8);
+          break;
+        }
+        case 'vaultOpened': {
+          const v = this.sim.map.vault;
+          this.spawnRing(v.x, v.y, 0xf2c14e, 2.5, 0.8);
+          break;
+        }
         default:
           break;
       }
@@ -379,7 +433,10 @@ export class RaidRenderer {
     sim.traps.forEach((tr, i) => this.renderTrap(tr, this.traps[i] as TrapView, dt));
     this.renderProjectiles(alpha);
 
-    // Vault glow.
+    // Vault glow, and its chains while the final boss lives.
+    const sealed = sim.sealed;
+    this.vault.seal.visible = sealed;
+    this.vault.light.color.setHex(sealed ? 0xff5a3a : 0xffc55a);
     this.vault.light.intensity = 5 + Math.sin(t * 3) * 1.2;
     this.vault.lid.rotation.x = sim.status === 'won' ? Math.max(-1.2, this.vault.lid.rotation.x - dt * 3) : 0;
 
@@ -402,12 +459,14 @@ export class RaidRenderer {
     const model = v.model;
     if (m.mode === 'dead') {
       const k = v.diedAt >= 0 ? Math.min(1, (t - v.diedAt) / 0.35) : 1;
-      model.root.scale.setScalar(Math.max(0.001, 1 - k));
+      model.root.scale.setScalar(Math.max(0.001, (1 - k) * v.scale));
       model.root.position.y = k * 0.3;
       if (k >= 1) model.root.visible = false;
       v.hpBar.visible = false;
       v.zzz.visible = false;
       if (v.telegraph) v.telegraph.visible = false;
+      if (v.warnCircle) v.warnCircle.visible = false;
+      if (v.warnStrip) v.warnStrip.visible = false;
       return;
     }
     const px = this.prevMonsters[i * 2] as number;
@@ -425,9 +484,10 @@ export class RaidRenderer {
 
     const flash = t < v.flashUntil;
     for (const mt of model.materials) {
-      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? 0x333333 : 0x000000);
-      mt.emissiveIntensity = flash ? 0.8 : windup > 0 ? windup : 1;
+      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? 0x333333 : m.enraged ? 0x4a0800 : 0x000000);
+      mt.emissiveIntensity = flash ? 0.8 : windup > 0 ? windup : m.enraged ? 0.6 + Math.sin(t * 8) * 0.3 : 1;
     }
+    if (m.boss) this.renderBossWarning(m, v);
 
     // Per-type touches.
     switch (m.type) {
@@ -449,16 +509,21 @@ export class RaidRenderer {
         (model.extra as THREE.Object3D).scale.setScalar(1 + Math.sin(t * 6 + i) * 0.15);
         break;
       case 'troll':
+      case 'troll_chieftain':
         (model.extra as THREE.Object3D).rotation.x = m.mode === 'windup' ? 0.9 - windup * 1.6 : 0.9;
+        break;
+      case 'fire_witch':
+        (model.extra as THREE.Object3D).scale.setScalar(1 + Math.sin(t * 6 + i) * 0.15 + windup * 0.8);
         break;
       default:
         break;
     }
 
     // HP bar above wounded monsters.
-    v.hpBar.visible = m.hp < m.maxHp;
+    // Bosses get the big bar in the HUD instead.
+    v.hpBar.visible = m.hp < m.maxHp && !m.boss;
     if (v.hpBar.visible) {
-      v.hpBar.position.set(mx, model.height + 0.25, my);
+      v.hpBar.position.set(mx, model.height * v.scale + 0.25, my);
       v.hpBar.quaternion.copy(this.camera.quaternion);
       v.hpFill.scale.x = Math.max(0.001, m.hp / m.maxHp);
     }
@@ -476,7 +541,7 @@ export class RaidRenderer {
         v.telegraph.rotation.x = -Math.PI / 2;
         this.scene.add(v.telegraph);
       }
-      const show = m.mode === 'windup' || this.sim.projectiles.some((p) => p.kind === 'fireball' && p.tx === m.aimX && p.ty === m.aimY);
+      const show = m.mode === 'windup';
       v.telegraph.visible = show;
       if (show) {
         v.telegraph.position.set(m.aimX, 0.03, m.aimY);
@@ -551,6 +616,15 @@ export class RaidRenderer {
         }
         break;
       }
+      case 'chest': {
+        const lid = model.part as THREE.Object3D;
+        const seal = model.part2 as THREE.Object3D;
+        const open = tr.mode === 'open';
+        lid.rotation.x += ((open ? -1.3 : 0) - lid.rotation.x) * Math.min(1, dt * 8);
+        (lid.userData.coins as THREE.Object3D).visible = open;
+        seal.visible = !open && sim.chestSealed(tr);
+        break;
+      }
       case 'barrel': {
         const fuse = tr.mode === 'fuse';
         (model.part2 as THREE.Object3D).visible = fuse && Math.floor(t * 20) % 2 === 0;
@@ -583,6 +657,76 @@ export class RaidRenderer {
         this.scene.remove(obj);
         this.projectiles.delete(id);
       }
+    }
+    // A pulsing circle where each fireball will land.
+    for (const p of this.sim.projectiles) {
+      if (p.kind !== 'fireball') continue;
+      let ring = this.landing.get(p.id);
+      if (!ring) {
+        ring = new THREE.Mesh(
+          new THREE.RingGeometry(p.blastRadius * 0.85, p.blastRadius, 32),
+          new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(p.tx, 0.03, p.ty);
+        this.scene.add(ring);
+        this.landing.set(p.id, ring);
+      }
+      (ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.abs(Math.sin(this.time * 10)) * 0.4;
+    }
+    for (const [id, ring] of this.landing) {
+      if (!alive.has(id)) {
+        this.scene.remove(ring);
+        ring.geometry.dispose();
+        this.landing.delete(id);
+      }
+    }
+  }
+
+  /** Red warning on the floor while a boss winds up: a circle for blasts, a strip for charges. */
+  private renderBossWarning(m: MonsterState, v: MonsterView): void {
+    const b = MONSTERS[m.type].behaviour;
+    const p = b.kind === 'boss' && m.mode === 'windup' && m.pattern >= 0 ? b.patterns[m.pattern] : undefined;
+    const mat = () => new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+    if (!v.warnCircle) {
+      v.warnCircle = new THREE.Mesh(new THREE.CircleGeometry(1, 40), mat());
+      v.warnCircle.rotation.x = -Math.PI / 2;
+      this.scene.add(v.warnCircle);
+    }
+    if (!v.warnStrip) {
+      v.warnStrip = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), mat());
+      v.warnStrip.rotation.x = -Math.PI / 2;
+      this.scene.add(v.warnStrip);
+    }
+    const pulse = 0.25 + Math.abs(Math.sin(this.time * 12)) * 0.25;
+    const circle = p && (p.kind === 'quake' || p.kind === 'slam');
+    v.warnCircle.visible = !!circle;
+    if (circle) {
+      v.warnCircle.position.set(m.x, 0.04, m.y);
+      v.warnCircle.scale.setScalar(p.radius);
+      (v.warnCircle.material as THREE.MeshBasicMaterial).opacity = pulse;
+    }
+    const strip = p && p.kind === 'charge';
+    v.warnStrip.visible = !!strip;
+    if (strip) {
+      const width = MONSTERS[m.type].radius * 2;
+      v.warnStrip.position.set(m.x, 0.04, m.y);
+      v.warnStrip.scale.set(width, p.distance, 1);
+      // The strip points along +y before the floor rotation; turn it towards the charge.
+      v.warnStrip.rotation.set(-Math.PI / 2, 0, Math.atan2(-m.chargeX, -m.chargeY));
+      (v.warnStrip.material as THREE.MeshBasicMaterial).opacity = pulse;
+    }
+  }
+
+  private spawnDust(x: number, y: number, radius: number): void {
+    for (let i = 0; i < 8; i++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc9b38a, transparent: true, opacity: 0.6, depthWrite: false }));
+      const a = (i / 8) * Math.PI * 2;
+      this.addEffect(puff, 0.5, (k) => {
+        puff.position.set(x + Math.cos(a) * radius * k, 0.2 + k * 0.4, y + Math.sin(a) * radius * k);
+        puff.scale.setScalar(1 + k * 2);
+        (puff.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - k);
+      });
     }
   }
 

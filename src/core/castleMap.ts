@@ -2,7 +2,7 @@
 // can walk on, and checks that the castle is playable.
 
 import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
-import type { Castle, MonsterId, Rotation, TilePos, TrapId } from './types';
+import { isBossId, type Castle, type MonsterId, type Rotation, type TilePos, type TrapId } from './types';
 
 export const CASTLE_CELLS = 6;
 export const MAP_TILES = CASTLE_CELLS * CELL_TILES;
@@ -29,6 +29,9 @@ export function tileTransparent(t: number | undefined): boolean {
 export interface MonsterSpawn {
   placementId: string;
   type: MonsterId;
+  elite: boolean;
+  /** Room index the monster was placed in. */
+  room: number;
   /** Centre of the tile, in tile units. */
   pos: { x: number; y: number };
 }
@@ -235,7 +238,9 @@ export function buildCastleMap(castle: Castle): CastleMap {
         continue;
       }
       if (pl.kind === 'monster') {
-        monsters.push({ placementId: pl.id, type: pl.type, pos: { x: wx + 0.5, y: wy + 0.5 } });
+        if (isBossId(pl.type) && room.template !== 'treasure') errors.push(`Sluttbossen ${pl.id} må stå i skattkammeret.`);
+        if (isBossId(pl.type) && pl.elite) errors.push(`Sluttbossen ${pl.id} kan ikke være elite.`);
+        monsters.push({ placementId: pl.id, type: pl.type, elite: !!pl.elite && !isBossId(pl.type), room: r, pos: { x: wx + 0.5, y: wy + 0.5 } });
       } else {
         // A trap faces east by default; its own rotation turns it, then the room's.
         const total = (((pl.rotation ?? 0) + room.rotation) % 360) as Rotation;
@@ -244,6 +249,9 @@ export function buildCastleMap(castle: Castle): CastleMap {
     }
   });
 
+  const bosses = monsters.filter((m) => isBossId(m.type)).length;
+  if (bosses === 0) errors.push('Skattkammeret mangler en sluttboss.');
+  if (bosses > 1) errors.push('Slottet kan bare ha én sluttboss.');
   if (!heroStart) errors.push('Slottet mangler en inngang.');
   if (!vault) errors.push('Slottet mangler et skattkammer.');
 

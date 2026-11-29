@@ -61,9 +61,31 @@ export interface MonsterState {
   aimX: number;
   aimY: number;
   pulseTicks: number;
+  /** Mid-way boss: stronger, stays in its room, guards bonus chests. */
+  elite: boolean;
+  /** Final boss: seals the vault while alive. */
+  boss: boolean;
+  /** Below half HP: faster attacks. */
+  enraged: boolean;
+  /** Room it was placed in; elites and bosses never leave it. */
+  homeRoom: number;
+  /** Where it was placed; elites and bosses walk back here when the hero leaves their room. */
+  spawnX: number;
+  spawnY: number;
+  /** Boss pattern being wound up, or −1. */
+  pattern: number;
+  /** Ticks left on each boss pattern's cooldown. */
+  cooldowns: number[];
+  /** Boss charge: ticks left, direction, and whether it already hit. */
+  chargeTicks: number;
+  chargeX: number;
+  chargeY: number;
+  chargeHit: boolean;
+  /** Hidden minion waiting to be summoned by a boss (counts as dead until then). */
+  reserve: boolean;
 }
 
-export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone';
+export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone' | 'open';
 
 export interface TrapState {
   id: number;
@@ -92,7 +114,7 @@ export interface TrapState {
   lastHit: Int32Array;
 }
 
-export type ProjectileKind = 'arrow' | 'bolt' | 'fireball' | 'trap_arrow';
+export type ProjectileKind = 'arrow' | 'bolt' | 'fireball' | 'trap_arrow' | 'snot';
 
 export interface Projectile {
   id: number;
@@ -108,6 +130,8 @@ export interface Projectile {
   tx: number;
   ty: number;
   blastRadius: number;
+  /** Slows the hero on hit, in ticks (boss snot). */
+  slowTicks: number;
 }
 
 export type SimEvent =
@@ -128,6 +152,14 @@ export type SimEvent =
   | { type: 'trapTriggered'; id: number }
   | { type: 'trapDestroyed'; id: number }
   | { type: 'explosion'; x: number; y: number; radius: number }
+  | { type: 'slam'; x: number; y: number; radius: number }
+  | { type: 'bossPattern'; id: number; pattern: number; name: string }
+  | { type: 'enraged'; id: number }
+  | { type: 'monsterSpawned'; id: number }
+  | { type: 'blink'; id: number; fromX: number; fromY: number }
+  | { type: 'chestOpened'; id: number; gold: number }
+  | { type: 'vaultSealed'; boss: number }
+  | { type: 'vaultOpened' }
   | { type: 'heroDied' }
   | { type: 'heroRespawned' }
   | { type: 'roomEntered'; room: number }

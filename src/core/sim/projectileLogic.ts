@@ -62,7 +62,7 @@ function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
       if (p.kind !== 'fireball' && !h.dead && h.dashTicks === 0) {
         const r = HERO_RADIUS + PROJECTILE_RADIUS;
         if ((h.x - p.x) ** 2 + (h.y - p.y) ** 2 <= r * r) {
-          sim.damageHero(p.damage, p.kind === 'trap_arrow' ? 'trap' : 'monster', events);
+          if (sim.damageHero(p.damage, p.kind === 'trap_arrow' ? 'trap' : 'monster', events) && p.slowTicks > 0) h.slowTicks = Math.max(h.slowTicks, p.slowTicks);
           return false;
         }
       }

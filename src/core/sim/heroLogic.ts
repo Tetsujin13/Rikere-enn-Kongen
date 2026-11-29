@@ -162,8 +162,9 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
         const dx = m.x - h.x;
         const dy = m.y - h.y;
         const d = Math.sqrt(dx * dx + dy * dy);
-        if (m.hp > 0 && d > 1e-4 && m.mode !== 'dormant' && def.behaviour.kind !== 'guard') {
-          moveBody(sim.grid, m, (dx / d) * atk.knockback, (dy / d) * atk.knockback, def.radius);
+        // Bosses and shield guards are too heavy to push around.
+        if (m.hp > 0 && d > 1e-4 && m.mode !== 'dormant' && !m.boss && def.behaviour.kind !== 'guard') {
+          sim.moveMonster(m, (dx / d) * atk.knockback, (dy / d) * atk.knockback);
         }
       }
       for (const t of sim.traps) {

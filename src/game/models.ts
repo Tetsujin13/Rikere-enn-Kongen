@@ -257,7 +257,99 @@ export function createMonster(type: MonsterId): MonsterModel {
       root.add(body);
       return { root, body, materials: [wood], extra: lid, height: 0.9 };
     }
+    case 'troll_chieftain': {
+      const skin = mat(0x6f8a5a, { roughness: 0.85 });
+      const body = new THREE.Group();
+      const torso = mesh(sphere(0.75, 18, 14), skin, 0, 0.95, 0);
+      torso.scale.set(1.1, 1.05, 0.9);
+      body.add(torso);
+      body.add(mesh(sphere(0.32, 14, 12), skin, 0, 1.85, 0.25));
+      eyes(body, 1.9, 0.52, 0.12, 0.06, 0xffd23a);
+      for (const sx of [-1, 1]) body.add(mesh(cone(0.07, 0.25, 6), mat(0xf4ecd8), sx * 0.12, 1.66, 0.55));
+      // Belt, shoulder pads and a crown, so you know who is in charge.
+      const belt = mesh(geo('chiefbelt', () => new THREE.TorusGeometry(0.8, 0.08, 8, 24)), mat(0x5a3a1e), 0, 0.75, 0);
+      belt.rotation.x = Math.PI / 2;
+      body.add(belt);
+      for (const sx of [-1, 1]) body.add(mesh(sphere(0.25, 10, 8), mat(0x6f7883, { metalness: 0.6, roughness: 0.4 }), sx * 0.72, 1.45, 0));
+      body.add(crown(0.28, 2.12, 0.22));
+      const club = mesh(cyl(0.2, 0.09, 1.6, 10), mat(0x5a3a1e), 0.85, 1.1, 0.35);
+      club.rotation.x = 0.9;
+      for (let i = 0; i < 5; i++) club.add(mesh(cone(0.05, 0.16, 5), mat(0xc9ced6, { metalness: 0.8 }), Math.cos(i * 1.3) * 0.2, 0.55, Math.sin(i * 1.3) * 0.2, false));
+      body.add(club);
+      root.add(body);
+      return { root, body, materials: [skin], extra: club, height: 2.4 };
+    }
+    case 'snot_king': {
+      const m = mat(0x6db34a, { roughness: 0.45 });
+      const body = new THREE.Group();
+      const blob = mesh(sphere(0.7, 20, 16), m, 0, 0.62, 0);
+      blob.scale.set(1, 0.85, 1);
+      body.add(blob);
+      eyes(body, 0.95, 0.52, 0.24, 0.13);
+      for (const sx of [-1, 1]) {
+        const horn = mesh(cone(0.08, 0.3, 6), mat(0xe8dcc0), sx * 0.38, 1.22, 0.05);
+        horn.rotation.z = -sx * 0.4;
+        body.add(horn);
+      }
+      // A royal cape and a crown slightly too small.
+      const cape = mesh(geo('cape', () => new THREE.CylinderGeometry(0.55, 0.8, 0.9, 16, 1, true, Math.PI * 0.6, Math.PI * 0.8)), mat(0x8c1d40, { side: THREE.DoubleSide }), 0, 0.55, -0.05);
+      body.add(cape);
+      body.add(crown(0.22, 1.33, 0));
+      const drip = mesh(sphere(0.07, 8, 6), mat(0xb8f28a, { transparent: true, opacity: 0.85 }), 0.05, 0.55, 0.66, false);
+      drip.scale.y = 1.8;
+      body.add(drip);
+      root.add(body);
+      return { root, body, materials: [m], extra: drip, height: 1.6 };
+    }
+    case 'fire_witch': {
+      const robe = mat(0x8c2a1e, { roughness: 0.75 });
+      const body = new THREE.Group();
+      body.add(mesh(cone(0.42, 1.25, 14), robe, 0, 0.63, 0));
+      body.add(mesh(sphere(0.19, 12, 10), mat(0xc9b89a), 0, 1.38, 0));
+      eyes(body, 1.4, 0.16, 0.07, 0.04, 0xffa53a);
+      const hat = mesh(cone(0.3, 0.75, 12), mat(0x2b1a12), 0, 1.78, 0);
+      hat.rotation.z = 0.15;
+      const brim = mesh(cyl(0.42, 0.42, 0.03, 16), mat(0x2b1a12), 0, 1.5, 0);
+      body.add(hat, brim);
+      body.add(mesh(cyl(0.03, 0.03, 1.7, 6), mat(0x4a2c17), 0.42, 0.9, 0.12));
+      const orb = mesh(sphere(0.16, 12, 10), mat(0xffa53a, { emissive: 0xff5a00, emissiveIntensity: 2.4 }), 0.42, 1.8, 0.12, false);
+      body.add(orb);
+      root.add(body);
+      return { root, body, materials: [robe], extra: orb, height: 2.2 };
+    }
   }
+}
+
+function crown(size: number, y: number, z: number): THREE.Group {
+  const g = new THREE.Group();
+  const gold = mat(0xf2c14e, { metalness: 0.9, roughness: 0.25, emissive: 0x3a2400 });
+  g.add(mesh(cyl(size, size, size * 0.45, 12, ), gold, 0, 0, 0, false));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    g.add(mesh(cone(size * 0.22, size * 0.6, 4), gold, Math.cos(a) * size * 0.9, size * 0.45, Math.sin(a) * size * 0.9, false));
+  }
+  g.position.set(0, y, z);
+  return g;
+}
+
+/** Chains and a glowing lock: shown on the vault and bonus chests while sealed. */
+export function createSeal(width = 1): THREE.Group {
+  const g = new THREE.Group();
+  const iron = mat(0x6a6f78, { metalness: 0.8, roughness: 0.35 });
+  for (const rot of [0.6, -0.6]) {
+    const chain = new THREE.Group();
+    for (let i = -4; i <= 4; i++) {
+      const link = mesh(geo('link', () => new THREE.TorusGeometry(0.07, 0.022, 6, 10)), iron, i * 0.12 * width, 0, 0, false);
+      link.rotation.y = i % 2 === 0 ? 0 : Math.PI / 2;
+      chain.add(link);
+    }
+    chain.rotation.set(0, rot, 0);
+    chain.position.y = 0.45;
+    g.add(chain);
+  }
+  const lock = mesh(box(0.22, 0.24, 0.1), mat(0xd93a2b, { emissive: 0xaa1a10, emissiveIntensity: 1.2, metalness: 0.5 }), 0, 0.5, 0.36, false);
+  g.add(lock);
+  return g;
 }
 
 // ----------------------------------------------------------------- traps
@@ -394,12 +486,32 @@ export function createTrap(type: TrapId): TrapModel {
       root.add(barrel);
       return { root, part: barrel, part2: spark };
     }
+    case 'bonus_chest': {
+      const wood = mat(0x5e3a1c, { roughness: 0.8 });
+      const gold = mat(0xf2c14e, { metalness: 0.9, roughness: 0.25, emissive: 0x4a3000 });
+      root.add(mesh(box(0.7, 0.42, 0.5), wood, 0, 0.21, 0));
+      root.add(mesh(box(0.74, 0.07, 0.54), gold, 0, 0.36, 0, false));
+      const lid = new THREE.Group();
+      lid.position.set(0, 0.42, -0.25);
+      const lidMesh = mesh(geo('smalllid', () => new THREE.CylinderGeometry(0.25, 0.25, 0.7, 14, 1, false, 0, Math.PI)), wood, 0, 0, 0.25);
+      lidMesh.rotation.z = Math.PI / 2;
+      lid.add(lidMesh);
+      root.add(lid);
+      const coins = mesh(cyl(0.28, 0.3, 0.12, 12), gold, 0, 0.4, 0, false);
+      coins.visible = false;
+      root.add(coins);
+      lid.userData.coins = coins;
+      const seal = createSeal(0.8);
+      seal.scale.setScalar(0.8);
+      root.add(seal);
+      return { root, part: lid, part2: seal };
+    }
   }
 }
 
 // ----------------------------------------------------------- misc props
 
-export function createVault(): { root: THREE.Group; lid: THREE.Mesh; light: THREE.PointLight } {
+export function createVault(): { root: THREE.Group; lid: THREE.Mesh; light: THREE.PointLight; seal: THREE.Group } {
   const root = new THREE.Group();
   const wood = mat(0x7a4a24, { roughness: 0.8 });
   const gold = mat(0xf2c14e, { metalness: 0.9, roughness: 0.25, emissive: 0x4a3000 });
@@ -418,14 +530,30 @@ export function createVault(): { root: THREE.Group; lid: THREE.Mesh; light: THRE
   const light = new THREE.PointLight(0xffc55a, 6, 7, 1.6);
   light.position.y = 1.2;
   root.add(light);
-  return { root, lid, light };
+  const seal = createSeal(1.2);
+  root.add(seal);
+  return { root, lid, light, seal };
+}
+
+/** Glowing gold ring under elite monsters. */
+export function createEliteRing(): THREE.Mesh {
+  const ring = new THREE.Mesh(
+    geo('elitering', () => new THREE.RingGeometry(0.55, 0.7, 32)),
+    new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.04;
+  return ring;
 }
 
 export function createCoin(): THREE.Mesh {
   return mesh(cyl(0.12, 0.12, 0.03, 14), mat(0xf2c14e, { metalness: 0.9, roughness: 0.25, emissive: 0x5a3a00 }), 0, 0, 0, false);
 }
 
-export function createProjectile(kind: 'arrow' | 'bolt' | 'fireball' | 'trap_arrow'): THREE.Object3D {
+export function createProjectile(kind: 'arrow' | 'bolt' | 'fireball' | 'trap_arrow' | 'snot'): THREE.Object3D {
+  if (kind === 'snot') {
+    return mesh(sphere(0.16, 10, 8), mat(0x9be05a, { transparent: true, opacity: 0.85, roughness: 0.2, emissive: 0x2a4a10 }), 0, 0, 0, false);
+  }
   if (kind === 'fireball') {
     const g = new THREE.Group();
     g.add(mesh(sphere(0.18, 12, 10), mat(0xffa53a, { emissive: 0xff5a00, emissiveIntensity: 2.5 }), 0, 0, 0, false));

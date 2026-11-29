@@ -3,12 +3,12 @@
 import './style.css';
 import type * as THREE from 'three';
 import { Bot } from './core/bot';
-import { DEMO_CASTLE } from './core/castles/demo';
+import { DEMO_CASTLE, demoCastleWithBoss } from './core/castles/demo';
 import { TICK_SECONDS } from './core/rules';
 import type { TickInput } from './core/sim/input';
 import { RaidSim, type RaidOutcome } from './core/sim/raidSim';
-import { CLASSES } from './core/content';
-import type { ClassId, ProfileType } from './core/types';
+import { CLASSES, MONSTERS } from './core/content';
+import { BOSS_IDS, type BossId, type ClassId, type ProfileType } from './core/types';
 import { Controls } from './game/controls';
 import { formatClock, formatTime, Hud } from './game/hud';
 import { RaidRenderer } from './game/renderer';
@@ -19,6 +19,8 @@ const gl: THREE.WebGLRenderer = RaidRenderer.createGL(canvas);
 
 let profile: ProfileType = 'standard';
 let classId: ClassId = 'knight';
+let bossId: BossId = 'troll_chieftain';
+const castle = () => demoCastleWithBoss(bossId);
 /** `?bot` in the URL lets the autopilot play: a demo mode and a test hook. */
 const botMode = new URLSearchParams(location.search).has('bot');
 
@@ -41,7 +43,7 @@ function startRaid(): void {
   stopRaid();
   overlay.innerHTML = '';
   const seed = (Date.now() & 0x7fffffff) >>> 0;
-  const sim = new RaidSim(DEMO_CASTLE, { seed, profile, classId });
+  const sim = new RaidSim(castle(), { seed, profile, classId });
   const view = new RaidRenderer(gl, sim);
   const controls = new Controls(canvas, view);
   const hud = new Hud(sim, view);
@@ -106,6 +108,10 @@ function showStart(): void {
           })
           .join('')}
       </div>
+      <p class="pick-label">Sluttboss i skattkammeret</p>
+      <div class="boss-pick">
+        ${BOSS_IDS.map((id) => `<button data-boss="${id}">${MONSTERS[id].name}</button>`).join('')}
+      </div>
       <p class="pick-label">Profil</p>
       <div class="profile-pick">
         <button data-profile="junior">Junior<small>9–12 år · mer tid</small></button>
@@ -132,6 +138,15 @@ function showStart(): void {
     }),
   );
   markClass();
+  const bossButtons = overlay.querySelectorAll<HTMLButtonElement>('[data-boss]');
+  const markBoss = () => bossButtons.forEach((b) => b.classList.toggle('selected', b.dataset.boss === bossId));
+  bossButtons.forEach((b) =>
+    b.addEventListener('click', () => {
+      bossId = b.dataset.boss as BossId;
+      markBoss();
+    }),
+  );
+  markBoss();
   (overlay.querySelector('#go') as HTMLButtonElement).addEventListener('click', startRaid);
   startPreview();
 }
@@ -142,10 +157,10 @@ function showResult(o: RaidOutcome, won: boolean): void {
   overlay.innerHTML = `
     <div class="card">
       <h2>${won ? 'Skattkammeret er ditt!' : 'Tiden rant ut'}</h2>
-      <p>${CLASSES[o.classId].name} · ${DEMO_CASTLE.name}</p>
+      <p>${CLASSES[o.classId].name} · ${DEMO_CASTLE.name} · ${MONSTERS[bossId].name}</p>
       <div class="stars">${star(o.stars >= 1)}${star(o.stars >= 2)}${star(o.stars >= 3)}</div>
       <ul class="star-list">
-        ${item(o.reachedTreasure, 'Nådde skattkammeret innen tidsgrensen')}
+        ${item(o.reachedTreasure, 'Beseiret sluttbossen og nådde skatten innen tidsgrensen')}
         ${item(o.beatTarget, `Slo eierens tid (${formatClock(o.targetTimeMs)})`)}
         ${item(o.noDeaths, 'Ingen dødsfall')}
       </ul>
@@ -162,7 +177,7 @@ function showResult(o: RaidOutcome, won: boolean): void {
 /** Attract mode: the autopilot plays the castle behind the start screen. */
 function startPreview(): void {
   if (preview) return;
-  const sim = new RaidSim(DEMO_CASTLE, { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId });
+  const sim = new RaidSim(castle(), { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId });
   const view = new RaidRenderer(gl, sim);
   const bot = new Bot(sim);
   preview = { sim, view };

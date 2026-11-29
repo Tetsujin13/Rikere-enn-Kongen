@@ -1,6 +1,6 @@
 // DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
-import { CLASSES, DASH } from '../core/content';
+import { CLASSES, DASH, ELITE, MONSTERS } from '../core/content';
 import { TICK_RATE } from '../core/rules';
 import type { RaidSim, SimEvent } from '../core/sim/raidSim';
 
@@ -43,6 +43,10 @@ export class Hud {
   private skillState = $('.skill-state');
   private dashState = $('.dash-state');
   private floaters = $('#floaters');
+  private bossBar = $('.boss-bar');
+  private bossName = $('.boss-name');
+  private bossFill = $('.boss-hp-fill');
+  private bossShown = -1;
 
   constructor(
     private sim: RaidSim,
@@ -87,6 +91,29 @@ export class Hud {
           if (m) this.float(m.x, m.y - 0.4, 'En mimik!', 'hurt');
           break;
         }
+        case 'bossPattern': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 0.8, `${e.name}!`, 'boss');
+          break;
+        }
+        case 'enraged': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 0.8, 'Raseri!', 'boss');
+          break;
+        }
+        case 'chestOpened': {
+          const t = sim.traps[e.id];
+          if (t) this.float(t.tx + 0.5, t.ty, `+${e.gold} gull`, 'gold');
+          break;
+        }
+        case 'vaultSealed': {
+          const b = sim.monsters[e.boss];
+          if (b) this.float(h.x, h.y - 0.6, `Forseglet! Beseir ${MONSTERS[b.type].name}`, 'seal');
+          break;
+        }
+        case 'vaultOpened':
+          this.float(sim.map.vault.x, sim.map.vault.y, 'Seglet er brutt!', 'gold');
+          break;
         default:
           break;
       }
@@ -118,12 +145,42 @@ export class Hud {
     this.setState(this.skillState, h.skillCooldown);
     this.setState(this.dashState, h.dashCooldown);
 
+    this.updateBossBar();
+
     if (h.dead && sim.status === 'running') {
       this.banner.textContent = `Du falt! Tilbake om ${Math.ceil(h.respawnTicks / TICK_RATE)} …`;
       this.banner.classList.remove('hidden');
     } else {
       this.banner.classList.add('hidden');
     }
+  }
+
+  /** Big bar for the final boss, or for an elite fighting the hero in its room. */
+  private updateBossBar(): void {
+    const sim = this.sim;
+    const h = sim.hero;
+    const target =
+      sim.monsters.find((m) => m.boss && m.mode !== 'dead' && m.aware) ??
+      sim.monsters.find((m) => m.elite && m.mode !== 'dead' && m.aware && m.homeRoom === h.room) ??
+      null;
+    if (!target) {
+      this.bossBar.classList.add('hidden');
+      this.bossShown = -1;
+      return;
+    }
+    if (this.bossShown !== target.id) {
+      this.bossShown = target.id;
+      const name = MONSTERS[target.type].name;
+      this.bossName.innerHTML = '';
+      this.bossName.append(target.elite ? `${ELITE.namePrefix} ${name}` : name);
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = target.boss ? 'sluttboss' : 'elite';
+      this.bossName.append(tag);
+    }
+    this.bossBar.classList.remove('hidden');
+    this.bossBar.classList.toggle('enraged', target.enraged);
+    this.bossFill.style.width = `${(target.hp / target.maxHp) * 100}%`;
   }
 
   private setState(el: HTMLElement, cooldownTicks: number): void {
@@ -145,5 +202,6 @@ export class Hud {
 
   hide(): void {
     this.root.classList.add('hidden');
+    this.bossBar.classList.add('hidden');
   }
 }

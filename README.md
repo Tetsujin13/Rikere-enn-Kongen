@@ -39,6 +39,7 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
     heroLogic.ts     movement, dash, potions, attacks and skills
     monsterLogic.ts  melee, archer, lobber, healer, bomber, guard, mimic
     trapLogic.ts     spikes, flamethrower, slime, barricade, wheel, arrows, bear trap, barrel
+    bossLogic.ts     final bosses: attack patterns, telegraphs, enrage, summons
     projectileLogic.ts
   bot.ts           autopilot (tests now, AI-castle target times later)
   castles/demo.ts  the M1 test castle
@@ -56,3 +57,6 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   two classes picked by weapon (Knight: Sverdslag + Virvel, Hunter: Pil + Flerskudd), dash,
   3 potions, sleeping monsters, a 14-room demo castle that uses everything. Placeholder
   models; KayKit models come later.
+- **Bosses:** the vault is sealed until the final boss in the treasure room is dead
+  (Trollhøvdingen, Snørrkongen or Ildheksa, three attack patterns each, enraged below half HP).
+  Any monster can be an elite mid-way boss that guards the bonus chests in its room.

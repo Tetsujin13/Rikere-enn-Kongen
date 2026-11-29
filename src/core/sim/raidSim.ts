@@ -4,7 +4,7 @@
 // state, the server can replay it, and the bot/AI validation can run it headless.
 
 import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } from '../castleMap';
-import { CLASSES, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, POTIONS, TRAPS } from '../content';
+import { CLASSES, ELITE, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, POTIONS, TRAPS } from '../content';
 import { createRng, hashString, type Rng } from '../rng';
 import { computeStars, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
 import type { Castle, ClassId, ProfileType } from '../types';
@@ -60,6 +60,7 @@ export class RaidSim {
   /** Steps from each tile to the hero, refreshed every few ticks. */
   flow: Int32Array;
   private flowTick = -FLOW_REFRESH_TICKS;
+  private sealNoticeTick = -1000;
 
   constructor(castle: Castle, options: RaidOptions) {
     this.castle = castle;
@@ -107,19 +108,20 @@ export class RaidSim {
     };
 
     const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
-    this.monsters = this.map.monsters.map((m, i) => {
-      const def = MONSTERS[m.type];
+    const newMonster = (id: number, placementId: string, type: MonsterState['type'], x: number, y: number, elite: boolean, room: number): MonsterState => {
+      const def = MONSTERS[type];
+      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1);
       return {
-        id: i,
-        placementId: m.placementId,
-        type: m.type,
-        x: m.pos.x,
-        y: m.pos.y,
-        hp: def.maxHp,
-        maxHp: def.maxHp,
+        id,
+        placementId,
+        type,
+        x,
+        y,
+        hp: maxHp,
+        maxHp,
         mode: def.behaviour.kind === 'mimic' ? 'dormant' : 'idle',
         aware: false,
-        asleep: sleeping.has(m.placementId),
+        asleep: sleeping.has(placementId),
         modeTicks: 0,
         attackCooldown: 0,
         fx: 0,
@@ -129,8 +131,37 @@ export class RaidSim {
         aimX: 0,
         aimY: 0,
         pulseTicks: 0,
-      } satisfies MonsterState;
-    });
+        elite,
+        boss: !!def.boss,
+        enraged: false,
+        homeRoom: room,
+        spawnX: x,
+        spawnY: y,
+        pattern: -1,
+        cooldowns: def.behaviour.kind === 'boss' ? def.behaviour.patterns.map(() => 0) : [],
+        chargeTicks: 0,
+        chargeX: 0,
+        chargeY: 0,
+        chargeHit: false,
+        reserve: false,
+      };
+    };
+    this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
+    // Bosses that summon get a hidden reserve of minions, so the monster list never grows.
+    for (const boss of [...this.monsters]) {
+      const b = MONSTERS[boss.type].behaviour;
+      if (b.kind !== 'boss') continue;
+      for (const p of b.patterns) {
+        if (p.kind !== 'summon') continue;
+        for (let k = 0; k < p.reserve; k++) {
+          const m = newMonster(this.monsters.length, `${boss.placementId}-minion-${k}`, p.monster, boss.x, boss.y, false, boss.homeRoom);
+          m.mode = 'dead';
+          m.hp = 0;
+          m.reserve = true;
+          this.monsters.push(m);
+        }
+      }
+    }
 
     this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
     for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
@@ -178,10 +209,52 @@ export class RaidSim {
     const h = this.hero;
     const parts: (number | string | boolean)[] = [this.tick, this.status, this.deaths, this.roomGold, this.rng.state()];
     parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.skillCooldown, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
-    for (const m of this.monsters) parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy);
+    for (const m of this.monsters) {
+      parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','));
+    }
     for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
     for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
     return hashString(parts.join('|'));
+  }
+
+  /** The vault stays sealed while a final boss lives. */
+  get sealed(): boolean {
+    return this.monsters.some((m) => m.boss && m.mode !== 'dead');
+  }
+
+  /** The living final boss, if any. */
+  get boss(): MonsterState | null {
+    return this.monsters.find((m) => m.boss && m.mode !== 'dead') ?? null;
+  }
+
+  /** A bonus chest stays sealed while an elite placed in the same room lives. */
+  chestSealed(t: TrapState): boolean {
+    const room = this.roomAt(t.tx + 0.5, t.ty + 0.5);
+    return this.monsters.some((m) => m.elite && m.mode !== 'dead' && m.homeRoom === room);
+  }
+
+  /** Damage a monster deals per attack, with elite bonus. */
+  monsterDamage(m: MonsterState): number {
+    return Math.round(MONSTERS[m.type].damage * (m.elite ? ELITE.damageFactor : 1));
+  }
+
+  /**
+   * Moves a monster. Elites and bosses are leashed: they never step outside
+   * the room they were placed in, so the fight happens where the owner put them.
+   */
+  moveMonster(m: MonsterState, dx: number, dy: number): void {
+    const r = MONSTERS[m.type].radius;
+    if (!m.elite && !m.boss) {
+      moveBody(this.grid, m, dx, dy, r);
+      return;
+    }
+    const ox = m.x;
+    const oy = m.y;
+    moveBody(this.grid, m, dx, dy, r);
+    if (this.roomAt(m.x, m.y) !== m.homeRoom) {
+      m.x = ox;
+      m.y = oy;
+    }
   }
 
   roomAt(x: number, y: number): number {
@@ -242,9 +315,17 @@ export class RaidSim {
     if (m.mode === 'dormant') this.revealMimic(m, events);
     if (m.hp === 0) {
       m.mode = 'dead';
-      this.roomGold += def.goldDrop;
-      events.push({ type: 'monsterDied', id: m.id, gold: def.goldDrop });
+      m.chargeTicks = 0;
+      const gold = def.goldDrop * (m.elite ? ELITE.goldFactor : 1);
+      this.roomGold += gold;
+      events.push({ type: 'monsterDied', id: m.id, gold });
+      if (m.boss && !this.sealed) events.push({ type: 'vaultOpened' });
       return dealt;
+    }
+    const enrageAt = b.kind === 'boss' ? b.enrageAt : m.elite ? ELITE.enrageAt : 0;
+    if (!m.enraged && m.hp <= m.maxHp * enrageAt) {
+      m.enraged = true;
+      events.push({ type: 'enraged', id: m.id });
     }
     m.asleep = false;
     this.alert(m, events);
@@ -334,8 +415,8 @@ export class RaidSim {
     }
   }
 
-  spawnProjectile(p: Omit<Projectile, 'id'>): Projectile {
-    const proj = { ...p, id: this.nextProjectileId++ };
+  spawnProjectile(p: Omit<Projectile, 'id' | 'slowTicks'> & { slowTicks?: number }): Projectile {
+    const proj: Projectile = { ...p, slowTicks: p.slowTicks ?? 0, id: this.nextProjectileId++ };
     this.projectiles.push(proj);
     return proj;
   }
@@ -392,8 +473,8 @@ export class RaidSim {
         if (d2 >= min * min || d2 < 1e-8) continue;
         const d = Math.sqrt(d2);
         const push = (min - d) / 2;
-        if (a.mode !== 'dormant') moveBody(this.grid, a, (-dx / d) * push, (-dy / d) * push, ra);
-        if (b.mode !== 'dormant') moveBody(this.grid, b, (dx / d) * push, (dy / d) * push, rb);
+        if (a.mode !== 'dormant') this.moveMonster(a, (-dx / d) * push, (-dy / d) * push);
+        if (b.mode !== 'dormant') this.moveMonster(b, (dx / d) * push, (dy / d) * push);
       }
       if (!h.dead) {
         const dx = a.x - h.x;
@@ -402,8 +483,9 @@ export class RaidSim {
         const min = ra + HERO_RADIUS;
         if (d2 < min * min && d2 > 1e-8) {
           const d = Math.sqrt(d2);
-          if (a.mode === 'dormant') moveBody(this.grid, h, (-dx / d) * (min - d), (-dy / d) * (min - d), HERO_RADIUS);
-          else moveBody(this.grid, a, (dx / d) * (min - d), (dy / d) * (min - d), ra);
+          // Big bodies (bosses, dormant mimics) push the hero instead.
+          if (a.mode === 'dormant' || a.boss) moveBody(this.grid, h, (-dx / d) * (min - d), (-dy / d) * (min - d), HERO_RADIUS);
+          else this.moveMonster(a, (dx / d) * (min - d), (dy / d) * (min - d));
         }
       }
     }
@@ -417,9 +499,18 @@ export class RaidSim {
       const dx = h.x - this.map.vault.x;
       const dy = h.y - this.map.vault.y;
       if (dx * dx + dy * dy <= RULES.treasureReach * RULES.treasureReach) {
-        this.status = 'won';
-        events.push({ type: 'won' });
-        return;
+        const boss = this.boss;
+        if (!boss) {
+          this.status = 'won';
+          events.push({ type: 'won' });
+          return;
+        }
+        // Touching the sealed vault: remind the player, at most once a second, and wake the boss.
+        if (this.tick - this.sealNoticeTick >= ticks(1)) {
+          this.sealNoticeTick = this.tick;
+          events.push({ type: 'vaultSealed', boss: boss.id });
+        }
+        this.alert(boss, events);
       }
     }
     if (this.tick >= this.timeLimitTicks) {

@@ -212,6 +212,16 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         break;
       }
 
+      case 'chest': {
+        if (t.mode !== 'armed' || !heroHere) break;
+        const reach = b.reach + 0.5;
+        if ((h.x - t.tx - 0.5) ** 2 + (h.y - t.ty - 0.5) ** 2 > reach * reach || sim.chestSealed(t)) break;
+        t.mode = 'open';
+        sim.roomGold += b.gold;
+        events.push({ type: 'chestOpened', id: t.id, gold: b.gold });
+        break;
+      }
+
       case 'barricade':
         break;
     }

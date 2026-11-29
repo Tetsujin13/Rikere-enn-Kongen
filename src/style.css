@@ -569,3 +569,81 @@ body {
   color: var(--ink-dim);
   text-align: left;
 }
+
+/* ---------------------------------------------------------- boss bar */
+
+.boss-bar {
+  position: absolute;
+  top: calc(max(10px, env(safe-area-inset-top)) + 96px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 70vw);
+  text-align: center;
+}
+
+.boss-name {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 3px #000;
+  margin-bottom: 4px;
+}
+
+.boss-name .tag {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--gold);
+  margin-left: 6px;
+}
+
+.boss-hp {
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(242, 193, 78, 0.6);
+  overflow: hidden;
+}
+
+.boss-hp-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(180deg, #ff7a5e, #b8231a);
+  transition: width 120ms linear;
+}
+
+.boss-bar.enraged .boss-hp-fill {
+  background: linear-gradient(180deg, #ff4a2a, #7a0a05);
+}
+
+.floater.boss {
+  color: #ffb36b;
+  font-size: 20px;
+}
+
+.floater.seal {
+  color: #ff8a6b;
+  font-size: 17px;
+}
+
+.boss-pick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+
+.boss-pick button {
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-edge);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.boss-pick button.selected {
+  background: rgba(242, 193, 78, 0.2);
+  border-color: var(--gold);
+}

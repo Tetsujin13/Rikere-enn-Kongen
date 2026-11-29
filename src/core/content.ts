@@ -78,8 +78,8 @@ export interface ClassDef {
   skill: WhirlSkillDef | MultishotSkillDef;
 }
 
-// cos/sin of −30°, −15°, 0°, 15°, 30°.
-const FAN_60 = [
+/** cos/sin of −30°, −15°, 0°, 15°, 30°: a 60° fan of five directions. */
+export const FAN_60 = [
   [0.8660254037844387, -0.5],
   [0.9659258262890683, -0.25881904510252074],
   [1, 0],
@@ -117,11 +117,35 @@ export type MonsterBehaviour =
   | { kind: 'healer'; keepDistance: number; healRadius: number; healPerPulse: number; pulseEvery: number }
   | { kind: 'bomber'; triggerRange: number; fuse: number; blastRadius: number }
   | { kind: 'guard'; attackRange: number; windup: number; attackCooldown: number; knockback: number; blockFactor: number; blockCos: number; turnRate: number }
-  | { kind: 'mimic'; revealRange: number; attackRange: number; windup: number; attackCooldown: number; knockback: number };
+  | { kind: 'mimic'; revealRange: number; attackRange: number; windup: number; attackCooldown: number; knockback: number }
+  | { kind: 'boss'; patterns: readonly BossPattern[]; keepDistance: number; enrageAt: number; enrageCooldownFactor: number };
+
+/**
+ * One boss attack. Bosses pick the first pattern in the list that is off
+ * cooldown and whose range condition holds, telegraph it during `windup`,
+ * then strike. Below `enrageAt` of max HP all cooldowns are shortened.
+ */
+export type BossPattern =
+  /** Melee blow that hits everything within `radius` of the boss. */
+  | { kind: 'slam'; name: string; maxGap: number; windup: number; radius: number; damage: number; knockback: number; cooldown: number }
+  /** Big telegraphed blast around the boss; step out of the circle. */
+  | { kind: 'quake'; name: string; maxDistance: number; windup: number; radius: number; damage: number; knockback: number; cooldown: number }
+  /** Runs in a straight line at the hero; hits once on contact. */
+  | { kind: 'charge'; name: string; minDistance: number; maxDistance: number; windup: number; distance: number; speed: number; damage: number; knockback: number; cooldown: number }
+  /** Calls minions from a hidden reserve. */
+  | { kind: 'summon'; name: string; windup: number; monster: MonsterId; count: number; reserve: number; cooldown: number }
+  /** Cone of slowing blobs. */
+  | { kind: 'spray'; name: string; maxDistance: number; windup: number; count: number; damage: number; slowSeconds: number; speed: number; range: number; cooldown: number }
+  /** Fireballs on and around the hero's position. */
+  | { kind: 'volley'; name: string; maxDistance: number; windup: number; count: number; spread: number; damage: number; blastRadius: number; speed: number; cooldown: number }
+  /** Teleports away from the hero inside its room. */
+  | { kind: 'blink'; name: string; maxDistance: number; distance: number; cooldown: number };
 
 export interface MonsterDef {
   name: string;
   description: string;
+  /** Final bosses only live in the treasure room and seal the vault. */
+  boss?: boolean;
   maxHp: number;
   /** Damage per attack (for bombers and lobbers: the blast). */
   damage: number;
@@ -251,7 +275,107 @@ export const MONSTERS: Record<MonsterId, MonsterDef> = {
     unlockGold: 500,
     behaviour: { kind: 'mimic', revealRange: 1.8, attackRange: 0.5, windup: 0.4, attackCooldown: 1.5, knockback: 0.8 },
   },
+  troll_chieftain: {
+    name: 'Trollhøvdingen',
+    description: 'Sjefen for alle troll. Slår hardt, får bakken til å skjelve og stormer mot deg.',
+    boss: true,
+    maxHp: 600,
+    damage: 24,
+    speed: 1.8,
+    radius: 0.75,
+    aggroRange: 7,
+    callRange: 6,
+    goldDrop: 60,
+    buildPoints: 15,
+    unlockGold: 0,
+    behaviour: {
+      kind: 'boss',
+      keepDistance: 0,
+      enrageAt: 0.5,
+      enrageCooldownFactor: 0.65,
+      patterns: [
+        { kind: 'quake', name: 'Jordskjelv', maxDistance: 4.5, windup: 1.4, radius: 3.5, damage: 30, knockback: 1.5, cooldown: 9 },
+        { kind: 'charge', name: 'Stormløp', minDistance: 3.5, maxDistance: 9, windup: 0.8, distance: 7, speed: 10, damage: 22, knockback: 2, cooldown: 7 },
+        { kind: 'slam', name: 'Køllesmell', maxGap: 0.9, windup: 0.8, radius: 1.9, damage: 24, knockback: 2, cooldown: 2.2 },
+      ],
+    },
+  },
+  snot_king: {
+    name: 'Snørrkongen',
+    description: 'Den største snørrlingen av dem alle. Spruter slim og roper på undersåttene sine.',
+    boss: true,
+    maxHp: 480,
+    damage: 16,
+    speed: 2.2,
+    radius: 0.7,
+    aggroRange: 7,
+    callRange: 6,
+    goldDrop: 60,
+    buildPoints: 15,
+    unlockGold: 0,
+    behaviour: {
+      kind: 'boss',
+      keepDistance: 0,
+      enrageAt: 0.5,
+      enrageCooldownFactor: 0.65,
+      patterns: [
+        { kind: 'summon', name: 'Til meg, undersåtter!', windup: 1.0, monster: 'snotling', count: 3, reserve: 9, cooldown: 10 },
+        { kind: 'spray', name: 'Snørrsprut', maxDistance: 6, windup: 0.7, count: 5, damage: 6, slowSeconds: 2, speed: 7, range: 7, cooldown: 5 },
+        { kind: 'slam', name: 'Kongebitt', maxGap: 0.8, windup: 0.6, radius: 1.4, damage: 16, knockback: 1, cooldown: 1.6 },
+      ],
+    },
+  },
+  fire_witch: {
+    name: 'Ildheksa',
+    description: 'Holder avstand, regner ild over deg og forsvinner når du kommer nær.',
+    boss: true,
+    maxHp: 380,
+    damage: 16,
+    speed: 2.4,
+    radius: 0.45,
+    aggroRange: 8,
+    callRange: 6,
+    goldDrop: 60,
+    buildPoints: 15,
+    unlockGold: 0,
+    behaviour: {
+      kind: 'boss',
+      keepDistance: 5,
+      enrageAt: 0.5,
+      enrageCooldownFactor: 0.65,
+      patterns: [
+        { kind: 'quake', name: 'Ildring', maxDistance: 2.4, windup: 0.8, radius: 2.3, damage: 20, knockback: 1.5, cooldown: 6 },
+        { kind: 'blink', name: 'Forsvinn', maxDistance: 2.6, distance: 5, cooldown: 5 },
+        { kind: 'volley', name: 'Ildregn', maxDistance: 9, windup: 0.9, count: 3, spread: 1.6, damage: 16, blastRadius: 1.3, speed: 6, cooldown: 3.5 },
+      ],
+    },
+  },
 };
+
+/**
+ * Elite monsters are optional mid-way bosses: any normal monster can be made
+ * elite. They hit harder, live longer, stay in their room, guard the bonus
+ * chests in it, and gain one extra ability depending on their kind:
+ * melee kinds slam everything around them, archers fire three bolts,
+ * imps throw three fireballs, shamans heal twice as much over a wider area,
+ * bomb beetles explode bigger. Below half HP they become enraged.
+ */
+export const ELITE = {
+  hpFactor: 4,
+  damageFactor: 1.5,
+  goldFactor: 5,
+  buildPointFactor: 4,
+  /** Visual size; the collision radius stays the same. */
+  scale: 1.35,
+  slamRadius: 1.6,
+  healFactor: 2,
+  healRadiusFactor: 1.5,
+  blastFactor: 1.6,
+  enrageAt: 0.5,
+  enrageCooldownFactor: 0.6,
+  enrageSpeedFactor: 1.3,
+  namePrefix: 'Mektig',
+} as const;
 
 // --------------------------------------------------------------------- traps
 
@@ -263,7 +387,8 @@ export type TrapBehaviour =
   | { kind: 'wheel'; reach: number; speed: number; radius: number; knockback: number; hitCooldown: number }
   | { kind: 'arrow'; every: number; projectileSpeed: number; range: number }
   | { kind: 'beartrap'; root: number; rearm: number }
-  | { kind: 'barrel'; fuse: number; blastRadius: number };
+  | { kind: 'barrel'; fuse: number; blastRadius: number }
+  | { kind: 'chest'; gold: number; reach: number };
 
 export interface TrapDef {
   name: string;
@@ -348,5 +473,14 @@ export const TRAPS: Record<TrapId, TrapDef> = {
     buildPoints: 2,
     unlockGold: 200,
     behaviour: { kind: 'barrel', fuse: 0.5, blastRadius: 2.2 },
+  },
+  bonus_chest: {
+    name: 'Bonuskiste',
+    description: 'Ekstra gull. Forseglet så lenge et elitemonster i samme rom lever.',
+    damage: 0,
+    blocks: true,
+    buildPoints: 3,
+    unlockGold: 250,
+    behaviour: { kind: 'chest', gold: 40, reach: 1.4 },
   },
 };

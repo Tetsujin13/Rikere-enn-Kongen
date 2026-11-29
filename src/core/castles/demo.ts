@@ -1,13 +1,21 @@
-// Hard-coded test castle that shows off all M2 content: every room template,
-// monster and trap. Main route: Entrance → Corridor → Hall → Bridge → Cross →
-// Longhall → Treasure room. Side routes: Arena, Pillar hall, and an eastern
-// loop through Dining hall, Corner, Maze and a second Hall into the Longhall.
+// Hard-coded test castle that shows off all content: every room template,
+// monster, trap and boss. Main route: Entrance → Corridor → Hall → Bridge →
+// Cross → Longhall → Treasure room (final boss). Side routes: the Arena (an
+// elite troll guarding a bonus chest), the Pillar hall, and an eastern loop
+// through Dining hall, Corner, Maze and a second Hall (an elite archer
+// guarding another bonus chest) into the Longhall.
 // Placement tiles are local to each room template (before rotation).
 
-import type { Castle, MonsterId, Placement, Rotation, TrapId } from '../types';
+import type { BossId, Castle, MonsterId, Placement, Rotation, TrapId } from '../types';
 
 let n = 0;
-const mon = (type: MonsterId, x: number, y: number): Placement => ({ id: `m${++n}-${type}`, kind: 'monster', type, tile: { x, y } });
+const mon = (type: MonsterId, x: number, y: number, elite = false): Placement => ({
+  id: `m${++n}-${type}${elite ? '-elite' : ''}`,
+  kind: 'monster',
+  type,
+  tile: { x, y },
+  ...(elite ? { elite } : {}),
+});
 const trap = (type: TrapId, x: number, y: number, rotation: Rotation = 0): Placement => ({ id: `t${++n}-${type}`, kind: 'trap', type, tile: { x, y }, rotation });
 
 const sleepy = [mon('snotling', 3, 2), mon('snotling', 9, 10), mon('snotling', 6, 6)];
@@ -47,7 +55,7 @@ export const DEMO_CASTLE: Castle = {
       template: 'arena',
       cell: { x: 2, y: 4 },
       rotation: 90,
-      placements: [mon('troll', 6, 6), mon('snotling', 4, 5), mon('snotling', 8, 7)],
+      placements: [mon('troll', 6, 6, true), mon('snotling', 4, 5), mon('snotling', 8, 7), trap('bonus_chest', 6, 2)],
     },
     {
       id: 'bro',
@@ -95,7 +103,7 @@ export const DEMO_CASTLE: Castle = {
       cell: { x: 3, y: 0 },
       rotation: 0,
       placements: [
-        mon('troll', 6, 5),
+        mon('troll_chieftain', 6, 5),
         mon('snotling', 4, 7),
         mon('snotling', 8, 7),
         trap('flamethrower', 1, 4, 0),
@@ -131,14 +139,26 @@ export const DEMO_CASTLE: Castle = {
       template: 'hall',
       cell: { x: 4, y: 1 },
       rotation: 0,
-      placements: [mon('skeleton_archer', 2, 6), mon('skeleton_archer', 10, 6), sleepy[2] as Placement],
+      placements: [mon('skeleton_archer', 2, 6, true), mon('skeleton_archer', 10, 6), sleepy[2] as Placement, trap('bonus_chest', 6, 2)],
     },
   ],
   validation: {
     castleVersion: 2,
     structureHash: 'demo-v2',
     bpAtValidation: 120,
-    targetTimeMs: 55_000,
+    targetTimeMs: 70_000,
     sleepingPlacementIds: sleepy.map((p) => p.id),
   },
 };
+
+/** The demo castle with another final boss in the treasure room. */
+export function demoCastleWithBoss(boss: BossId): Castle {
+  return {
+    ...DEMO_CASTLE,
+    rooms: DEMO_CASTLE.rooms.map((r) =>
+      r.template !== 'treasure'
+        ? r
+        : { ...r, placements: r.placements.map((p) => (p.kind === 'monster' && p.type === 'troll_chieftain' ? { ...p, type: boss } : p)) },
+    ),
+  };
+}
