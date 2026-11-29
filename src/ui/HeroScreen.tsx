@@ -265,7 +265,8 @@ function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex
       </section>
       {kinds.map((kind) => {
         const slotted = spec.abilities[kind];
-        const known = ABILITY_LIST.filter((a) => a.kind === kind && (available.has(a.id) || (h.ap[a.id] ?? 0) > 0));
+        // Only what the class you're playing can use: no Fireball in the knight's menu.
+        const known = ABILITY_LIST.filter((a) => a.kind === kind && usableBy(a, classId) && (available.has(a.id) || (h.ap[a.id] ?? 0) > 0));
         return (
           <section className="panel" key={kind}>
             <h2>

@@ -98,6 +98,8 @@ export interface MonsterState {
   chargeHit: boolean;
   /** Hidden minion waiting to be summoned by a boss (counts as dead until then). */
   reserve: boolean;
+  /** Healing back to full after the hero left its room. */
+  resetting: boolean;
 }
 
 export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone' | 'open';
@@ -178,6 +180,7 @@ export type SimEvent =
   | { type: 'noKraft' }
   | { type: 'crit'; id: number }
   | { type: 'merchantMet' }
+  | { type: 'monsterReset'; id: number }
   | { type: 'dash' }
   | { type: 'potion'; amount: number }
   | { type: 'heroHit'; amount: number; source: 'monster' | 'trap' | 'blast' }

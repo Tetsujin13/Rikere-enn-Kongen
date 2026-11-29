@@ -72,6 +72,7 @@ export class RaidSim {
   roomGold = 0;
   chestsOpened = 0;
   private specsUsed = new Set<number>([0]);
+  private leftRoomAt = new Map<number, number>();
   strikes: GroundStrike[] = [];
   /** The wandering merchant, if he's visiting this castle. */
   merchant: { x: number; y: number; met: boolean } | null = null;
@@ -179,6 +180,7 @@ export class RaidSim {
         chargeY: 0,
         chargeHit: false,
         reserve: false,
+        resetting: false,
       };
     };
     this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
@@ -481,6 +483,16 @@ export class RaidSim {
     const h = this.hero;
     if (ls > 0 && dealt > 0 && !h.dead && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + dealt * ls);
     return dealt;
+  }
+
+  /** Tick the hero last left this room (or never was in it: 0 counts as long ago). */
+  heroLeftRoomTick(room: number): number {
+    return this.leftRoomAt.get(room) ?? -100000;
+  }
+
+  /** Called by the hero logic on every room change. */
+  noteRoomChange(from: number): void {
+    this.leftRoomAt.set(from, this.tick);
   }
 
   markSpecUsed(spec: number): void {

@@ -33,7 +33,54 @@ export class Bot {
     this.toVault = floodDistances(walkMask(tiles), map.width, map.height, vx, vy);
   }
 
+  /**
+   * Plays fair in guarded rooms: once inside a boss's or elite's room in a
+   * fight, it doesn't step back out (that would reset the fight anyway).
+   */
   input(): TickInput {
+    this.dodging = false;
+    const raw = this.decide();
+    const sim = this.sim;
+    const h = sim.hero;
+    // Dodging may step out briefly: the fight only resets after a while outside.
+    if (this.dodging || (raw.moveX === 0 && raw.moveY === 0)) return raw;
+    const guard = sim.monsters.find((m) => (m.boss || m.elite) && m.mode !== 'dead' && m.aware && m.homeRoom === h.room);
+    if (!guard) return raw;
+    const len = Math.hypot(raw.moveX, raw.moveY);
+    const look = 0.8;
+    if (sim.roomAt(h.x + (raw.moveX / len) * look, h.y + (raw.moveY / len) * look) === h.room) return raw;
+    // Would leave: slide along the room instead, towards its middle.
+    const c = this.roomCentre(h.room);
+    return { ...raw, ...this.towards(c.x - h.x, c.y - h.y) };
+  }
+
+  private dodging = false;
+  private centres = new Map<number, { x: number; y: number }>();
+  private roomCentre(room: number): { x: number; y: number } {
+    let c = this.centres.get(room);
+    if (!c) {
+      const { roomOf, width } = this.sim.map;
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (let i = 0; i < roomOf.length; i++) {
+        if (roomOf[i] !== room) continue;
+        sx += (i % width) + 0.5;
+        sy += Math.floor(i / width) + 0.5;
+        n++;
+      }
+      c = n > 0 ? { x: sx / n, y: sy / n } : { x: this.sim.hero.x, y: this.sim.hero.y };
+      this.centres.set(room, c);
+    }
+    return c;
+  }
+
+  private towards(dx: number, dy: number): { moveX: number; moveY: number } {
+    const i = makeInput(dx, dy, 0, 0);
+    return { moveX: i.moveX, moveY: i.moveY };
+  }
+
+  private decide(): TickInput {
     const sim = this.sim;
     const h = sim.hero;
     if (h.dead || sim.status !== 'running') return NO_INPUT;
@@ -45,7 +92,10 @@ export class Bot {
 
     // Dodge telegraphed attacks first: boss blasts and charges, fireball landing spots.
     const dodge = this.dodge();
-    if (dodge) return makeInput(dodge.x, dodge.y, 0, 0, { potion, dash: dodge.dash });
+    if (dodge) {
+      this.dodging = true;
+      return makeInput(dodge.x, dodge.y, 0, 0, { potion, dash: dodge.dash });
+    }
 
     // Fight the nearest awake monster that is close enough to matter.
     let target: { x: number; y: number; dist: number; reach: number; boss?: boolean } | null = null;
@@ -80,7 +130,11 @@ export class Bot {
     if (target) {
       const ax = target.x - h.x;
       const ay = target.y - h.y;
-      const inReach = target.dist <= target.reach * 0.9;
+      // Bosses and elites must be fought from inside their room (shooting in
+      // from the doorway only resets them), so walk in before stopping.
+      const guard = sim.monsters.find((m) => (m.boss || m.elite) && m.mode !== 'dead' && Math.abs(m.x - target!.x) < 1e-9 && Math.abs(m.y - target!.y) < 1e-9);
+      const outside = !!guard && h.room !== guard.homeRoom;
+      const inReach = !outside && target.dist <= target.reach * 0.9;
       // Abilities: area moves when crowded, the rest when in reach; heal when low.
       const actives = sim.loadout.actives;
       let ability = 0;

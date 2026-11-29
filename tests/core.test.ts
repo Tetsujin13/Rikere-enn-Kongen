@@ -358,3 +358,20 @@ describe('raid simulation', () => {
     expect(sim.outcome().stars).toBe(0);
   });
 });
+
+describe('boss reset', () => {
+  it('heals a boss to full when the hero leaves its room', async () => {
+    const { DEMO_CASTLE } = await import('../src/core/castles/demo');
+    const { RaidSim } = await import('../src/core/sim/raidSim');
+    const { NO_INPUT } = await import('../src/core/sim/input');
+    const sim = new RaidSim(DEMO_CASTLE, { seed: 1, profile: 'standard', classId: 'hunter' });
+    const boss = sim.monsters.find((m) => m.boss)!;
+    // Wound it and put the hero outside its room.
+    sim.alert(boss, []);
+    boss.hp = boss.maxHp * 0.3;
+    boss.enraged = true;
+    for (let i = 0; i < 20; i++) sim.step(NO_INPUT);
+    expect(boss.hp).toBe(boss.maxHp);
+    expect(boss.enraged).toBe(false);
+  });
+});
