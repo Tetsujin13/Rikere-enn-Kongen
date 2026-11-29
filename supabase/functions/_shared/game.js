@@ -537,6 +537,12 @@ var POTIONS = {
 /** Brief invulnerability after taking a hit, so swarms don't stack instantly. */
 var HURT_INVULNERABLE = .25;
 var HERO_RADIUS = .35;
+/** cos/sin of −15°, 0°, 15°: a 30° fan of three directions. */
+var FAN_30 = [
+	[.9659258262890683, -.25881904510252074],
+	[1, 0],
+	[.9659258262890683, .25881904510252074]
+];
 /** cos/sin of −30°, −15°, 0°, 15°, 30°: a 60° fan of five directions. */
 var FAN_60 = [
 	[.8660254037844387, -.5],
@@ -562,16 +568,8 @@ var CLASSES = {
 			range: 1.2,
 			knockback: .35
 		},
-		skill: {
-			kind: "whirl",
-			name: "Virvel",
-			cooldown: 8,
-			hits: 3,
-			damagePerHit: 8,
-			radius: 1.8,
-			duration: .6,
-			moveFactor: .6
-		}
+		defaultAbility: "whirl",
+		description: "Tåler mye, slår bredt. Står igjen når støvet legger seg."
 	},
 	hunter: {
 		id: "hunter",
@@ -585,18 +583,50 @@ var CLASSES = {
 			damage: 10,
 			cooldown: .4,
 			speed: 14,
-			range: 9
+			range: 9,
+			projectile: "arrow",
+			blast: 0
 		},
-		skill: {
-			kind: "multishot",
-			name: "Flerskudd",
-			cooldown: 6,
-			arrows: 5,
-			damage: 8,
-			speed: 14,
+		defaultAbility: "multishot",
+		description: "Treffer langt unna og liker det slik. Hater nærkontakt."
+	},
+	barbarian: {
+		id: "barbarian",
+		name: "Barbar",
+		weapon: "Tohåndsøks",
+		maxHp: 115,
+		speed: 4.4,
+		attack: {
+			kind: "melee",
+			name: "Økseslag",
+			damage: 20,
+			cooldown: .75,
+			arcDegrees: 140,
+			arcCos: .3420201433256687,
+			range: 1.4,
+			knockback: .6
+		},
+		defaultAbility: "quake",
+		description: "Tregt, tungt og høylytt. Dørene i slottet har lært å frykte ham."
+	},
+	mage: {
+		id: "mage",
+		name: "Magiker",
+		weapon: "Stav",
+		maxHp: 75,
+		speed: 4.6,
+		attack: {
+			kind: "shot",
+			name: "Magisk prosjektil",
+			damage: 9,
+			cooldown: .5,
+			speed: 11,
 			range: 8,
-			fan: FAN_60
-		}
+			projectile: "bolt",
+			blast: .9
+		},
+		defaultAbility: "fireball",
+		description: "Skjør, men alt hun treffer brenner litt. Leser bruksanvisninger."
 	}
 };
 var MONSTERS = {
@@ -1351,7 +1381,9 @@ var NO_INPUT = {
 	attack: false,
 	skill: false,
 	dash: false,
-	potion: false
+	potion: false,
+	ability: 0,
+	swap: false
 };
 var clampAxis = (v) => Math.max(-127, Math.min(127, Math.round(v * 127))) || 0;
 /** Builds a quantized input from float directions in −1..1. */
@@ -1369,6 +1401,8 @@ function makeInput(moveX, moveY, aimX, aimY, flags = {}) {
 		aimY: clampAxis(ay),
 		attack: flags.attack ?? false,
 		skill: flags.skill ?? false,
+		ability: Math.max(0, Math.min(7, Math.floor(flags.ability ?? 0))),
+		swap: flags.swap ?? false,
 		dash: flags.dash ?? false,
 		potion: flags.potion ?? false
 	};
@@ -1377,6 +1411,8 @@ var FLAG_ATTACK = 1;
 var FLAG_SKILL = 2;
 var FLAG_DASH = 4;
 var FLAG_POTION = 8;
+var FLAG_SWAP = 16;
+var ABILITY_SHIFT = 5;
 function decodeInputs(data) {
 	const bin = atob(data);
 	if (bin.length % 6 !== 0) throw new Error("Ugyldig opptak");
@@ -1393,7 +1429,9 @@ function decodeInputs(data) {
 			attack: (flags & FLAG_ATTACK) !== 0,
 			skill: (flags & FLAG_SKILL) !== 0,
 			dash: (flags & FLAG_DASH) !== 0,
-			potion: (flags & FLAG_POTION) !== 0
+			potion: (flags & FLAG_POTION) !== 0,
+			swap: (flags & FLAG_SWAP) !== 0,
+			ability: flags >> ABILITY_SHIFT & 7
 		};
 		for (let k = 0; k < run; k++) out.push(input);
 	}
@@ -1476,14 +1514,23 @@ var Bot = class {
 				x: boss.x,
 				y: boss.y,
 				dist,
-				reach
+				reach,
+				boss: true
 			};
 		}
 		if (target) {
 			const ax = target.x - h.x;
 			const ay = target.y - h.y;
 			const inReach = target.dist <= target.reach * .9;
-			const skill = cls.skill.kind === "whirl" ? near >= 2 : inReach;
+			const actives = sim.loadout.actives;
+			let ability = 0;
+			for (let i = 0; i < actives.length && ability === 0; i++) {
+				const a = actives[i];
+				if ((h.abilityCooldowns[i] ?? 0) > 0 || h.kraft < a.cost) continue;
+				const k = a.effect.kind;
+				if (k === "whirl" || k === "nova" ? near >= 2 || target.boss && target.dist < 2.2 : k === "heal" ? h.hp < h.maxHp * .5 : k === "blink" ? false : k === "buff" ? inReach : inReach) ability = i + 1;
+			}
+			const skill = false;
 			const tooClose = ranged && !pushing && target.dist < 2.5;
 			let mx = tooClose ? -ax : inReach ? 0 : ax;
 			let my = tooClose ? -ay : inReach ? 0 : ay;
@@ -1505,6 +1552,7 @@ var Bot = class {
 			return makeInput(mx, my, ax, ay, {
 				attack: inReach && clearShot && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y),
 				skill,
+				ability,
 				potion
 			});
 		}
@@ -1662,6 +1710,1161 @@ var Bot = class {
 		return null;
 	}
 };
+// src/core/hero/abilities.ts
+var ABILITY_SLOTS = {
+	attack: 2,
+	spell: 3,
+	skill: 3,
+	trait: 3
+};
+var isActive = (a) => a.kind === "attack" || a.kind === "spell";
+var ABILITIES = Object.fromEntries([
+	{
+		id: "whirl",
+		name: "Virvel",
+		kind: "attack",
+		classes: ["knight"],
+		cost: 0,
+		cooldown: 8,
+		effect: {
+			kind: "whirl",
+			hits: 3,
+			damage: 8,
+			radius: 1.8,
+			duration: .6,
+			moveFactor: .6
+		},
+		ap: 0,
+		description: "Snurr rundt med sverdet og treff alle rundt deg tre ganger."
+	},
+	{
+		id: "shield_bash",
+		name: "Skjoldsmell",
+		kind: "attack",
+		classes: ["knight"],
+		cost: 20,
+		cooldown: 7,
+		effect: {
+			kind: "nova",
+			radius: 1.6,
+			damage: 10,
+			knockback: 1.2,
+			slowSeconds: 0,
+			rootSeconds: 1
+		},
+		ap: 60,
+		description: "Dunk skjoldet i bakken. Fiender rundt deg blir stående og lure på hva som skjedde."
+	},
+	{
+		id: "lunge",
+		name: "Utfall",
+		kind: "attack",
+		classes: ["knight"],
+		cost: 15,
+		cooldown: 6,
+		effect: {
+			kind: "charge",
+			distance: 4,
+			seconds: .25,
+			damage: 16,
+			radius: 1.3
+		},
+		ap: 80,
+		description: "Et langt steg fram og et stikk som merkes."
+	},
+	{
+		id: "multishot",
+		name: "Flerskudd",
+		kind: "attack",
+		classes: ["hunter"],
+		cost: 0,
+		cooldown: 6,
+		effect: {
+			kind: "fan",
+			fan: 5,
+			damage: 8,
+			speed: 14,
+			range: 8,
+			projectile: "arrow"
+		},
+		ap: 0,
+		description: "Fem piler i vifte. Noen av dem treffer nok noe."
+	},
+	{
+		id: "piercing_shot",
+		name: "Gjennomboring",
+		kind: "attack",
+		classes: ["hunter"],
+		cost: 15,
+		cooldown: 5,
+		effect: {
+			kind: "pierce",
+			damage: 22,
+			speed: 18,
+			range: 11
+		},
+		ap: 60,
+		description: "En pil som ikke stopper for noen. Perfekt for køer."
+	},
+	{
+		id: "snare_shot",
+		name: "Snarepil",
+		kind: "attack",
+		classes: ["hunter"],
+		cost: 15,
+		cooldown: 8,
+		effect: {
+			kind: "rootShot",
+			damage: 8,
+			speed: 14,
+			range: 9,
+			rootSeconds: 2.5
+		},
+		ap: 70,
+		description: "Lim på pilspissen. Fienden står fast og tenker over livet sitt."
+	},
+	{
+		id: "quake",
+		name: "Jordskjelv",
+		kind: "attack",
+		classes: ["barbarian"],
+		cost: 0,
+		cooldown: 8,
+		effect: {
+			kind: "nova",
+			radius: 2.2,
+			damage: 18,
+			knockback: .8,
+			slowSeconds: 1.5,
+			rootSeconds: 0
+		},
+		ap: 0,
+		description: "Hopp opp og land tungt. Gulvet og fiendene rister."
+	},
+	{
+		id: "charge",
+		name: "Stormløp",
+		kind: "attack",
+		classes: ["barbarian"],
+		cost: 15,
+		cooldown: 7,
+		effect: {
+			kind: "charge",
+			distance: 6,
+			seconds: .4,
+			damage: 20,
+			radius: 1.6
+		},
+		ap: 60,
+		description: "Løp rett fram og ikke stopp før noe gir etter."
+	},
+	{
+		id: "blood_rage",
+		name: "Blodrus",
+		kind: "attack",
+		classes: ["barbarian"],
+		cost: 25,
+		cooldown: 16,
+		effect: {
+			kind: "buff",
+			seconds: 6,
+			mods: {
+				damage: .35,
+				attackSpeed: .25,
+				speed: .1
+			}
+		},
+		ap: 80,
+		description: "Seks sekunder der alt er en god idé."
+	},
+	{
+		id: "fireball",
+		name: "Ildkule",
+		kind: "attack",
+		classes: ["mage"],
+		cost: 0,
+		cooldown: 5,
+		effect: {
+			kind: "bolt",
+			damage: 22,
+			speed: 10,
+			range: 9,
+			blast: 1.8
+		},
+		ap: 0,
+		description: "En kule av ild som sprekker der den treffer."
+	},
+	{
+		id: "frost_ring",
+		name: "Frostring",
+		kind: "attack",
+		classes: ["mage"],
+		cost: 20,
+		cooldown: 9,
+		effect: {
+			kind: "nova",
+			radius: 2.4,
+			damage: 8,
+			knockback: 0,
+			slowSeconds: 3,
+			rootSeconds: 1
+		},
+		ap: 60,
+		description: "Is rundt føttene. Fiendene fryser fast, og det er ikke deg sin feil."
+	},
+	{
+		id: "arcane_fan",
+		name: "Stjerneskudd",
+		kind: "attack",
+		classes: ["mage"],
+		cost: 15,
+		cooldown: 6,
+		effect: {
+			kind: "fan",
+			fan: 3,
+			damage: 11,
+			speed: 11,
+			range: 8,
+			projectile: "bolt"
+		},
+		ap: 70,
+		description: "Tre glitrende prosjektiler. Glitteret er gratis."
+	},
+	{
+		id: "heal",
+		name: "Helbred",
+		kind: "spell",
+		cost: 35,
+		cooldown: 14,
+		effect: {
+			kind: "heal",
+			fraction: .3
+		},
+		ap: 80,
+		description: "Gir tilbake en tredjedel av livet. Smaker vagt av mynte."
+	},
+	{
+		id: "stoneskin",
+		name: "Steinhud",
+		kind: "spell",
+		cost: 25,
+		cooldown: 18,
+		effect: {
+			kind: "buff",
+			seconds: 6,
+			mods: { armor: .35 }
+		},
+		ap: 70,
+		description: "Huden blir hard som stein i seks sekunder. Ikke klø deg."
+	},
+	{
+		id: "haste",
+		name: "Hastverk",
+		kind: "spell",
+		cost: 20,
+		cooldown: 15,
+		effect: {
+			kind: "buff",
+			seconds: 5,
+			mods: {
+				speed: .35,
+				attackSpeed: .2
+			}
+		},
+		ap: 60,
+		description: "Alt går fortere. Til og med pratingen."
+	},
+	{
+		id: "blink",
+		name: "Blink",
+		kind: "spell",
+		cost: 20,
+		cooldown: 9,
+		effect: {
+			kind: "blink",
+			distance: 5
+		},
+		ap: 90,
+		description: "Forsvinn og dukk opp litt lenger fram. Ingen vet hvordan."
+	},
+	{
+		id: "meteor",
+		name: "Meteor",
+		kind: "spell",
+		cost: 45,
+		cooldown: 16,
+		effect: {
+			kind: "meteor",
+			range: 6,
+			radius: 2.2,
+			damage: 45,
+			delay: 1
+		},
+		ap: 140,
+		description: "Bestill en stein fra himmelen. Leveres om ett sekund."
+	},
+	{
+		id: "thick_skin",
+		name: "Tykk hud",
+		kind: "skill",
+		mods: { armor: .08 },
+		ap: 50,
+		description: "8 % mindre skade."
+	},
+	{
+		id: "lifesteal",
+		name: "Livstyv",
+		kind: "skill",
+		mods: { lifesteal: .05 },
+		ap: 70,
+		description: "5 % av skaden du gjør blir til liv."
+	},
+	{
+		id: "sharp_edges",
+		name: "Skarpe kanter",
+		kind: "skill",
+		mods: { crit: .08 },
+		ap: 60,
+		description: "8 % sjanse for kritisk treff."
+	},
+	{
+		id: "quick_hands",
+		name: "Raske hender",
+		kind: "skill",
+		mods: { attackSpeed: .12 },
+		ap: 60,
+		description: "12 % raskere angrep."
+	},
+	{
+		id: "kraft_well",
+		name: "Kraftkilde",
+		kind: "skill",
+		mods: {
+			kraftRegen: 3,
+			kraftMax: 20
+		},
+		ap: 60,
+		description: "Mer Kraft, og den kommer fortere tilbake."
+	},
+	{
+		id: "brute",
+		name: "Rå styrke",
+		kind: "skill",
+		mods: { damage: .1 },
+		ap: 80,
+		description: "10 % mer skade."
+	},
+	{
+		id: "gold_nose",
+		name: "Gullnese",
+		kind: "trait",
+		mods: { goldFind: .15 },
+		ap: 60,
+		description: "Finner 15 % mer gull i rommene."
+	},
+	{
+		id: "extra_potion",
+		name: "Ekstra flaske",
+		kind: "trait",
+		mods: { potions: 1 },
+		ap: 70,
+		description: "En drikk til i sekken."
+	},
+	{
+		id: "light_feet",
+		name: "Lett på foten",
+		kind: "trait",
+		mods: {
+			dashCooldown: -1,
+			speed: .05
+		},
+		ap: 50,
+		description: "Kortere ventetid på dash og litt raskere gange."
+	},
+	{
+		id: "fast_learner",
+		name: "Lærenem",
+		kind: "trait",
+		mods: { xpBonus: .15 },
+		ap: 50,
+		description: "15 % mer erfaring."
+	},
+	{
+		id: "eager_student",
+		name: "Skoleflink",
+		kind: "trait",
+		mods: { apBonus: .25 },
+		ap: 50,
+		description: "Lærer evner 25 % fortere."
+	},
+	{
+		id: "potion_master",
+		name: "Bryggemester",
+		kind: "trait",
+		mods: { potionHeal: .15 },
+		ap: 60,
+		description: "Drikkene gir 15 % mer liv."
+	}
+].map((a) => [a.id, a]));
+/** Can this class use the ability (attacks are weapon moves)? */
+function usableBy(a, classId) {
+	return a.kind !== "attack" || !a.classes || a.classes.includes(classId);
+}
+// src/core/hero/stats.ts
+function addMods(into, mods, times = 1) {
+	for (const k of Object.keys(mods)) into[k] = (into[k] ?? 0) + (mods[k] ?? 0) * times;
+	return into;
+}
+var CLASS_MAIN = {
+	knight: "str",
+	barbarian: "str",
+	hunter: "agi",
+	mage: "int"
+};
+/** Attribute points gained per level after the first. */
+var GROWTH = {
+	main: 2,
+	sta: 2,
+	other: 1
+};
+var BASE_KRAFT = {
+	max: 100,
+	regen: 4
+};
+/** Final stats for a class, from summed modifiers (level, talents, gear, passives). */
+function resolveStats(classId, mods) {
+	const cls = CLASSES[classId];
+	const main = CLASS_MAIN[classId];
+	const str = mods.str ?? 0;
+	const agi = mods.agi ?? 0;
+	const int = mods.int ?? 0;
+	const sta = mods.sta ?? 0;
+	const mainValue = main === "str" ? str : main === "agi" ? agi : int;
+	return {
+		maxHp: Math.round(cls.maxHp + sta * 3 + str * .5 + (mods.maxHp ?? 0)),
+		damageMult: 1 + mainValue * .01 + (mods.damage ?? 0),
+		attackSpeedMult: 1 + agi * .003 + (mods.attackSpeed ?? 0),
+		speed: cls.speed * (1 + Math.min(.5, mods.speed ?? 0)),
+		armor: Math.min(.6, Math.max(0, mods.armor ?? 0)),
+		crit: Math.min(.5, agi * .002 + (mods.crit ?? 0)),
+		critMult: 1.5 + (mods.critDamage ?? 0),
+		kraftMax: Math.round(BASE_KRAFT.max + int + (mods.kraftMax ?? 0)),
+		kraftRegen: BASE_KRAFT.regen + (mods.kraftRegen ?? 0),
+		cooldownMult: 1 - Math.min(.4, mods.cooldown ?? 0),
+		lifesteal: Math.min(.3, mods.lifesteal ?? 0),
+		potions: POTIONS.perRaid + Math.floor(mods.potions ?? 0),
+		potionHeal: POTIONS.heal + (mods.potionHeal ?? 0),
+		dashCooldown: Math.max(1.5, DASH.cooldown + (mods.dashCooldown ?? 0)),
+		goldFind: 1 + (mods.goldFind ?? 0),
+		spellPower: 1 + int * .01 + (mods.spellPower ?? 0),
+		xpBonus: 1 + (mods.xpBonus ?? 0),
+		apBonus: 1 + (mods.apBonus ?? 0)
+	};
+}
+function levelMods(classId, level) {
+	const n = Math.max(0, level - 1);
+	const main = CLASS_MAIN[classId];
+	const mods = {
+		str: n * GROWTH.other,
+		agi: n * GROWTH.other,
+		int: n * GROWTH.other,
+		sta: n * GROWTH.sta
+	};
+	mods[main] = n * GROWTH.main;
+	return mods;
+}
+// src/core/hero/items.ts
+var EQUIP_SLOTS = [
+	"weapon",
+	"head",
+	"neck",
+	"chest",
+	"arms",
+	"wrist",
+	"waist",
+	"legs",
+	"feet",
+	"ring1",
+	"ring2",
+	"trinket1",
+	"trinket2"
+];
+function itemSlotOf(slot) {
+	return slot === "ring1" || slot === "ring2" ? "ring" : slot === "trinket1" || slot === "trinket2" ? "trinket" : slot;
+}
+var RARITY_BUDGET = {
+	common: 1,
+	uncommon: 1.4,
+	rare: 1.9,
+	epic: 2.5,
+	legendary: 3.2
+};
+/** What one unit of a stat "costs" in the item budget. */
+var STAT_COST = {
+	str: 1,
+	agi: 1,
+	int: 1,
+	sta: 1,
+	maxHp: .25,
+	damage: 100,
+	attackSpeed: 120,
+	speed: 150,
+	armor: 150,
+	crit: 150,
+	critDamage: 60,
+	kraftMax: .3,
+	kraftRegen: 4,
+	cooldown: 150,
+	lifesteal: 200,
+	potions: 15,
+	potionHeal: 80,
+	dashCooldown: -10,
+	goldFind: 60,
+	xpBonus: 60,
+	apBonus: 50,
+	spellPower: 100
+};
+function statBudget(level, rarity) {
+	return (4 + level * 1.5) * RARITY_BUDGET[rarity];
+}
+function budgetUsed(mods) {
+	let sum = 0;
+	for (const k of Object.keys(mods)) sum += Math.abs((mods[k] ?? 0) * STAT_COST[k]);
+	return sum;
+}
+Object.fromEntries([
+	{
+		id: "helm",
+		slot: "head",
+		name: "Hjelm",
+		stats: {
+			sta: 3,
+			str: 2,
+			armor: 1
+		}
+	},
+	{
+		id: "hood",
+		slot: "head",
+		name: "Hette",
+		stats: {
+			agi: 3,
+			crit: 1,
+			sta: 1
+		}
+	},
+	{
+		id: "hat",
+		slot: "head",
+		name: "Spiss hatt",
+		stats: {
+			int: 3,
+			kraftMax: 2,
+			spellPower: 1
+		},
+		teaches: ["stoneskin"]
+	},
+	{
+		id: "amulet",
+		slot: "neck",
+		name: "Amulett",
+		stats: {
+			int: 2,
+			kraftRegen: 1,
+			sta: 1
+		},
+		teaches: ["heal", "kraft_well"]
+	},
+	{
+		id: "chain",
+		slot: "neck",
+		name: "Kjede",
+		stats: {
+			str: 2,
+			agi: 2,
+			goldFind: 1
+		},
+		teaches: ["gold_nose"]
+	},
+	{
+		id: "plate",
+		slot: "chest",
+		name: "Brynje",
+		stats: {
+			sta: 3,
+			armor: 2,
+			maxHp: 1
+		},
+		teaches: ["thick_skin"]
+	},
+	{
+		id: "jerkin",
+		slot: "chest",
+		name: "Lærvest",
+		stats: {
+			agi: 3,
+			sta: 2,
+			speed: 1
+		}
+	},
+	{
+		id: "robe",
+		slot: "chest",
+		name: "Kappe",
+		stats: {
+			int: 3,
+			sta: 1,
+			kraftMax: 1
+		}
+	},
+	{
+		id: "pauldrons",
+		slot: "arms",
+		name: "Skulderplater",
+		stats: {
+			str: 3,
+			sta: 2
+		}
+	},
+	{
+		id: "sleeves",
+		slot: "arms",
+		name: "Ermer",
+		stats: {
+			agi: 2,
+			int: 2,
+			attackSpeed: 1
+		},
+		teaches: ["quick_hands"]
+	},
+	{
+		id: "bracers",
+		slot: "wrist",
+		name: "Armbånd",
+		stats: {
+			str: 2,
+			agi: 2,
+			crit: 1
+		},
+		teaches: ["sharp_edges"]
+	},
+	{
+		id: "cuffs",
+		slot: "wrist",
+		name: "Mansjetter",
+		stats: {
+			int: 3,
+			cooldown: 1
+		}
+	},
+	{
+		id: "belt",
+		slot: "waist",
+		name: "Belte",
+		stats: {
+			sta: 3,
+			potionHeal: 1
+		},
+		teaches: ["extra_potion", "potion_master"]
+	},
+	{
+		id: "sash",
+		slot: "waist",
+		name: "Skjerf",
+		stats: {
+			agi: 2,
+			int: 2,
+			speed: 1
+		}
+	},
+	{
+		id: "greaves",
+		slot: "legs",
+		name: "Benskinner",
+		stats: {
+			sta: 3,
+			str: 2,
+			armor: 1
+		}
+	},
+	{
+		id: "trousers",
+		slot: "legs",
+		name: "Bukser",
+		stats: {
+			agi: 3,
+			sta: 2
+		}
+	},
+	{
+		id: "boots",
+		slot: "feet",
+		name: "Støvler",
+		stats: {
+			sta: 2,
+			speed: 2
+		},
+		teaches: ["light_feet", "haste"]
+	},
+	{
+		id: "slippers",
+		slot: "feet",
+		name: "Tøfler",
+		stats: {
+			int: 2,
+			speed: 1,
+			kraftRegen: 1
+		},
+		teaches: ["blink"]
+	},
+	{
+		id: "ring",
+		slot: "ring",
+		name: "Ring",
+		stats: {
+			str: 1,
+			agi: 1,
+			int: 1,
+			crit: 1,
+			damage: 1
+		},
+		teaches: ["brute", "lifesteal"]
+	},
+	{
+		id: "signet",
+		slot: "ring",
+		name: "Seglring",
+		stats: {
+			goldFind: 1,
+			xpBonus: 1,
+			sta: 1
+		},
+		teaches: ["fast_learner"]
+	},
+	{
+		id: "charm",
+		slot: "trinket",
+		name: "Lykkeamulett",
+		stats: {
+			crit: 1,
+			goldFind: 1,
+			apBonus: 1
+		},
+		teaches: ["eager_student", "meteor"]
+	},
+	{
+		id: "idol",
+		slot: "trinket",
+		name: "Avgudsfigur",
+		stats: {
+			spellPower: 2,
+			int: 1
+		},
+		teaches: ["meteor", "heal"]
+	},
+	{
+		id: "whetstone",
+		slot: "trinket",
+		name: "Slipestein",
+		stats: {
+			damage: 2,
+			str: 1
+		},
+		teaches: ["brute"]
+	}
+].map((b) => [b.id, b]));
+function itemMods(items) {
+	const out = {};
+	for (const it of items) addMods(out, it.mods);
+	return out;
+}
+/** Plausibility for the server: no item stronger than its level and rarity allow. */
+function itemProblem(item, heroLevel) {
+	if (item.level > heroLevel + 2) return `${item.name} har for høyt nivå.`;
+	if (budgetUsed(item.mods) > statBudget(item.level, item.rarity) * 1.05 + .5) return `${item.name} er for sterk.`;
+	return null;
+}
+var t$1 = (id, name, tier, maxRank, description, mods, abilityMods) => ({
+	id,
+	name,
+	tier,
+	maxRank,
+	description,
+	...mods ? { mods } : {},
+	...abilityMods ? { abilityMods } : {}
+});
+var TALENT_TREES = {
+	knight: [
+		{
+			id: "knight_guard",
+			name: "Vern",
+			talents: [
+				t$1("k_plate", "Ekstra plater", 1, 3, "+12 liv per poeng.", { maxHp: 12 }),
+				t$1("k_shield", "Skjoldvant", 2, 3, "3 % mindre skade per poeng.", { armor: .03 }),
+				t$1("k_bandage", "Plaster på såret", 3, 2, "Drikkene gir 8 % mer liv per poeng.", { potionHeal: .08 }),
+				t$1("k_bash", "Tyngre smell", 4, 3, "Skjoldsmell gjør 25 % mer skade per poeng.", void 0, { shield_bash: {
+					damage: .25,
+					cooldown: .08
+				} }),
+				t$1("k_wall", "Den levende muren", 5, 1, "+40 liv og 8 % mindre skade. Mamma er stolt.", {
+					maxHp: 40,
+					armor: .08
+				})
+			]
+		},
+		{
+			id: "knight_blade",
+			name: "Sverd",
+			talents: [
+				t$1("k_edge", "Slipt egg", 1, 3, "4 % mer skade per poeng.", { damage: .04 }),
+				t$1("k_whirl", "Svimmel virvel", 2, 3, "Virvel gjør 15 % mer skade per poeng.", void 0, { whirl: { damage: .15 } }),
+				t$1("k_quick", "Raske håndledd", 3, 2, "6 % raskere angrep per poeng.", { attackSpeed: .06 }),
+				t$1("k_lunge", "Langt utfall", 4, 3, "Utfall gjør 20 % mer skade og kommer 10 % oftere per poeng.", void 0, { lunge: {
+					damage: .2,
+					cooldown: .1
+				} }),
+				t$1("k_master", "Sverdmester", 5, 1, "+8 % kritisk sjanse og +25 % kritisk skade.", {
+					crit: .08,
+					critDamage: .25
+				})
+			]
+		},
+		{
+			id: "knight_honor",
+			name: "Ære",
+			talents: [
+				t$1("k_oath", "Ed og plikt", 1, 3, "+1 Kraft per sekund per poeng.", { kraftRegen: 1 }),
+				t$1("k_pride", "Rak rygg", 2, 3, "+3 % fart per poeng.", { speed: .03 }),
+				t$1("k_tithe", "Tiende", 3, 2, "8 % mer gull per poeng. Kongen tar sin del, men ikke denne.", { goldFind: .08 }),
+				t$1("k_vigor", "Ridderlig helse", 4, 3, "2 % livstyveri per poeng.", { lifesteal: .02 }),
+				t$1("k_legend", "Levende legende", 5, 1, "10 % kortere ventetid på evner og +10 % erfaring.", {
+					cooldown: .1,
+					xpBonus: .1
+				})
+			]
+		}
+	],
+	hunter: [
+		{
+			id: "hunter_marks",
+			name: "Skarpskytter",
+			talents: [
+				t$1("h_aim", "Stødig hånd", 1, 3, "3 % kritisk sjanse per poeng.", { crit: .03 }),
+				t$1("h_draw", "Hard strenge", 2, 3, "4 % mer skade per poeng.", { damage: .04 }),
+				t$1("h_pierce", "Gjennom alt", 3, 2, "Gjennomboring gjør 25 % mer skade per poeng.", void 0, { piercing_shot: { damage: .25 } }),
+				t$1("h_deadly", "Dødelig presisjon", 4, 3, "+15 % kritisk skade per poeng.", { critDamage: .15 }),
+				t$1("h_eagle", "Ørneøye", 5, 1, "+10 % skade og 10 % raskere angrep.", {
+					damage: .1,
+					attackSpeed: .1
+				})
+			]
+		},
+		{
+			id: "hunter_wild",
+			name: "Villmark",
+			talents: [
+				t$1("h_feet", "Mosesko", 1, 3, "+3 % fart per poeng.", { speed: .03 }),
+				t$1("h_hide", "Skinnjakke", 2, 3, "+10 liv per poeng.", { maxHp: 10 }),
+				t$1("h_volley", "Pilregn", 3, 2, "Flerskudd gjør 20 % mer skade og kommer 10 % oftere per poeng.", void 0, { multishot: {
+					damage: .2,
+					cooldown: .1
+				} }),
+				t$1("h_dodge", "Unnamanøver", 4, 3, "−0,5 s dash-ventetid per poeng.", { dashCooldown: -.5 }),
+				t$1("h_ranger", "Skogens venn", 5, 1, "+5 % livstyveri og +2 Kraft per sekund. Fuglene synger for deg.", {
+					lifesteal: .05,
+					kraftRegen: 2
+				})
+			]
+		},
+		{
+			id: "hunter_traps",
+			name: "Fallemaker",
+			talents: [
+				t$1("h_glue", "Ekstra lim", 1, 3, "Snarepil kommer 10 % oftere per poeng.", void 0, { snare_shot: { cooldown: .1 } }),
+				t$1("h_quick", "Lett på avtrekkeren", 2, 3, "5 % raskere angrep per poeng.", { attackSpeed: .05 }),
+				t$1("h_loot", "Lommedyp", 3, 2, "10 % mer gull per poeng.", { goldFind: .1 }),
+				t$1("h_snare", "Klissete situasjon", 4, 3, "Snarepil gjør 40 % mer skade per poeng.", void 0, { snare_shot: { damage: .4 } }),
+				t$1("h_hunter", "Mesterjeger", 5, 1, "15 % kortere ventetid på evner.", { cooldown: .15 })
+			]
+		}
+	],
+	barbarian: [
+		{
+			id: "barb_rage",
+			name: "Raseri",
+			talents: [
+				t$1("b_angry", "Sur fra fødselen", 1, 3, "5 % mer skade per poeng.", { damage: .05 }),
+				t$1("b_frenzy", "Vill i blikket", 2, 3, "5 % raskere angrep per poeng.", { attackSpeed: .05 }),
+				t$1("b_rage", "Lengre blodrus", 3, 2, "Blodrus kommer 15 % oftere per poeng.", void 0, { blood_rage: { cooldown: .15 } }),
+				t$1("b_thirst", "Blodtørst", 4, 3, "2 % livstyveri per poeng.", { lifesteal: .02 }),
+				t$1("b_berserk", "Bersærk", 5, 1, "+12 % skade og +10 % kritisk sjanse. Ikke snakk til ham før frokost.", {
+					damage: .12,
+					crit: .1
+				})
+			]
+		},
+		{
+			id: "barb_heavy",
+			name: "Tungvekt",
+			talents: [
+				t$1("b_belly", "Solid mage", 1, 3, "+15 liv per poeng.", { maxHp: 15 }),
+				t$1("b_quake", "Større jordskjelv", 2, 3, "Jordskjelv gjør 20 % mer skade per poeng.", void 0, { quake: { damage: .2 } }),
+				t$1("b_hide", "Tykk skalle", 3, 2, "4 % mindre skade per poeng.", { armor: .04 }),
+				t$1("b_charge", "Ustoppelig", 4, 3, "Stormløp gjør 25 % mer skade per poeng.", void 0, { charge: {
+					damage: .25,
+					cooldown: .05
+				} }),
+				t$1("b_mountain", "Fjellet", 5, 1, "+50 liv og 6 % mindre skade.", {
+					maxHp: 50,
+					armor: .06
+				})
+			]
+		},
+		{
+			id: "barb_reckless",
+			name: "Uvøren",
+			talents: [
+				t$1("b_run", "Kort lunte", 1, 3, "+3 % fart per poeng.", { speed: .03 }),
+				t$1("b_crit", "Treffer der det gjør vondt", 2, 3, "3 % kritisk sjanse per poeng.", { crit: .03 }),
+				t$1("b_loot", "Plyndrer", 3, 2, "10 % mer gull per poeng.", { goldFind: .1 }),
+				t$1("b_smash", "Knus alt", 4, 3, "+15 % kritisk skade per poeng.", { critDamage: .15 }),
+				t$1("b_chaos", "Rent kaos", 5, 1, "15 % kortere ventetid på evner og +3 Kraft per sekund.", {
+					cooldown: .15,
+					kraftRegen: 3
+				})
+			]
+		}
+	],
+	mage: [
+		{
+			id: "mage_fire",
+			name: "Ild",
+			talents: [
+				t$1("m_spark", "Gnist", 1, 3, "4 % mer skade per poeng.", { damage: .04 }),
+				t$1("m_fireball", "Større kule", 2, 3, "Ildkule gjør 20 % mer skade per poeng.", void 0, { fireball: { damage: .2 } }),
+				t$1("m_burn", "Brannfarlig", 3, 2, "4 % kritisk sjanse per poeng.", { crit: .04 }),
+				t$1("m_meteor", "Stjerneskudd", 4, 3, "Meteor gjør 20 % mer skade og kommer 10 % oftere per poeng.", void 0, { meteor: {
+					damage: .2,
+					cooldown: .1
+				} }),
+				t$1("m_inferno", "Inferno", 5, 1, "+15 % trolldomskraft og +25 % kritisk skade. Røykvarsleren gir opp.", {
+					spellPower: .15,
+					critDamage: .25
+				})
+			]
+		},
+		{
+			id: "mage_frost",
+			name: "Frost",
+			talents: [
+				t$1("m_chill", "Kjølig hode", 1, 3, "+10 liv per poeng.", { maxHp: 10 }),
+				t$1("m_ice", "Isrustning", 2, 3, "3 % mindre skade per poeng.", { armor: .03 }),
+				t$1("m_ring", "Bredere frost", 3, 2, "Frostring gjør 40 % mer skade og kommer 10 % oftere per poeng.", void 0, { frost_ring: {
+					damage: .4,
+					cooldown: .1
+				} }),
+				t$1("m_slide", "Skøyteløper", 4, 3, "+3 % fart per poeng.", { speed: .03 }),
+				t$1("m_glacier", "Isbre", 5, 1, "+40 liv og 8 % mindre skade.", {
+					maxHp: 40,
+					armor: .08
+				})
+			]
+		},
+		{
+			id: "mage_arcane",
+			name: "Arkan",
+			talents: [
+				t$1("m_focus", "Fokus", 1, 3, "+20 Kraft per poeng.", { kraftMax: 20 }),
+				t$1("m_flow", "Kraftflyt", 2, 3, "+1,5 Kraft per sekund per poeng.", { kraftRegen: 1.5 }),
+				t$1("m_stars", "Flere stjerner", 3, 2, "Stjerneskudd gjør 25 % mer skade per poeng.", void 0, { arcane_fan: { damage: .25 } }),
+				t$1("m_haste", "Tidsbøyer", 4, 3, "5 % kortere ventetid på evner per poeng.", { cooldown: .05 }),
+				t$1("m_sage", "Vismann", 5, 1, "+10 % trolldomskraft, +15 % erfaring og +20 % læring.", {
+					spellPower: .1,
+					xpBonus: .15,
+					apBonus: .2
+				})
+			]
+		}
+	]
+};
+function talentById(classId, id) {
+	for (const tree of TALENT_TREES[classId]) {
+		const talent = tree.talents.find((x) => x.id === id);
+		if (talent) return {
+			tree,
+			talent
+		};
+	}
+	return null;
+}
+function pointsAvailable(level) {
+	return Math.max(0, Math.min(20, level) - 1);
+}
+function pointsSpent(points) {
+	return Object.values(points).reduce((a, b) => a + b, 0);
+}
+/** Problems with a whole allocation (the server checks this). */
+function talentProblems(classId, level, points) {
+	const out = [];
+	if (pointsSpent(points) > pointsAvailable(level)) out.push("For mange talentpoeng.");
+	for (const [id, n] of Object.entries(points)) {
+		const hit = talentById(classId, id);
+		if (!hit) {
+			out.push(`Ukjent talent ${id}.`);
+			continue;
+		}
+		if (n < 0 || n > hit.talent.maxRank || !Number.isInteger(n)) out.push(`Ugyldig rang på ${hit.talent.name}.`);
+		if (n > 0) {
+			if (hit.tree.talents.filter((x) => x.tier < hit.talent.tier).reduce((s, x) => s + (points[x.id] ?? 0), 0) < (hit.talent.tier - 1) * 3) out.push(`${hit.talent.name} mangler poeng under seg.`);
+		}
+	}
+	return out;
+}
+function talentMods(classId, points) {
+	const mods = {};
+	const abilityMods = {};
+	for (const tree of TALENT_TREES[classId]) for (const talent of tree.talents) {
+		const n = points[talent.id] ?? 0;
+		if (n <= 0) continue;
+		if (talent.mods) addMods(mods, talent.mods, n);
+		for (const [aid, m] of Object.entries(talent.abilityMods ?? {})) {
+			const cur = abilityMods[aid] ??= {};
+			cur.damage = (cur.damage ?? 0) + (m.damage ?? 0) * n;
+			cur.cooldown = (cur.cooldown ?? 0) + (m.cooldown ?? 0) * n;
+		}
+	}
+	return {
+		mods,
+		abilityMods
+	};
+}
+ABILITY_SLOTS.attack + ABILITY_SLOTS.spell;
+var DUAL_SPEC_COST = 1e3;
+/** Total XP needed to reach a level. */
+function xpForLevel(level) {
+	return Math.round(120 * Math.pow(Math.max(0, level - 1), 1.7));
+}
+function levelForXp(xp) {
+	let level = 1;
+	while (level < 20 && xp >= xpForLevel(level + 1)) level++;
+	return level;
+}
+function heroLevel(h) {
+	return levelForXp(h.xp);
+}
+function itemByUid(h, uid) {
+	return uid ? h.items.find((i) => i.uid === uid) : void 0;
+}
+function specClass(h, spec) {
+	return itemByUid(h, spec.equipment.weapon)?.classId ?? "knight";
+}
+function equippedItems(h, spec) {
+	return EQUIP_SLOTS.map((s) => itemByUid(h, spec.equipment[s])).filter((i) => !!i);
+}
+/** Learned for good, or taught by something you wear. */
+function availableAbilities(h, spec) {
+	const out = new Set(h.learned);
+	for (const it of equippedItems(h, spec)) for (const a of it.teaches) out.add(a);
+	return out;
+}
+function scaleEffect(e, mult) {
+	return "damage" in e ? {
+		...e,
+		damage: Math.round(e.damage * mult * 100) / 100
+	} : e;
+}
+function buildLoadout(h, specIndex = h.activeSpec) {
+	const spec = h.specs[specIndex] ?? h.specs[0];
+	const classId = specClass(h, spec);
+	const level = heroLevel(h);
+	const available = availableAbilities(h, spec);
+	const talents = talentMods(classId, h.talents[classId] ?? {});
+	const mods = {};
+	addMods(mods, levelMods(classId, level));
+	addMods(mods, talents.mods);
+	addMods(mods, itemMods(equippedItems(h, spec)));
+	const passives = [];
+	for (const kind of ["skill", "trait"]) for (const id of spec.abilities[kind].slice(0, ABILITY_SLOTS[kind])) {
+		const a = ABILITIES[id];
+		if (!a || isActive(a) || !available.has(id)) continue;
+		addMods(mods, a.mods);
+		passives.push(id);
+	}
+	const stats = resolveStats(classId, mods);
+	const actives = [];
+	for (const kind of ["attack", "spell"]) for (const id of spec.abilities[kind].slice(0, ABILITY_SLOTS[kind])) {
+		const a = ABILITIES[id];
+		if (!a || !isActive(a) || !available.has(id) || !usableBy(a, classId)) continue;
+		const am = talents.abilityMods[id] ?? {};
+		const mult = (1 + (am.damage ?? 0)) * (a.kind === "spell" ? stats.spellPower : 1);
+		actives.push({
+			id: a.id,
+			name: a.name,
+			kind: a.kind,
+			cost: a.cost,
+			cooldown: Math.max(.5, a.cooldown * stats.cooldownMult * (1 - Math.min(.5, am.cooldown ?? 0))),
+			effect: scaleEffect(a.effect, mult)
+		});
+	}
+	return {
+		classId,
+		stats,
+		actives,
+		passives
+	};
+}
+/** The class's plain loadout (no hero data): what raids used before heroes. */
+function defaultLoadout(classId) {
+	const a = ABILITIES[CLASSES[classId].defaultAbility];
+	return {
+		classId,
+		stats: resolveStats(classId, {}),
+		actives: [{
+			id: a.id,
+			name: a.name,
+			kind: a.kind,
+			cost: a.cost,
+			cooldown: a.cooldown,
+			effect: a.effect
+		}],
+		passives: []
+	};
+}
+/** Loadouts for a raid: the active spec, plus the other one with dual spec. */
+function raidLoadouts(h) {
+	const main = buildLoadout(h, h.activeSpec);
+	if (!h.dualSpec || h.specs.length < 2) return [main];
+	return [main, buildLoadout(h, h.activeSpec === 0 ? 1 : 0)];
+}
+/** What the server checks before trusting a hero. */
+function heroProblems(h, level) {
+	const out = [];
+	if (h.version !== 1 || !Array.isArray(h.items) || !Array.isArray(h.specs) || h.specs.length < 1 || h.specs.length > 2) return ["Ugyldig helt."];
+	if (h.dualSpec === false && h.activeSpec !== 0) out.push("Ugyldig spesialisering.");
+	for (const it of h.items) {
+		if (it.base.startsWith("w_") && it.uid.startsWith("w-")) continue;
+		const p = itemProblem(it, level);
+		if (p) out.push(p);
+	}
+	for (const [ci, pts] of Object.entries(h.talents)) out.push(...talentProblems(ci, level, pts ?? {}));
+	for (const spec of h.specs) {
+		for (const slot of EQUIP_SLOTS) {
+			const uid = spec.equipment[slot];
+			if (!uid) continue;
+			const it = itemByUid(h, uid);
+			if (!it) out.push("Utstyr som ikke finnes.");
+			else if (itemSlotOf(slot) !== it.slot) out.push(`${it.name} passer ikke i den plassen.`);
+		}
+		if (spec.equipment.ring1 && spec.equipment.ring1 === spec.equipment.ring2 || spec.equipment.trinket1 && spec.equipment.trinket1 === spec.equipment.trinket2) out.push("Samme ting brukt to ganger.");
+		for (const kind of Object.keys(ABILITY_SLOTS)) if ((spec.abilities[kind]?.length ?? 0) > ABILITY_SLOTS[kind]) out.push("For mange evner.");
+	}
+	if (h.learned.some((id) => !ABILITIES[id])) out.push("Ukjent evne.");
+	return out;
+}
+function raidXp(f, xpBonus, practice) {
+	const base = f.killedBp * 4 + f.stars * 25 + (f.bossKilled ? 40 : 0) + f.chestsOpened * 10;
+	return Math.round(base * xpBonus * (practice ? .25 : 1));
+}
 var TICK_SECONDS = .05;
 /** Seconds → whole simulation ticks. */
 var ticks = (seconds) => Math.round(seconds * 20);
@@ -1705,13 +2908,337 @@ function computeStars(reachedTreasure, timeMs, targetTimeMs, deaths) {
 		stars: (reachedTreasure ? 1 : 0) + (beatTarget ? 1 : 0) + (noDeaths ? 1 : 0)
 	};
 }
+// src/core/sim/abilityLogic.ts
+/** Seconds without taking damage or a monster on you before a swap is allowed. */
+var SWAP = {
+	castSeconds: 3,
+	calmSeconds: 3,
+	threatRange: 7
+};
+function stepHeroResources(sim, events) {
+	const h = sim.hero;
+	const st = sim.loadout.stats;
+	for (let i = 0; i < h.abilityCooldowns.length; i++) if ((h.abilityCooldowns[i] ?? 0) > 0) h.abilityCooldowns[i]--;
+	if (h.kraft < st.kraftMax) h.kraft = Math.min(st.kraftMax, h.kraft + st.kraftRegen * TICK_SECONDS);
+	if (h.buffs.length > 0) {
+		for (const b of h.buffs) b.ticks--;
+		h.buffs = h.buffs.filter((b) => b.ticks > 0);
+	}
+	if (h.swapTicks > 0 && --h.swapTicks === 0) finishSwap(sim, events);
+}
+function forEachMonsterIn(sim, x, y, radius, fn) {
+	for (const m of sim.monsters) {
+		if (m.mode === "dead") continue;
+		const r = radius + MONSTERS[m.type].radius;
+		if ((m.x - x) ** 2 + (m.y - y) ** 2 <= r * r) fn(m);
+	}
+}
+function hitTrapsIn(sim, x, y, radius, damage, events) {
+	for (const t of sim.traps) {
+		if (t.mode === "gone") continue;
+		if ((t.tx + .5 - x) ** 2 + (t.ty + .5 - y) ** 2 <= (radius + .45) ** 2) sim.damageTrap(t, damage, events);
+	}
+}
+/** Area damage centred on (x, y). */
+function areaHit(sim, x, y, radius, base, spell, events, extra) {
+	forEachMonsterIn(sim, x, y, radius, (m) => {
+		const p = sim.heroPower(base, spell);
+		sim.heroDamageMonster(m, p.amount, x, y, events, p.crit, true);
+		if (m.mode !== "dead" && extra) extra(m);
+	});
+	hitTrapsIn(sim, x, y, radius, base, events);
+}
+/** Uses the ability in a slot if it's ready and paid for. */
+function useAbility(sim, slot, events) {
+	const h = sim.hero;
+	const a = sim.loadout.actives[slot];
+	if (!a || (h.abilityCooldowns[slot] ?? 0) > 0 || h.dashTicks > 0 || h.charge || h.swapTicks > 0) return;
+	if (h.kraft < a.cost) {
+		events.push({ type: "noKraft" });
+		return;
+	}
+	h.kraft -= a.cost;
+	h.abilityCooldowns[slot] = ticks(a.cooldown);
+	events.push({ type: "skill" });
+	events.push({
+		type: "ability",
+		id: a.id,
+		slot
+	});
+	const spell = a.kind === "spell";
+	const e = a.effect;
+	switch (e.kind) {
+		case "whirl":
+			h.whirl = {
+				total: ticks(e.duration),
+				hits: e.hits,
+				damage: e.damage,
+				radius: e.radius,
+				moveFactor: e.moveFactor
+			};
+			h.whirlTicks = ticks(e.duration);
+			h.whirlHitsDone = 0;
+			break;
+		case "fan": {
+			const fan = e.fan === 5 ? FAN_60 : FAN_30;
+			for (const [c, s] of fan) {
+				const dx = h.fx * c - h.fy * s;
+				const dy = h.fx * s + h.fy * c;
+				const p = sim.heroPower(e.damage, spell);
+				sim.spawnProjectile({
+					kind: e.projectile,
+					fromHero: true,
+					x: h.x + dx * .4,
+					y: h.y + dy * .4,
+					vx: dx * e.speed,
+					vy: dy * e.speed,
+					damage: p.amount,
+					ticksLeft: ticks(e.range / e.speed),
+					tx: 0,
+					ty: 0,
+					blastRadius: 0
+				});
+			}
+			h.swingTicks = ticks(.2);
+			events.push({
+				type: "shot",
+				from: "hero",
+				id: -1
+			});
+			break;
+		}
+		case "pierce":
+		case "rootShot":
+		case "bolt": {
+			const p = sim.heroPower(e.damage, spell);
+			sim.spawnProjectile({
+				kind: e.kind === "bolt" ? "bolt" : "arrow",
+				fromHero: true,
+				x: h.x + h.fx * .4,
+				y: h.y + h.fy * .4,
+				vx: h.fx * e.speed,
+				vy: h.fy * e.speed,
+				damage: p.amount,
+				ticksLeft: ticks(e.range / e.speed),
+				tx: 0,
+				ty: 0,
+				blastRadius: e.kind === "bolt" ? e.blast : 0,
+				...e.kind === "pierce" ? { pierce: [] } : {},
+				...e.kind === "rootShot" ? { rootTicks: ticks(e.rootSeconds) } : {}
+			});
+			h.swingTicks = ticks(.2);
+			events.push({
+				type: "shot",
+				from: "hero",
+				id: -1
+			});
+			break;
+		}
+		case "nova":
+			events.push({
+				type: "nova",
+				x: h.x,
+				y: h.y,
+				radius: e.radius,
+				frost: e.slowSeconds > 0 && e.knockback === 0
+			});
+			areaHit(sim, h.x, h.y, e.radius, e.damage, spell, events, (m) => {
+				if (e.slowSeconds > 0) m.slowTicks = Math.max(m.slowTicks, ticks(m.boss ? e.slowSeconds / 2 : e.slowSeconds));
+				if (e.rootSeconds > 0 && !m.boss) m.rootTicks = Math.max(m.rootTicks, ticks(e.rootSeconds));
+				if (e.knockback > 0 && !m.boss && m.mode !== "dormant" && MONSTERS[m.type].behaviour.kind !== "guard") {
+					const dx = m.x - h.x;
+					const dy = m.y - h.y;
+					const d = Math.sqrt(dx * dx + dy * dy);
+					if (d > 1e-4) sim.moveMonster(m, dx / d * e.knockback, dy / d * e.knockback);
+				}
+			});
+			h.swingTicks = ticks(.3);
+			break;
+		case "charge": {
+			const n = Math.max(1, ticks(e.seconds));
+			h.charge = {
+				ticks: n,
+				stepX: h.fx * e.distance / n,
+				stepY: h.fy * e.distance / n,
+				damage: e.damage,
+				radius: e.radius
+			};
+			h.invulnerableTicks = Math.max(h.invulnerableTicks, n);
+			h.whirlTicks = 0;
+			h.whirl = null;
+			break;
+		}
+		case "blink": {
+			const fromX = h.x;
+			const fromY = h.y;
+			const n = Math.ceil(e.distance / .25);
+			for (let i = 0; i < n; i++) {
+				const nx = h.x + h.fx * e.distance / n;
+				const ny = h.y + h.fy * e.distance / n;
+				if (circleHitsWall(sim.grid, nx, ny, .35)) break;
+				h.x = nx;
+				h.y = ny;
+			}
+			h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(.2));
+			events.push({
+				type: "heroBlink",
+				fromX,
+				fromY
+			});
+			break;
+		}
+		case "meteor": {
+			let tx = h.x;
+			let ty = h.y;
+			const n = Math.ceil(e.range / .25);
+			for (let i = 0; i < n; i++) {
+				const nx = tx + h.fx * e.range / n;
+				const ny = ty + h.fy * e.range / n;
+				if (circleHitsWall(sim.grid, nx, ny, .1)) break;
+				tx = nx;
+				ty = ny;
+			}
+			const p = sim.heroPower(e.damage, spell);
+			const total = ticks(e.delay);
+			sim.strikes.push({
+				x: tx,
+				y: ty,
+				radius: e.radius,
+				damage: p.amount,
+				ticks: total,
+				total
+			});
+			events.push({
+				type: "strikeIncoming",
+				x: tx,
+				y: ty,
+				radius: e.radius,
+				delay: e.delay
+			});
+			break;
+		}
+		case "heal": {
+			const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * e.fraction));
+			h.hp += amount;
+			events.push({
+				type: "heroHeal",
+				amount
+			});
+			break;
+		}
+		case "buff":
+			h.buffs = h.buffs.filter((b) => b.id !== a.id);
+			h.buffs.push({
+				id: a.id,
+				ticks: ticks(e.seconds),
+				mods: e.mods
+			});
+	}
+}
+/** Whirl hits and charges, every tick. */
+function stepAbilityMotion(sim, events) {
+	const h = sim.hero;
+	if (h.charge) {
+		const c = h.charge;
+		moveBody(sim.grid, h, c.stepX, c.stepY, HERO_RADIUS);
+		if (--c.ticks <= 0) {
+			h.charge = null;
+			events.push({
+				type: "slam",
+				x: h.x,
+				y: h.y,
+				radius: c.radius
+			});
+			areaHit(sim, h.x, h.y, c.radius, c.damage, false, events);
+			h.swingTicks = ticks(.2);
+		}
+	}
+	if (h.whirlTicks > 0 && h.whirl) {
+		const w = h.whirl;
+		h.whirlTicks--;
+		const elapsed = w.total - h.whirlTicks;
+		const due = Math.min(w.hits, Math.floor(elapsed * w.hits / w.total));
+		while (h.whirlHitsDone < due) {
+			h.whirlHitsDone++;
+			for (const m of sim.monsters) {
+				if (m.mode === "dead") continue;
+				const r = w.radius + MONSTERS[m.type].radius;
+				if ((m.x - h.x) ** 2 + (m.y - h.y) ** 2 <= r * r) {
+					const p = sim.heroPower(w.damage, false);
+					sim.heroDamageMonster(m, p.amount, h.x, h.y, events, p.crit);
+				}
+			}
+			hitTrapsIn(sim, h.x, h.y, w.radius, w.damage, events);
+		}
+		if (h.whirlTicks === 0) h.whirl = null;
+	}
+}
+/** Meteors falling. */
+function stepStrikes(sim, events) {
+	if (sim.strikes.length === 0) return;
+	const keep = [];
+	for (const s of sim.strikes) {
+		if (--s.ticks > 0) {
+			keep.push(s);
+			continue;
+		}
+		events.push({
+			type: "explosion",
+			x: s.x,
+			y: s.y,
+			radius: s.radius
+		});
+		forEachMonsterIn(sim, s.x, s.y, s.radius, (m) => sim.heroDamageMonster(m, s.damage, s.x, s.y, events, false, true));
+		hitTrapsIn(sim, s.x, s.y, s.radius, s.damage, events);
+	}
+	sim.strikes = keep;
+}
+/** Why the hero can't swap right now, or null. */
+function swapBlocked(sim) {
+	const h = sim.hero;
+	if (h.loadouts.length < 2) return "Ingen ekstra spesialisering.";
+	if (h.dead || h.swapTicks > 0) return "Ikke nå.";
+	if (sim.tick - h.lastHurtTick < ticks(SWAP.calmSeconds)) return "Du er i kamp.";
+	for (const m of sim.monsters) {
+		if (m.mode === "dead" || m.mode === "dormant" || !m.aware) continue;
+		if ((m.x - h.x) ** 2 + (m.y - h.y) ** 2 <= SWAP.threatRange * SWAP.threatRange) return "Du er i kamp.";
+	}
+	return null;
+}
+function startSwap(sim, events) {
+	if (swapBlocked(sim)) return;
+	const h = sim.hero;
+	h.swapTicks = ticks(SWAP.castSeconds);
+	h.whirlTicks = 0;
+	h.whirl = null;
+	events.push({ type: "swapStarted" });
+}
+function finishSwap(sim, events) {
+	const h = sim.hero;
+	const frac = h.maxHp > 0 ? h.hp / h.maxHp : 1;
+	h.spec = h.spec === 0 ? 1 : 0;
+	sim.markSpecUsed(h.spec);
+	const lo = sim.loadout;
+	h.classId = lo.classId;
+	h.maxHp = lo.stats.maxHp;
+	h.hp = Math.max(1, Math.round(h.maxHp * frac));
+	h.kraft = Math.min(h.kraft, lo.stats.kraftMax);
+	h.abilityCooldowns = lo.actives.map(() => 0);
+	h.attackCooldown = 0;
+	h.buffs = [];
+	events.push({
+		type: "swapped",
+		classId: lo.classId
+	});
+}
 // src/core/sim/heroLogic.ts
 function stepHero(sim, input, events) {
 	const h = sim.hero;
 	const cls = CLASSES[h.classId];
+	const stats = sim.loadout.stats;
 	if (h.attackCooldown > 0) h.attackCooldown--;
 	if (h.swingTicks > 0) h.swingTicks--;
-	if (h.skillCooldown > 0) h.skillCooldown--;
+	stepHeroResources(sim, events);
 	if (h.dashCooldown > 0) h.dashCooldown--;
 	if (h.invulnerableTicks > 0) h.invulnerableTicks--;
 	if (h.potionCooldown > 0) h.potionCooldown--;
@@ -1731,7 +3258,7 @@ function stepHero(sim, input, events) {
 		return;
 	}
 	if (input.potion && h.potions > 0 && h.potionCooldown === 0 && h.hp < h.maxHp) {
-		const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * POTIONS.heal));
+		const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * stats.potionHeal));
 		h.hp += amount;
 		h.potions--;
 		h.potionCooldown = ticks(POTIONS.cooldown);
@@ -1756,84 +3283,38 @@ function stepHero(sim, input, events) {
 		h.fx = mx / flen;
 		h.fy = my / flen;
 	}
-	if (input.dash && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
+	if (input.swap && h.swapTicks === 0) startSwap(sim, events);
+	const swapping = h.swapTicks > 0;
+	if (input.dash && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
 		const dx = mlen > .1 ? mx : h.fx;
 		const dy = mlen > .1 ? my : h.fy;
 		const dlen = Math.sqrt(dx * dx + dy * dy);
 		h.dashX = dx / dlen;
 		h.dashY = dy / dlen;
 		h.dashTicks = ticks(DASH.duration);
-		h.dashCooldown = ticks(DASH.cooldown);
+		h.dashCooldown = ticks(stats.dashCooldown);
 		h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(DASH.duration));
 		h.whirlTicks = 0;
+		h.whirl = null;
 		events.push({ type: "dash" });
 	}
 	if (h.dashTicks > 0) {
 		h.dashTicks--;
 		const step = DASH.distance / ticks(DASH.duration);
 		moveBody(sim.grid, h, h.dashX * step, h.dashY * step, HERO_RADIUS);
-	} else if (h.rootTicks === 0) {
-		let speed = cls.speed;
+	} else if (h.rootTicks === 0 && !swapping && !h.charge) {
+		let speed = sim.heroSpeed();
 		if (h.slowTicks > 0) speed *= .5;
-		if (h.whirlTicks > 0 && cls.skill.kind === "whirl") speed *= cls.skill.moveFactor;
+		if (h.whirlTicks > 0 && h.whirl) speed *= h.whirl.moveFactor;
 		const step = speed * TICK_SECONDS;
 		moveBody(sim.grid, h, mx * step, my * step, HERO_RADIUS);
 	}
-	if (input.skill && h.skillCooldown === 0 && h.dashTicks === 0) {
-		const skill = cls.skill;
-		h.skillCooldown = ticks(skill.cooldown);
-		events.push({ type: "skill" });
-		if (skill.kind === "whirl") {
-			h.whirlTicks = ticks(skill.duration);
-			h.whirlHitsDone = 0;
-		} else {
-			for (const [c, s] of skill.fan) {
-				const dx = h.fx * c - h.fy * s;
-				const dy = h.fx * s + h.fy * c;
-				sim.spawnProjectile({
-					kind: "arrow",
-					fromHero: true,
-					x: h.x + dx * .4,
-					y: h.y + dy * .4,
-					vx: dx * skill.speed,
-					vy: dy * skill.speed,
-					damage: skill.damage,
-					ticksLeft: ticks(skill.range / skill.speed),
-					tx: 0,
-					ty: 0,
-					blastRadius: 0
-				});
-			}
-			h.swingTicks = ticks(.2);
-			events.push({
-				type: "shot",
-				from: "hero",
-				id: -1
-			});
-		}
-	}
-	if (h.whirlTicks > 0 && cls.skill.kind === "whirl") {
-		const skill = cls.skill;
-		const total = ticks(skill.duration);
-		h.whirlTicks--;
-		const elapsed = total - h.whirlTicks;
-		const due = Math.min(skill.hits, Math.floor(elapsed * skill.hits / total));
-		while (h.whirlHitsDone < due) {
-			h.whirlHitsDone++;
-			for (const m of sim.monsters) {
-				if (m.mode === "dead") continue;
-				const r = skill.radius + MONSTERS[m.type].radius;
-				if ((m.x - h.x) ** 2 + (m.y - h.y) ** 2 <= r * r) sim.damageMonster(m, skill.damagePerHit, h.x, h.y, events);
-			}
-			for (const t of sim.traps) {
-				if (t.mode === "gone") continue;
-				if ((t.tx + .5 - h.x) ** 2 + (t.ty + .5 - h.y) ** 2 <= (skill.radius + .45) ** 2) sim.damageTrap(t, skill.damagePerHit, events);
-			}
-		}
-	}
-	if (input.attack && h.attackCooldown === 0 && h.dashTicks === 0 && h.whirlTicks === 0) {
+	const slot = input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
+	if (slot >= 0 && !swapping) useAbility(sim, slot, events);
+	stepAbilityMotion(sim, events);
+	if (input.attack && !swapping && !h.charge && h.attackCooldown === 0 && h.dashTicks === 0 && h.whirlTicks === 0) {
 		const atk = cls.attack;
-		h.attackCooldown = ticks(atk.cooldown);
+		h.attackCooldown = ticks(atk.cooldown / sim.heroAttackSpeed());
 		h.swingTicks = ticks(.2);
 		if (atk.kind === "melee") {
 			events.push({ type: "swing" });
@@ -1848,7 +3329,8 @@ function stepHero(sim, input, events) {
 				if (m.mode === "dead") continue;
 				const def = MONSTERS[m.type];
 				if (!inArc(m.x, m.y, def.radius)) continue;
-				sim.damageMonster(m, atk.damage, h.x, h.y, events);
+				const p = sim.heroPower(atk.damage, false);
+				sim.heroDamageMonster(m, p.amount, h.x, h.y, events, p.crit);
 				const dx = m.x - h.x;
 				const dy = m.y - h.y;
 				const d = Math.sqrt(dx * dx + dy * dy);
@@ -1856,18 +3338,19 @@ function stepHero(sim, input, events) {
 			}
 			for (const t of sim.traps) if (t.mode !== "gone" && inArc(t.tx + .5, t.ty + .5, .45)) sim.damageTrap(t, atk.damage, events);
 		} else {
+			const p = sim.heroPower(atk.damage, false);
 			sim.spawnProjectile({
-				kind: "arrow",
+				kind: atk.projectile,
 				fromHero: true,
 				x: h.x + h.fx * .4,
 				y: h.y + h.fy * .4,
 				vx: h.fx * atk.speed,
 				vy: h.fy * atk.speed,
-				damage: atk.damage,
+				damage: p.amount,
 				ticksLeft: ticks(atk.range / atk.speed),
 				tx: 0,
 				ty: 0,
-				blastRadius: 0
+				blastRadius: atk.blast
 			});
 			events.push({
 				type: "shot",
@@ -2411,6 +3894,7 @@ function fly(sim, p, events) {
 		p.y += sy / steps;
 		const tx = Math.floor(p.x);
 		const ty = Math.floor(p.y);
+		const heroBlast = p.fromHero && p.blastRadius > 0;
 		if (p.kind === "fireball" && (p.x - p.tx) * p.vx + (p.y - p.ty) * p.vy >= 0) {
 			sim.explode(p.tx, p.ty, p.blastRadius, p.damage, events);
 			return false;
@@ -2419,18 +3903,29 @@ function fly(sim, p, events) {
 		if (blocker) {
 			if (p.kind === "fireball") sim.explode(p.x - sx / steps, p.y - sy / steps, p.blastRadius, p.damage, events);
 			else sim.damageTrap(blocker, p.damage, events);
+			if (heroBlast) heroBurst(sim, p, p.x - sx / steps, p.y - sy / steps, -1, events);
 			return false;
 		}
 		if (!transparent(sim.grid, tx, ty)) {
 			if (p.kind === "fireball") sim.explode(p.x - sx / steps, p.y - sy / steps, p.blastRadius, p.damage, events);
+			if (heroBlast) heroBurst(sim, p, p.x - sx / steps, p.y - sy / steps, -1, events);
 			return false;
 		}
 		if (p.fromHero) for (const m of sim.monsters) {
 			if (m.mode === "dead") continue;
 			const r = MONSTERS[m.type].radius + PROJECTILE_RADIUS;
 			if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 <= r * r) {
-				sim.damageMonster(m, p.damage, p.x - p.vx * .05, p.y - p.vy * .05, events);
-				return false;
+				if (p.pierce) {
+					if (p.pierce.includes(m.id)) continue;
+					p.pierce.push(m.id);
+				}
+				sim.heroDamageMonster(m, p.damage, p.x - p.vx * .05, p.y - p.vy * .05, events);
+				if (p.rootTicks && m.hp > 0 && !m.boss) m.rootTicks = Math.max(m.rootTicks, p.rootTicks);
+				if (heroBlast) {
+					heroBurst(sim, p, p.x, p.y, m.id, events);
+					return false;
+				}
+				if (!p.pierce) return false;
 			}
 		}
 		else {
@@ -2453,9 +3948,24 @@ function fly(sim, p, events) {
 	}
 	if (--p.ticksLeft <= 0) {
 		if (p.kind === "fireball") sim.explode(p.x, p.y, p.blastRadius, p.damage, events);
+		if (p.fromHero && p.blastRadius > 0) heroBurst(sim, p, p.x, p.y, -1, events);
 		return false;
 	}
 	return true;
+}
+/** A hero bolt bursting: half damage to everything else nearby (never the hero). */
+function heroBurst(sim, p, x, y, skipId, events) {
+	events.push({
+		type: "explosion",
+		x,
+		y,
+		radius: p.blastRadius
+	});
+	for (const m of sim.monsters) {
+		if (m.mode === "dead" || m.id === skipId) continue;
+		const r = p.blastRadius + MONSTERS[m.type].radius;
+		if ((m.x - x) ** 2 + (m.y - y) ** 2 <= r * r) sim.heroDamageMonster(m, p.damage * .5, x, y, events, false, true);
+	}
 }
 // src/core/sim/trapLogic.ts
 function initTrap(sim, spawn, id) {
@@ -2679,6 +4189,9 @@ var RaidSim = class {
 	status = "running";
 	deaths = 0;
 	roomGold = 0;
+	chestsOpened = 0;
+	specsUsed = /* @__PURE__ */ new Set([0]);
+	strikes = [];
 	hero;
 	monsters;
 	traps;
@@ -2708,21 +4221,30 @@ var RaidSim = class {
 			sight: sightMask(this.map.tiles)
 		};
 		this.blockerAt = new Int16Array(width * height);
-		const cls = CLASSES[options.classId ?? "knight"];
+		const loadouts = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? "knight")];
+		const lo = loadouts[0];
 		const start = options.startRoom !== void 0 ? this.roomStart(options.startRoom) : this.map.heroStart;
 		this.hero = {
-			classId: cls.id,
+			classId: lo.classId,
 			x: start.x,
 			y: start.y,
 			fx: 0,
 			fy: -1,
-			hp: cls.maxHp,
-			maxHp: cls.maxHp,
+			hp: lo.stats.maxHp,
+			maxHp: lo.stats.maxHp,
 			attackCooldown: 0,
 			swingTicks: 0,
-			skillCooldown: 0,
 			whirlTicks: 0,
 			whirlHitsDone: 0,
+			whirl: null,
+			charge: null,
+			loadouts,
+			spec: 0,
+			kraft: lo.stats.kraftMax,
+			abilityCooldowns: lo.actives.map(() => 0),
+			buffs: [],
+			swapTicks: 0,
+			lastHurtTick: -1e3,
 			dashCooldown: 0,
 			dashTicks: 0,
 			dashX: 0,
@@ -2733,7 +4255,7 @@ var RaidSim = class {
 			room: this.roomAt(start.x, start.y),
 			checkpointX: start.x,
 			checkpointY: start.y,
-			potions: POTIONS.perRaid,
+			potions: lo.stats.potions,
 			potionCooldown: 0,
 			slowTicks: 0,
 			rootTicks: 0
@@ -2813,6 +4335,8 @@ var RaidSim = class {
 		this.separateBodies();
 		stepTraps(this, events);
 		stepProjectiles(this, events);
+		stepStrikes(this, events);
+		for (const e of events) if (e.type === "chestOpened") this.chestsOpened++;
 		this.checkEnd(events);
 		return events;
 	}
@@ -2824,7 +4348,11 @@ var RaidSim = class {
 			roomGold: this.roomGold,
 			targetTimeMs: this.targetTimeMs,
 			timeLimitMs: this.timeLimitMs,
-			classId: this.hero.classId
+			classId: this.hero.classId,
+			killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === "dead" && !m.reserve ? MONSTERS[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
+			bossKilled: this.monsters.some((m) => m.boss && m.mode === "dead"),
+			chestsOpened: this.chestsOpened,
+			specsUsed: [...this.specsUsed].sort()
 		};
 	}
 	/** Hash of everything that matters, for determinism tests and server checks. */
@@ -2837,7 +4365,7 @@ var RaidSim = class {
 			this.roomGold,
 			this.rng.state()
 		];
-		parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.skillCooldown, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+		parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.abilityCooldowns.join(","), h.kraft, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
 		for (const m of this.monsters) parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(","));
 		for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
 		for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
@@ -2917,6 +4445,13 @@ var RaidSim = class {
 	damageHero(amount, source, events) {
 		const h = this.hero;
 		if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
+		const armor = this.heroArmor();
+		if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
+		h.lastHurtTick = this.tick;
+		if (h.swapTicks > 0) {
+			h.swapTicks = 0;
+			events.push({ type: "swapInterrupted" });
+		}
 		h.hp = Math.max(0, h.hp - amount);
 		h.invulnerableTicks = ticks(HURT_INVULNERABLE);
 		events.push({
@@ -2929,7 +4464,10 @@ var RaidSim = class {
 			h.respawnTicks = ticks(RULES.respawnDelaySeconds);
 			h.dashTicks = 0;
 			h.whirlTicks = 0;
+			h.whirl = null;
+			h.charge = null;
 			h.rootTicks = 0;
+			h.buffs = [];
 			this.deaths++;
 			events.push({ type: "heroDied" });
 		}
@@ -2974,7 +4512,7 @@ var RaidSim = class {
 		if (m.hp === 0) {
 			m.mode = "dead";
 			m.chargeTicks = 0;
-			const gold = def.goldDrop * (m.elite ? ELITE.goldFactor : 1);
+			const gold = Math.floor(def.goldDrop * (m.elite ? ELITE.goldFactor : 1) * this.loadout.stats.goldFind);
 			this.roomGold += gold;
 			events.push({
 				type: "monsterDied",
@@ -2995,6 +4533,53 @@ var RaidSim = class {
 		m.asleep = false;
 		this.alert(m, events);
 		return dealt;
+	}
+	get loadout() {
+		return this.hero.loadouts[this.hero.spec];
+	}
+	/** Sum of a stat over active buffs. */
+	buffSum(key) {
+		let s = 0;
+		for (const b of this.hero.buffs) s += b.mods[key] ?? 0;
+		return s;
+	}
+	heroArmor() {
+		return Math.min(.75, this.loadout.stats.armor + this.buffSum("armor"));
+	}
+	heroSpeed() {
+		return this.loadout.stats.speed * (1 + this.buffSum("speed"));
+	}
+	heroAttackSpeed() {
+		return this.loadout.stats.attackSpeedMult + this.buffSum("attackSpeed");
+	}
+	/** Damage for a hero blow: power, buffs and maybe a critical hit. */
+	heroPower(base, spell) {
+		const st = this.loadout.stats;
+		let amount = base * (spell ? st.spellPower + this.buffSum("damage") : st.damageMult + this.buffSum("damage"));
+		let crit = false;
+		if (st.crit > 0 && this.rng.next() < st.crit) {
+			amount *= st.critMult;
+			crit = true;
+		}
+		return {
+			amount: Math.round(amount * 10) / 10,
+			crit
+		};
+	}
+	/** A hero blow landing (final amount): lifesteal and crit marks. */
+	heroDamageMonster(m, amount, fromX, fromY, events, crit = false, ignoreShield = false) {
+		const dealt = this.damageMonster(m, amount, fromX, fromY, events, ignoreShield);
+		if (crit && dealt > 0) events.push({
+			type: "crit",
+			id: m.id
+		});
+		const ls = this.loadout.stats.lifesteal;
+		const h = this.hero;
+		if (ls > 0 && dealt > 0 && !h.dead && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + dealt * ls);
+		return dealt;
+	}
+	markSpecUsed(spec) {
+		this.specsUsed.add(spec);
 	}
 	revealMimic(m, events) {
 		if (m.mode !== "dormant") return;
@@ -4262,7 +5847,8 @@ var EconomyError = class extends Error {
 /** Offline progress may be brought along once, within reason. */
 var IMPORT_LIMITS = {
 	gold: 5e3,
-	heartLevel: 3
+	heartLevel: 3,
+	xp: xpForLevel(8)
 };
 async function economyAction(db, accountId, req, now) {
 	if (await db.playerAccount(req.playerId) !== accountId) throw new EconomyError("forbidden", "Ikke din spiller.");
@@ -4299,14 +5885,26 @@ async function economyAction(db, accountId, req, now) {
 				addUnlock: req.id
 			});
 		}
+		case "buy-dual-spec":
+			if (eco.dualSpec) return eco;
+			if (eco.gold < 1e3) throw new EconomyError("not-enough", `Du trenger ${DUAL_SPEC_COST} gull.`);
+			return db.applyEconomy(req.playerId, {
+				goldDelta: -DUAL_SPEC_COST,
+				dualSpec: true
+			});
+		case "reset-talents":
+			if (eco.gold < 100) throw new EconomyError("not-enough", `Du trenger 100 gull.`);
+			return db.applyEconomy(req.playerId, { goldDelta: -100 });
 		case "import": {
 			if (eco.imported) return eco;
 			const gold = Math.max(0, Math.min(IMPORT_LIMITS.gold, Math.floor(req.gold)));
 			const heart = Math.max(eco.heartLevel, Math.min(IMPORT_LIMITS.heartLevel, MAX_HEART_LEVEL, Math.floor(req.heartLevel)));
+			const xp = Math.max(0, Math.min(IMPORT_LIMITS.xp, Math.floor(req.xp ?? 0)));
 			let row = await db.applyEconomy(req.playerId, {
 				goldDelta: gold,
 				heartLevel: heart,
-				imported: true
+				imported: true,
+				xpDelta: xp
 			});
 			for (const id of grandfatheredUnlocks(req.castle)) if (!row.unlocks.includes(id) && UNLOCKS[id].heart <= heart) row = await db.applyEconomy(req.playerId, { addUnlock: id });
 			return row;
@@ -4443,7 +6041,21 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		castle = ai.castle;
 		aiKey = req.aiKey;
 	} else throw new RaidError("invalid", "Mangler mål for raidet.");
+	let loadouts = [defaultLoadout(me.classId)];
+	if (req.hero) {
+		const eco = await db.economy(me.id);
+		const hero = {
+			...req.hero,
+			xp: eco?.xp ?? 0,
+			dualSpec: !!req.hero.dualSpec && !!eco?.dualSpec
+		};
+		if (!hero.dualSpec) hero.activeSpec = 0;
+		const problems = heroProblems(hero, levelForXp(hero.xp));
+		if (problems.length > 0) throw new RaidError("invalid", `Helten ser ikke riktig ut: ${problems[0]}`);
+		loadouts = raidLoadouts(hero);
+	}
 	const seed = randomSeed() >>> 0;
+	const classId = loadouts[0].classId;
 	return {
 		raidId: (await db.insertRaid({
 			attackerId: me.id,
@@ -4453,12 +6065,14 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 			castleSnapshot: castle,
 			seed,
 			profileType: me.profileType,
-			classId: me.classId
+			classId,
+			loadouts
 		})).id,
 		seed,
 		castle,
 		mode,
-		timeLimitSeconds: mode === "validate" ? RULES.validationTimeLimitSeconds : null
+		timeLimitSeconds: mode === "validate" ? RULES.validationTimeLimitSeconds : null,
+		loadouts
 	};
 }
 /** Replays a raid. Exported for tests and for the client to double-check itself. */
@@ -4468,6 +6082,7 @@ function replay(raid, inputs) {
 		seed: raid.seed,
 		profile: raid.profileType,
 		classId: raid.classId,
+		...raid.loadouts && raid.loadouts.length > 0 ? { loadouts: raid.loadouts } : {},
 		...raid.mode === "validate" ? { timeLimitSeconds: RULES.validationTimeLimitSeconds } : {}
 	});
 	if (decoded.length > sim.timeLimitTicks + 1) throw new RaidError("bad-replay", "Opptaket er lengre enn tidsgrensen.");
@@ -4521,7 +6136,8 @@ async function finishRaid(db, accountId, req, now) {
 			status: "abandoned",
 			gold: 0,
 			validation: null,
-			settlement: null
+			settlement: null,
+			xp: 0
 		};
 	}
 	const outcome = sim.outcome();
@@ -4540,12 +6156,19 @@ async function finishRaid(db, accountId, req, now) {
 	});
 	const settlement = await settleRaid(db, raid, outcome, now);
 	if (settlement.gold) await db.setRaidGold(raid.id, settlement.gold);
+	let xp = 0;
+	if (raid.mode === "raid") {
+		const practice = settlement.practice || !raid.aiKey && !raid.ownerId;
+		xp = raidXp(outcome, raid.loadouts?.[0]?.stats.xpBonus ?? 1, practice);
+		if (xp > 0) await db.applyEconomy(raid.attackerId, { xpDelta: xp });
+	}
 	return {
 		outcome,
 		status: "finished",
 		gold: settlement.gold,
 		validation,
-		settlement
+		settlement,
+		xp
 	};
 }
 export { EconomyError, RaidError, castleProblems, economyAction, finishRaid, replay, settleRaid, startRaid, validationState };

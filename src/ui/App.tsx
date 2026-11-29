@@ -15,6 +15,10 @@ import { PreviewRunner, RaidRunner, type RaidResult } from '../app/raidRunner';
 import { store } from '../meta/store';
 import { online, type Ticket } from '../net/online';
 import { markTutorial, settleLocally, unlock, type Reward } from '../meta/wallet';
+import { applyHeroRaid } from '../meta/heroActions';
+import { raidLoadouts, type HeroGains } from '../core/hero/hero';
+import { AI_PAID_TRIES } from '../core/economy';
+import { HeroScreen } from './HeroScreen';
 import { EditorScreen } from './EditorScreen';
 import { HomeScreen } from './HomeScreen';
 import { OnlineScreen } from './OnlineScreen';
@@ -41,11 +45,12 @@ type Screen =
   | { kind: 'profiles' }
   | { kind: 'home' }
   | { kind: 'friends' }
+  | { kind: 'hero' }
   | { kind: 'editor' }
   | { kind: 'starting'; plan: RaidPlan }
   | { kind: 'start-failed'; plan: RaidPlan; message: string }
   | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null }
-  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; reward: Reward | null };
+  | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; reward: Reward | null; gains: HeroGains | null };
 
 /** `?bot` in the URL lets the autopilot play: a demo mode and a test hook. */
 const BOT_MODE = new URLSearchParams(location.search).has('bot');
@@ -84,7 +89,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   }, [net.kind, activeId]);
 
   // Attract mode behind the menus.
-  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'friends';
+  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'friends' || screen.kind === 'hero';
   useEffect(() => {
     if (!wantPreview) return;
     const p = new PreviewRunner(gl, () => DEMO_CASTLE);
@@ -106,7 +111,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       try {
         const playerId = await online.ensurePlayer(profile);
         if (plan.online.validate) await online.pushCastle({ ...profile, remoteId: playerId, castle: plan.castle });
-        const ticket = await online.startRaid({ playerId, ...plan.online });
+        const ticket = await online.startRaid({ playerId, ...plan.online, hero: store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero });
         setScreen({ kind: 'raid', plan: { ...plan, castle: ticket.castle }, seed: ticket.seed, ticket });
       } catch (e) {
         setScreen({ kind: 'start-failed', plan, message: e instanceof Error ? e.message : String(e) });
@@ -124,6 +129,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       seed,
       profile: profile.type,
       classId: profile.classId,
+      loadouts: ticket?.loadouts ?? raidLoadouts(profile.hero),
       ...(plan.startRoom !== undefined ? { startRoom: plan.startRoom } : {}),
       ...(plan.mode === 'validate' ? { timeLimitSeconds: RULES.validationTimeLimitSeconds } : {}),
       bot: BOT_MODE,
@@ -139,6 +145,13 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           }
         }
         let reward: Reward | null = null;
+        let gains: HeroGains | null = null;
+        if (plan.mode === 'raid') {
+          const o = result.outcome;
+          const key = plan.recordKey ?? '';
+          const practice = !(key.startsWith('ai:') || key.startsWith('castle:')) || (key.startsWith('ai:') && (profile.records?.[key]?.tries ?? 0) >= AI_PAID_TRIES);
+          gains = applyHeroRaid(profile, o, seed, practice, o.specsUsed);
+        }
         if (plan.mode === 'raid' && plan.recordKey) {
           const o = result.outcome;
           if (!ticket) reward = settleLocally(profile, plan.recordKey, o);
@@ -147,7 +160,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         }
         if (validated) markTutorial(profile, 'validate');
         runner.current = null;
-        setScreen({ kind: 'result', plan, result, validated, reward, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
+        setScreen({ kind: 'result', plan, result, validated, reward, gains, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
         if (ticket) {
           online.finishRaid(ticket.raidId, encodeInputs(result.inputs)).then(
             (res) => {
@@ -207,8 +220,11 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           onRaid={(p) => void startRaid(p)}
           onProfiles={() => setScreen({ kind: 'profiles' })}
           onFriends={() => setScreen({ kind: 'friends' })}
+          onHero={() => setScreen({ kind: 'hero' })}
         />
       );
+    case 'hero':
+      return <HeroScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
     case 'friends':
       return <OnlineScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
     case 'editor':
@@ -265,6 +281,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           validated={screen.validated}
           check={screen.check}
           reward={screen.reward}
+          gains={screen.gains}
           onAgain={() => void startRaid(screen.plan)}
           onBack={() => back(screen.plan)}
         />

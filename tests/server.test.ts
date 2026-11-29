@@ -9,6 +9,8 @@ import type { Validation } from '../src/core/types';
 import { finishRaid, RaidError, startRaid, type CastleRow, type GameDb, type PlayerRow, type RaidRow } from '../src/server/raids';
 import { economyAction, type EconomyPatch, type EconomyRow } from '../src/server/economy';
 import { STARTER_UNLOCKS } from '../src/core/economy';
+import { newHero, raidLoadouts, type HeroData } from '../src/core/hero/hero';
+import type { Loadout } from '../src/core/hero/hero';
 
 class MemoryDb implements GameDb {
   eco = new Map<string, EconomyRow>();
@@ -61,6 +63,8 @@ class MemoryDb implements GameDb {
       mineCollectedAt: p.mineCollectedAt ?? e.mineCollectedAt,
       shieldUntil: p.shieldUntil ?? e.shieldUntil,
       imported: p.imported ?? e.imported,
+      xp: e.xp + Math.max(0, p.xpDelta ?? 0),
+      dualSpec: p.dualSpec ?? e.dualSpec,
     };
     this.eco.set(id, next);
     return next;
@@ -85,7 +89,7 @@ function setup() {
   db.players.set('anna', { id: 'anna', accountId: 'acc1', name: 'Anna', profileType: 'standard', classId: 'knight' });
   db.players.set('bo', { id: 'bo', accountId: 'acc2', name: 'Bo', profileType: 'junior', classId: 'hunter' });
   db.players.set('cy', { id: 'cy', accountId: 'acc3', name: 'Cy', profileType: 'standard', classId: 'knight' });
-  for (const id of ['anna', 'bo', 'cy']) db.eco.set(id, { gold: 1000, crowns: 0, heartLevel: 1, unlocks: [...STARTER_UNLOCKS], mineCollectedAt: db.clock, shieldUntil: null, imported: false });
+  for (const id of ['anna', 'bo', 'cy']) db.eco.set(id, { gold: 1000, crowns: 0, heartLevel: 1, unlocks: [...STARTER_UNLOCKS], mineCollectedAt: db.clock, shieldUntil: null, imported: false, xp: 0, dualSpec: false });
   for (const id of ['anna', 'bo', 'cy']) db.castles.set(id, { playerId: id, data: starterCastle(id, `${id}borg`), version: 1, validation: null });
   db.friends.add('bo|anna');
   db.friends.add('anna|bo');
@@ -93,8 +97,8 @@ function setup() {
 }
 
 /** Plays like a client: the bot drives the sim, inputs are recorded. */
-function play(castle: RaidSim['castle'], seed: number, profile: 'junior' | 'standard', classId: 'knight' | 'hunter', timeLimitSeconds?: number) {
-  const sim = new RaidSim(castle, { seed, profile, classId, ...(timeLimitSeconds ? { timeLimitSeconds } : {}) });
+function play(castle: RaidSim['castle'], seed: number, profile: 'junior' | 'standard', classId: 'knight' | 'hunter' | 'barbarian' | 'mage', timeLimitSeconds?: number, loadouts?: Loadout[]) {
+  const sim = new RaidSim(castle, { seed, profile, classId, ...(timeLimitSeconds ? { timeLimitSeconds } : {}), ...(loadouts ? { loadouts } : {}) });
   const bot = new Bot(sim);
   const inputs: TickInput[] = [];
   while (sim.status === 'running') {
@@ -229,5 +233,37 @@ describe('server raids', () => {
     expect(a.heartLevel).toBe(3);
     const b = await economyAction(db, 'acc3', { playerId: 'cy', action: 'import', gold: 5000, heartLevel: 3, castle }, db.clock);
     expect(b.gold).toBe(6000);
+  });
+
+  it('builds the hero on the server, replays with it and pays XP', async () => {
+    const db = setup();
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    const hero: HeroData = newHero('mage');
+    hero.xp = 99999; // ignored: the server's XP counts
+    const a = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero }, db.clock, () => 3);
+    expect(a.loadouts[0]!.classId).toBe('mage');
+    expect(a.loadouts[0]!.stats.maxHp).toBe(raidLoadouts({ ...hero, xp: 0 })[0]!.stats.maxHp);
+    const run = play(a.castle, a.seed, 'standard', 'mage', undefined, a.loadouts);
+    db.clock += 300_000;
+    const res = await finishRaid(db, 'acc1', { raidId: a.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
+    expect(res.outcome).toEqual(run.sim.outcome());
+    expect(res.xp).toBeGreaterThan(0);
+    expect(db.eco.get('anna')!.xp).toBe(res.xp);
+  });
+
+  it('rejects forged heroes and unpaid dual spec', async () => {
+    const db = setup();
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    const forged = newHero('knight');
+    forged.items.push({ uid: 'x1', base: 'ring', name: 'Juksering', slot: 'ring', level: 1, rarity: 'common', mods: { damage: 5 }, teaches: [] });
+    await expect(startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: forged }, db.clock, () => 3)).rejects.toMatchObject({ code: 'invalid' });
+    const dual = newHero('knight');
+    dual.dualSpec = true;
+    dual.specs.push({ equipment: { weapon: 'w-hunter' }, abilities: { attack: ['multishot'], spell: [], skill: [], trait: [] } });
+    const t = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: dual }, db.clock, () => 3);
+    expect(t.loadouts).toHaveLength(1); // not paid for
+    await economyAction(db, 'acc1', { playerId: 'anna', action: 'buy-dual-spec' }, db.clock);
+    const t2 = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: dual }, db.clock, () => 3);
+    expect(t2.loadouts.map((l) => l.classId)).toEqual(['knight', 'hunter']);
   });
 });

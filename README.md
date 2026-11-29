@@ -43,6 +43,7 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
     projectileLogic.ts
   building.ts      build points, heart levels, placement rules, soft/full change, validation
   economy.ts       gold, mine, heart upgrades, unlocks, plunder, shields, crowns
+  hero/            classes' stats, abilities (4 kinds), talent trees, items, loadouts, XP/AP/loot
   bot.ts           autopilot: tests, demo mode, AI-castle target times
   ai/              AI castle generator + personalities (Snørrklanen, Skyttergildet, …)
   castles/demo.ts  the M1 test castle
@@ -96,3 +97,13 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   bosses and elites, crowns and a leaderboard (device or friends), a getting-started
   checklist. Server-authoritative online (`economy` edge function, `apply_economy`), same
   rules offline; offline progress is imported once (capped) when going online.
+- **M7 – Heroes:** done. Four classes, and the weapon is the class: Ridder, Jeger, Barbar
+  (two-handed axe) and Magiker (staff). Levels 1–20 with attribute growth. Three talent trees
+  per class (5 tiers, points per class). Abilities in four kinds with slots: Angrep 2,
+  Trylleformler 3 (both are raid buttons and cost Kraft), Ferdigheter 3 and Evner 3 (passive).
+  Equipment teaches abilities through AP, learned for good when full. 13 equipment slots, with
+  armour and jewellery dropping from bosses, chests and monsters (rolled from the raid seed so
+  the server agrees). The hero trainer sells dual spec (1000 gold): two specs with their own
+  weapon, gear and abilities, swapped mid-raid out of combat with a 3 s cast. Online, XP and
+  dual spec are server-side, the server checks the hero's plausibility and replays with its own
+  build of the loadout.

@@ -2,6 +2,8 @@
 // state can be hashed, compared and (later) sent to the server.
 
 import type { ClassId, MonsterId, TrapId } from '../types';
+import type { Loadout } from '../hero/hero';
+import type { StatMods } from '../hero/stats';
 
 export type RaidStatus = 'running' | 'won' | 'lost';
 
@@ -17,10 +19,23 @@ export interface HeroState {
   attackCooldown: number;
   /** Ticks left of the swing/shot animation (for the renderer). */
   swingTicks: number;
-  skillCooldown: number;
   /** Ticks left of the Whirl spin. */
   whirlTicks: number;
   whirlHitsDone: number;
+  /** The whirl being spun (from the ability that started it). */
+  whirl: { total: number; hits: number; damage: number; radius: number; moveFactor: number } | null;
+  /** A charge/lunge in progress. */
+  charge: { ticks: number; stepX: number; stepY: number; damage: number; radius: number } | null;
+  /** Active loadout (index into loadouts) and both specs' loadouts. */
+  loadouts: Loadout[];
+  spec: number;
+  kraft: number;
+  /** Per active ability slot, ticks until ready. */
+  abilityCooldowns: number[];
+  buffs: { ticks: number; mods: StatMods; id: string }[];
+  /** Dual spec: ticks left of the swap cast, 0 = not swapping. */
+  swapTicks: number;
+  lastHurtTick: number;
   dashCooldown: number;
   dashTicks: number;
   dashX: number;
@@ -132,12 +147,36 @@ export interface Projectile {
   blastRadius: number;
   /** Slows the hero on hit, in ticks (boss snot). */
   slowTicks: number;
+  /** Hero shots: fly through monsters (ids already hit). */
+  pierce?: number[];
+  /** Hero shots: root what they hit, in ticks. */
+  rootTicks?: number;
+}
+
+/** A meteor (or similar) on its way down. */
+export interface GroundStrike {
+  x: number;
+  y: number;
+  radius: number;
+  damage: number;
+  ticks: number;
+  total: number;
 }
 
 export type SimEvent =
   | { type: 'swing' }
   | { type: 'shot'; from: 'hero' | 'monster' | 'trap'; id: number }
   | { type: 'skill' }
+  | { type: 'ability'; id: string; slot: number }
+  | { type: 'heroHeal'; amount: number }
+  | { type: 'nova'; x: number; y: number; radius: number; frost: boolean }
+  | { type: 'heroBlink'; fromX: number; fromY: number }
+  | { type: 'strikeIncoming'; x: number; y: number; radius: number; delay: number }
+  | { type: 'swapStarted' }
+  | { type: 'swapped'; classId: ClassId }
+  | { type: 'swapInterrupted' }
+  | { type: 'noKraft' }
+  | { type: 'crit'; id: number }
   | { type: 'dash' }
   | { type: 'potion'; amount: number }
   | { type: 'heroHit'; amount: number; source: 'monster' | 'trap' | 'blast' }

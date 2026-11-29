@@ -11,7 +11,7 @@ import { sfx } from '../game/sound';
 import { cachedDailyAi, dailyAiCastles, personalityOf, type DailyAi } from '../meta/aiCastles';
 import { online, type FriendTarget } from '../net/online';
 import { isShielded } from '../meta/wallet';
-import { GettingStarted, LeaderboardPanel, TreasuryPanel } from './HomePanels';
+import { GettingStarted, HeroSummary, LeaderboardPanel, TreasuryPanel } from './HomePanels';
 import type { RaidPlan } from './App';
 
 interface Target {
@@ -41,12 +41,14 @@ export function HomeScreen({
   onRaid,
   onProfiles,
   onFriends,
+  onHero,
 }: {
   profile: Profile;
   onEdit: () => void;
   onRaid: (p: RaidPlan) => void;
   onProfiles: () => void;
   onFriends: () => void;
+  onHero: () => void;
 }) {
   const net = useSyncExternalStore(
     (l) => online.subscribe(l),
@@ -126,7 +128,6 @@ export function HomeScreen({
   }));
   const record = (key: string) => profile.records?.[key];
 
-  const setClass = (classId: ClassId) => store.update(profile.id, (p) => ({ ...p, classId }));
 
   return (
     <div className="home">
@@ -173,26 +174,7 @@ export function HomeScreen({
           {state.kind === 'needs-validation' && <p className="dim small">Andre kan raide slottet når du selv har klart det («Valider» i byggeren).</p>}
         </section>
 
-        <section className="panel">
-          <h2>Helten</h2>
-          <p className="pick-label">Velg våpen – våpenet er klassen</p>
-          <div className="class-pick">
-            {(['knight', 'hunter'] as ClassId[]).map((id) => {
-              const c = CLASSES[id];
-              return (
-                <button key={id} className={profile.classId === id ? 'selected' : ''} onClick={() => setClass(id)}>
-                  <b>{c.name}</b>
-                  <small>
-                    {c.weapon} · {c.maxHp} HP
-                    <br />
-                    {c.attack.name} + {c.skill.name}
-                  </small>
-                </button>
-              );
-            })}
-          </div>
-          <p className="dim small">Profil: {profile.type === 'junior' ? 'Junior (mer tid)' : 'Standard'}</p>
-        </section>
+        <HeroSummary profile={profile} onOpen={onHero} />
 
         <TreasuryPanel profile={profile} />
         <LeaderboardPanel profile={profile} />

@@ -1455,3 +1455,413 @@ button:disabled {
 .getting-started li.done {
   color: var(--good);
 }
+
+/* ------------------------------------------------------------ abilities in the raid */
+
+.kraft {
+  position: relative;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  width: 100%;
+}
+
+.kraft-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b6fd8, #7fb2ff);
+}
+
+.kraft-text {
+  position: absolute;
+  inset: 0;
+  font-size: 9px;
+  line-height: 10px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.ability-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.ability-bar .ability {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  border: 2px solid rgba(242, 193, 78, 0.6);
+  background: rgba(30, 20, 14, 0.85);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+  padding: 2px;
+}
+
+.ability-bar .ability.spell {
+  border-color: rgba(127, 178, 255, 0.7);
+}
+
+.ability-bar .ability.swap {
+  border-color: rgba(143, 209, 79, 0.7);
+}
+
+.ability-bar .ability.swap.blocked {
+  opacity: 0.45;
+}
+
+.ability-bar .ability.no-kraft {
+  filter: grayscale(0.8);
+}
+
+.ability-bar .label {
+  position: relative;
+  z-index: 1;
+  line-height: 1.1;
+}
+
+.ability-bar .key {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  font-size: 10px;
+  color: var(--gold);
+  z-index: 1;
+}
+
+.ability-bar .cost {
+  position: absolute;
+  bottom: 2px;
+  right: 5px;
+  font-size: 10px;
+  color: #7fb2ff;
+  z-index: 1;
+}
+
+.ability-bar .cd {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  height: 0;
+}
+
+#hud.touch .ability-bar {
+  left: auto;
+  right: max(16px, env(safe-area-inset-right));
+  transform: none;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 200px);
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  max-width: 220px;
+}
+
+#hud.touch .ability-bar .key {
+  display: none;
+}
+
+.swap-cast {
+  position: absolute;
+  left: 50%;
+  bottom: 100px;
+  transform: translateX(-50%);
+  width: 220px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  text-align: center;
+  font-weight: 700;
+}
+
+.swap-fill {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background: var(--good);
+  width: 0;
+}
+
+.xp-bar {
+  height: 8px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+  margin: 4px 0 6px;
+}
+
+.xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #6a3fb5, #b58aff);
+}
+
+.gains {
+  font-size: 14px;
+  margin: 6px 0;
+}
+
+.gains p {
+  margin: 3px 0;
+}
+
+.level-up,
+.learned {
+  color: var(--good);
+}
+
+/* ------------------------------------------------------------ hero screen */
+
+.hero-top {
+  max-width: 980px;
+  margin: 0 auto 8px;
+}
+
+.xp-bar.wide {
+  height: 10px;
+}
+
+.spec-pick,
+.class-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  justify-content: center;
+}
+
+.spec-pick button,
+.class-tabs button,
+.hero-tabs button {
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--panel-edge);
+  background: rgba(30, 20, 14, 0.85);
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.spec-pick button.selected,
+.class-tabs button.selected,
+.hero-tabs button.on {
+  background: rgba(242, 193, 78, 0.25);
+  border-color: var(--gold);
+}
+
+.hero-tabs {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin: 0 auto 10px;
+  flex-wrap: wrap;
+}
+
+.hero-screen .check {
+  text-align: center;
+  cursor: pointer;
+}
+
+.center {
+  text-align: center;
+}
+
+.slots,
+.item-list,
+.ability-list,
+.slotted,
+.class-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+
+.slots li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.slots li:hover,
+.slots li.sel {
+  background: rgba(242, 193, 78, 0.14);
+}
+
+.slot-name {
+  color: var(--ink-dim);
+  font-size: 13px;
+}
+
+.item-list li,
+.ability-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.item-list li.on,
+.ability-list li.on {
+  background: rgba(242, 193, 78, 0.08);
+}
+
+.ability-list li.off {
+  opacity: 0.55;
+}
+
+.item-details,
+.ability-list small {
+  display: block;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.ability-list small.ok {
+  color: var(--good);
+}
+
+.ability-list small.desc {
+  color: var(--ink);
+  opacity: 0.85;
+}
+
+.teaches {
+  color: #b58aff;
+}
+
+.ap-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.4);
+  margin-top: 3px;
+  overflow: hidden;
+  max-width: 220px;
+}
+
+.ap-fill {
+  height: 100%;
+  background: #b58aff;
+}
+
+.slotted li {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 8px;
+  margin: 3px 0;
+  border-radius: 8px;
+  background: rgba(242, 193, 78, 0.14);
+}
+
+.row-actions .link {
+  margin: 0 0 0 8px;
+}
+
+.stat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.stat-table td {
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.stat-table td:last-child {
+  text-align: right;
+  font-weight: 700;
+}
+
+.trees {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+@media (max-width: 760px) {
+  .trees {
+    grid-template-columns: 1fr;
+  }
+}
+
+.talent {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-edge);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.talent.has {
+  border-color: var(--good);
+}
+
+.talent.full {
+  background: rgba(143, 209, 79, 0.15);
+}
+
+.talent.locked {
+  opacity: 0.45;
+}
+
+.talent-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.talent small {
+  display: block;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+
+.rank {
+  color: var(--gold);
+  font-weight: 800;
+}
+
+.trainer {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.npc {
+  font-size: 56px;
+}
+
+.npc-line {
+  cursor: pointer;
+  font-style: italic;
+}
+
+.class-list li {
+  padding: 5px 0;
+}
+
+.class-list small {
+  display: block;
+  color: var(--ink-dim);
+}

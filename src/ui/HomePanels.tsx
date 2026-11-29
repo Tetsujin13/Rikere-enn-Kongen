@@ -7,6 +7,45 @@ import { sfx } from '../game/sound';
 import { store, type Profile } from '../meta/store';
 import { collectMine, isShielded, markTutorial, upgradeHeart } from '../meta/wallet';
 import { online, type LeaderRow } from '../net/online';
+import { CLASSES } from '../core/content';
+import { buildLoadout, heroLevel, learningAbilities, xpForLevel } from '../core/hero/hero';
+import { MAX_LEVEL, pointsAvailable, pointsSpent } from '../core/hero/talents';
+import { ABILITIES } from '../core/hero/abilities';
+
+export function HeroSummary({ profile, onOpen }: { profile: Profile; onOpen: () => void }) {
+  const h = profile.hero;
+  const level = heroLevel(h);
+  const lo = buildLoadout(h);
+  const from = xpForLevel(level);
+  const to = xpForLevel(level + 1);
+  const pct = level >= MAX_LEVEL ? 100 : ((h.xp - from) / (to - from)) * 100;
+  const free = pointsAvailable(level) - pointsSpent(h.talents[lo.classId] ?? {});
+  const spec = h.specs[h.activeSpec]!;
+  const learning = learningAbilities(h, spec);
+  return (
+    <section className="panel">
+      <h2>
+        {profile.name} · {CLASSES[lo.classId].name} <small className="dim">nivå {level}</small>
+      </h2>
+      <div className="xp-bar" title={`${h.xp} erfaring`}>
+        <div className="xp-fill" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="dim small">
+        {CLASSES[lo.classId].weapon} · {lo.stats.maxHp} liv · {Math.round((lo.stats.damageMult - 1) * 100)} % ekstra skade · {lo.actives.map((a) => a.name).join(', ') || 'ingen evner'}
+      </p>
+      {free > 0 && <p className="status needs-validation">{free} ledige talentpoeng!</p>}
+      {learning.length > 0 && (
+        <p className="dim small">
+          Lærer: {learning.map((id) => `${ABILITIES[id]?.name} ${h.ap[id] ?? 0}/${ABILITIES[id]?.ap}`).join(', ')}
+        </p>
+      )}
+      {h.dualSpec && <p className="dim small">Dobbel spesialisering: bytt i raid med X / ⇄-knappen.</p>}
+      <button className="primary" onClick={onOpen}>
+        Helten, utstyr og talenter
+      </button>
+    </section>
+  );
+}
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(Date.now());
@@ -186,3 +225,4 @@ export function GettingStarted({ profile }: { profile: Profile }) {
     </section>
   );
 }
+

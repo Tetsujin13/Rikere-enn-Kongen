@@ -51,7 +51,8 @@ export type TrapId =
   | 'bonus_chest';
 
 /** The weapon type picks the class (see design doc "Helten: våpenet er klassen"). */
-export type ClassId = 'knight' | 'hunter';
+export type ClassId = 'knight' | 'hunter' | 'barbarian' | 'mage';
+export const CLASS_IDS: readonly ClassId[] = ['knight', 'hunter', 'barbarian', 'mage'];
 
 export interface TilePos {
   x: number;

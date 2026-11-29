@@ -383,6 +383,38 @@ export class RaidRenderer {
           this.spawnRing(v.x, v.y, 0xf2c14e, 2.5, 0.8);
           break;
         }
+        case 'nova':
+          this.spawnRing(e.x, e.y, e.frost ? 0x9fe0ff : 0xffd08a, e.radius, 0.45);
+          if (!e.frost) this.spawnDust(e.x, e.y, e.radius);
+          break;
+        case 'heroBlink':
+          this.spawnRing(e.fromX, e.fromY, 0xb58aff, 1.0, 0.4);
+          this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xb58aff, 1.0, 0.4);
+          this.prevHero.x = this.sim.hero.x;
+          this.prevHero.y = this.sim.hero.y;
+          break;
+        case 'heroHeal':
+          this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0x7dff6a, 1.2, 0.6);
+          break;
+        case 'ability': {
+          const a = this.sim.loadout.actives[e.slot];
+          if (a?.effect.kind === 'charge') this.spawnGhost();
+          if (a?.effect.kind === 'buff') this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
+          break;
+        }
+        case 'strikeIncoming':
+          this.spawnWarning(e.x, e.y, e.radius, e.delay);
+          break;
+        case 'swapped': {
+          const old = this.hero;
+          this.hero = createHero(e.classId);
+          this.hero.root.position.copy(old.root.position);
+          this.hero.root.rotation.copy(old.root.rotation);
+          this.scene.remove(old.root);
+          this.scene.add(this.hero.root);
+          this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0x8fd14f, 1.4, 0.6);
+          break;
+        }
         default:
           break;
       }
@@ -415,7 +447,8 @@ export class RaidRenderer {
         hm.weaponPivot.rotation.x = h.swingTicks > 0 ? 0.2 : -0.35;
       } else {
         const k = Math.min(1, (t - this.shotAt) / 0.15);
-        hm.weaponPivot.position.z = 0.32 - (1 - k) * 0.12;
+        const baseZ = h.classId === 'hunter' ? 0.32 : 0.05;
+        hm.weaponPivot.position.z = baseZ - (1 - k) * 0.12;
       }
     }
     const flashing = t < this.heroFlashUntil;
@@ -761,6 +794,19 @@ export class RaidRenderer {
     this.spawnRing(x, y, 0xffc070, radius, 0.4);
     this.flash.position.set(x, 1.5, y);
     this.flashUntil = this.time + 0.2;
+  }
+
+  /** A red circle that fills up until something lands there. */
+  private spawnWarning(x: number, y: number, radius: number, delay: number): void {
+    const material = new THREE.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.35, depthWrite: false });
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 40), material);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(x, 0.05, y);
+    disc.scale.setScalar(radius);
+    this.addEffect(disc, delay, (k) => {
+      material.opacity = 0.2 + 0.4 * k;
+    });
+    this.spawnRing(x, y, 0xff5a2a, radius * 1.25, delay);
   }
 
   private spawnRing(x: number, y: number, color: number, radius: number, life: number): void {

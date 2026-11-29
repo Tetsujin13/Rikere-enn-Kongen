@@ -1,6 +1,6 @@
 // Turns keyboard, mouse and touch into one TickInput per simulation tick.
 // PC: WASD/arrows to move, mouse to aim, left click or J to attack,
-// E or right click for the class skill, Space/Shift to dash, Q to drink a potion.
+// 1–5 for abilities (E or right click = 1), Space/Shift to dash, Q to drink, X to swap spec.
 // Tablet: virtual joystick on the left, Slag / Evne / Dash / Drikk on the right;
 // attacks and skills aim automatically at the nearest monster in front of you.
 
@@ -22,6 +22,8 @@ export class Controls {
   private attackLatched = false;
   private dashLatched = false;
   private skillLatched = false;
+  private abilityLatched = 0;
+  private swapLatched = false;
   private potionLatched = false;
   private stick = { active: false, id: -1, cx: 0, cy: 0, x: 0, y: 0 };
   private touchAttack = false;
@@ -76,10 +78,14 @@ export class Controls {
     const dash = this.dashLatched;
     const skill = this.skillLatched;
     const potion = this.potionLatched;
+    const ability = this.abilityLatched;
+    const swap = this.swapLatched;
     this.attackLatched = false;
     this.dashLatched = false;
     this.skillLatched = false;
     this.potionLatched = false;
+    this.abilityLatched = 0;
+    this.swapLatched = false;
 
     let ax = 0;
     let ay = 0;
@@ -90,14 +96,14 @@ export class Controls {
         ax = p.x - h.x;
         ay = p.y - h.y;
       }
-    } else if (attack || skill) {
+    } else if (attack || skill || ability > 0) {
       const target = this.autoAim(sim, mx, my);
       if (target) {
         ax = target.x - h.x;
         ay = target.y - h.y;
       }
     }
-    return makeInput(mx, my, ax, ay, { attack, skill, dash, potion });
+    return makeInput(mx, my, ax, ay, { attack, skill, dash, potion, ability, swap });
   }
 
   /** Nearest living monster within reach, preferring those in front. */
@@ -131,7 +137,12 @@ export class Controls {
     }
     if (down && e.code === 'KeyJ' && !e.repeat) this.attackLatched = true;
     if (down && (e.code === 'KeyE' || e.code === 'KeyK') && !e.repeat) this.skillLatched = true;
-    if (down && (e.code === 'KeyQ' || e.code === 'Digit1') && !e.repeat) this.potionLatched = true;
+    if (down && (e.code === 'KeyQ' || e.code === 'KeyR') && !e.repeat) this.potionLatched = true;
+    if (down && !e.repeat && /^Digit[1-5]$/.test(e.code)) this.abilityLatched = Number(e.code.slice(5));
+    if (down && !e.repeat && (e.code === 'KeyX' || e.code === 'Tab')) {
+      this.swapLatched = true;
+      e.preventDefault();
+    }
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -143,11 +154,21 @@ export class Controls {
     const knob = document.getElementById('stick-knob');
     const attackBtn = document.getElementById('btn-attack');
     const dashBtn = document.getElementById('btn-dash');
-    const skillBtn = document.getElementById('btn-skill');
     const potionBtn = document.getElementById('btn-potion');
     const controls = document.getElementById('touch-controls');
     const hud = document.getElementById('hud');
-    if (!zone || !base || !knob || !attackBtn || !dashBtn || !skillBtn || !potionBtn || !controls) return;
+    const bar = document.querySelector('.ability-bar');
+    if (bar) {
+      // Ability and swap buttons (built by the HUD), for mouse and touch.
+      this.listen(bar, 'pointerdown', (ev) => {
+        const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-slot],[data-swap]');
+        if (!el) return;
+        ev.preventDefault();
+        if (el.dataset.swap !== undefined) this.swapLatched = true;
+        else this.abilityLatched = Number(el.dataset.slot);
+      });
+    }
+    if (!zone || !base || !knob || !attackBtn || !dashBtn || !potionBtn || !controls) return;
 
     const showTouch = () => {
       this.usingTouch = true;
@@ -199,10 +220,6 @@ export class Controls {
     this.listen(dashBtn, 'pointerdown', (e) => {
       e.preventDefault();
       this.dashLatched = true;
-    });
-    this.listen(skillBtn, 'pointerdown', (e) => {
-      e.preventDefault();
-      this.skillLatched = true;
     });
     this.listen(potionBtn, 'pointerdown', (e) => {
       e.preventDefault();

@@ -42,30 +42,10 @@ export interface ShotAttackDef {
   cooldown: number;
   speed: number;
   range: number;
-}
-
-export interface WhirlSkillDef {
-  kind: 'whirl';
-  name: string;
-  cooldown: number;
-  hits: number;
-  damagePerHit: number;
-  radius: number;
-  duration: number;
-  /** Movement speed multiplier while spinning. */
-  moveFactor: number;
-}
-
-export interface MultishotSkillDef {
-  kind: 'multishot';
-  name: string;
-  cooldown: number;
-  arrows: number;
-  damage: number;
-  speed: number;
-  range: number;
-  /** Unit vectors for the fan, relative to "straight ahead" = (1, 0). Precomputed for 60°. */
-  fan: readonly (readonly [number, number])[];
+  /** Arrows for bows, magic bolts for staves. */
+  projectile: 'arrow' | 'bolt';
+  /** Bolts burst in a small area on impact. */
+  blast: number;
 }
 
 export interface ClassDef {
@@ -75,8 +55,17 @@ export interface ClassDef {
   maxHp: number;
   speed: number;
   attack: MeleeAttackDef | ShotAttackDef;
-  skill: WhirlSkillDef | MultishotSkillDef;
+  /** The attack ability the starter weapon comes with (see hero/abilities.ts). */
+  defaultAbility: string;
+  description: string;
 }
+
+/** cos/sin of −15°, 0°, 15°: a 30° fan of three directions. */
+export const FAN_30 = [
+  [0.9659258262890683, -0.25881904510252074],
+  [1, 0],
+  [0.9659258262890683, 0.25881904510252074],
+] as const;
 
 /** cos/sin of −30°, −15°, 0°, 15°, 30°: a 60° fan of five directions. */
 export const FAN_60 = [
@@ -95,7 +84,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     maxHp: 100,
     speed: 4.5,
     attack: { kind: 'melee', name: 'Sverdslag', damage: 12, cooldown: 0.45, arcDegrees: 100, arcCos: 0.6427876096865394, range: 1.2, knockback: 0.35 },
-    skill: { kind: 'whirl', name: 'Virvel', cooldown: 8, hits: 3, damagePerHit: 8, radius: 1.8, duration: 0.6, moveFactor: 0.6 },
+    defaultAbility: 'whirl',
+    description: 'Tåler mye, slår bredt. Står igjen når støvet legger seg.',
   },
   hunter: {
     id: 'hunter',
@@ -103,8 +93,30 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     weapon: 'Bue',
     maxHp: 85,
     speed: 4.8,
-    attack: { kind: 'shot', name: 'Pil', damage: 10, cooldown: 0.4, speed: 14, range: 9 },
-    skill: { kind: 'multishot', name: 'Flerskudd', cooldown: 6, arrows: 5, damage: 8, speed: 14, range: 8, fan: FAN_60 },
+    attack: { kind: 'shot', name: 'Pil', damage: 10, cooldown: 0.4, speed: 14, range: 9, projectile: 'arrow', blast: 0 },
+    defaultAbility: 'multishot',
+    description: 'Treffer langt unna og liker det slik. Hater nærkontakt.',
+  },
+  barbarian: {
+    id: 'barbarian',
+    name: 'Barbar',
+    weapon: 'Tohåndsøks',
+    maxHp: 115,
+    speed: 4.4,
+    // cos(70°): a wide 140° chop.
+    attack: { kind: 'melee', name: 'Økseslag', damage: 20, cooldown: 0.75, arcDegrees: 140, arcCos: 0.3420201433256687, range: 1.4, knockback: 0.6 },
+    defaultAbility: 'quake',
+    description: 'Tregt, tungt og høylytt. Dørene i slottet har lært å frykte ham.',
+  },
+  mage: {
+    id: 'mage',
+    name: 'Magiker',
+    weapon: 'Stav',
+    maxHp: 75,
+    speed: 4.6,
+    attack: { kind: 'shot', name: 'Magisk prosjektil', damage: 9, cooldown: 0.5, speed: 11, range: 8, projectile: 'bolt', blast: 0.9 },
+    defaultAbility: 'fireball',
+    description: 'Skjør, men alt hun treffer brenner litt. Leser bruksanvisninger.',
   },
 };
 

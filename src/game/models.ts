@@ -52,46 +52,73 @@ export interface HeroModel {
 
 export function createHero(classId: ClassId): HeroModel {
   const root = new THREE.Group();
-  const knight = classId === 'knight';
-  const armour = knight ? mat(0x4f7cc4, { metalness: 0.35, roughness: 0.45 }) : mat(0x4c7a3a, { roughness: 0.8 });
+  const ARMOUR: Record<ClassId, THREE.MeshStandardMaterial> = {
+    knight: mat(0x4f7cc4, { metalness: 0.35, roughness: 0.45 }),
+    hunter: mat(0x4c7a3a, { roughness: 0.8 }),
+    barbarian: mat(0x8a4b2a, { roughness: 0.85 }),
+    mage: mat(0x6a3fb5, { roughness: 0.6 }),
+  };
+  const armour = ARMOUR[classId];
   const trim = mat(0xf2c14e, { metalness: 0.6, roughness: 0.35 });
   const skin = mat(0xf0c8a0);
   const steel = mat(0xdfe6ee, { metalness: 0.85, roughness: 0.25 });
   const wood = mat(0x8a5a2b, { roughness: 0.7 });
 
-  const body = mesh(capsule(0.26, 0.42), armour, 0, 0.55, 0);
+  const body = mesh(capsule(classId === 'barbarian' ? 0.3 : 0.26, 0.42), armour, 0, 0.55, 0);
   root.add(body);
-  const belt = mesh(geo('belt', () => new THREE.TorusGeometry(0.255, 0.04, 6, 16)), knight ? trim : wood, 0, 0.48, 0);
+  const belt = mesh(geo('belt', () => new THREE.TorusGeometry(0.255, 0.04, 6, 16)), classId === 'knight' || classId === 'mage' ? trim : wood, 0, 0.48, 0);
   belt.rotation.x = Math.PI / 2;
   root.add(belt);
   root.add(mesh(sphere(0.2, 16, 12), skin, 0, 1.05, 0));
 
-  if (knight) {
-    const helmet = mesh(geo('helmet', () => new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), steel, 0, 1.07, 0);
-    root.add(helmet, mesh(cone(0.06, 0.25), mat(0xd94a3d), 0, 1.33, -0.05));
-    const shield = mesh(cyl(0.22, 0.22, 0.05, 16), mat(0x8c3b2e), -0.3, 0.6, 0.05);
-    shield.rotation.z = Math.PI / 2;
-    root.add(shield, mesh(sphere(0.06, 8, 6), trim, -0.34, 0.6, 0.05));
-  } else {
-    // Hood and quiver.
-    const hood = mesh(cone(0.25, 0.35, 12), mat(0x3d6130), 0, 1.22, -0.02);
-    root.add(hood);
-    const quiver = mesh(cyl(0.07, 0.07, 0.45), wood, -0.12, 0.75, -0.25);
-    quiver.rotation.x = 0.4;
-    root.add(quiver);
-  }
-
   const weaponPivot = new THREE.Group();
-  if (knight) {
-    weaponPivot.position.set(0.3, 0.65, 0);
-    const blade = mesh(box(0.07, 0.04, 0.75), steel, 0, 0, 0.45);
-    weaponPivot.add(blade, mesh(box(0.22, 0.05, 0.05), trim, 0, 0, 0.08));
-  } else {
-    weaponPivot.position.set(0.05, 0.7, 0.32);
-    const bow = mesh(geo('bow', () => new THREE.TorusGeometry(0.38, 0.03, 6, 20, Math.PI)), wood);
-    bow.rotation.set(0, 0, Math.PI / 2);
-    const string = mesh(box(0.01, 0.76, 0.01), mat(0xeeeeee), -0.0, 0, 0, false);
-    weaponPivot.add(bow, string);
+  switch (classId) {
+    case 'knight': {
+      const helmet = mesh(geo('helmet', () => new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), steel, 0, 1.07, 0);
+      root.add(helmet, mesh(cone(0.06, 0.25), mat(0xd94a3d), 0, 1.33, -0.05));
+      const shield = mesh(cyl(0.22, 0.22, 0.05, 16), mat(0x8c3b2e), -0.3, 0.6, 0.05);
+      shield.rotation.z = Math.PI / 2;
+      root.add(shield, mesh(sphere(0.06, 8, 6), trim, -0.34, 0.6, 0.05));
+      weaponPivot.position.set(0.3, 0.65, 0);
+      weaponPivot.add(mesh(box(0.07, 0.04, 0.75), steel, 0, 0, 0.45), mesh(box(0.22, 0.05, 0.05), trim, 0, 0, 0.08));
+      break;
+    }
+    case 'hunter': {
+      root.add(mesh(cone(0.25, 0.35, 12), mat(0x3d6130), 0, 1.22, -0.02));
+      const quiver = mesh(cyl(0.07, 0.07, 0.45), wood, -0.12, 0.75, -0.25);
+      quiver.rotation.x = 0.4;
+      root.add(quiver);
+      weaponPivot.position.set(0.05, 0.7, 0.32);
+      const bow = mesh(geo('bow', () => new THREE.TorusGeometry(0.38, 0.03, 6, 20, Math.PI)), wood);
+      bow.rotation.set(0, 0, Math.PI / 2);
+      weaponPivot.add(bow, mesh(box(0.01, 0.76, 0.01), mat(0xeeeeee), -0.0, 0, 0, false));
+      break;
+    }
+    case 'barbarian': {
+      // Horned helmet and a beard that has seen things.
+      const helmet = mesh(geo('helmet', () => new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mat(0x9a9a9a, { metalness: 0.6 }), 0, 1.07, 0);
+      const hornMat = mat(0xeee2c8);
+      const hornL = mesh(cone(0.05, 0.28, 8), hornMat, -0.22, 1.22, 0);
+      hornL.rotation.z = 0.9;
+      const hornR = mesh(cone(0.05, 0.28, 8), hornMat, 0.22, 1.22, 0);
+      hornR.rotation.z = -0.9;
+      root.add(helmet, hornL, hornR, mesh(sphere(0.13, 10, 8), mat(0xc0702a), 0, 0.93, 0.12));
+      weaponPivot.position.set(0.32, 0.7, 0);
+      const handle = mesh(cyl(0.035, 0.035, 1.0, 8), wood, 0, 0, 0.45);
+      handle.rotation.x = Math.PI / 2;
+      weaponPivot.add(handle, mesh(box(0.06, 0.38, 0.26), steel, 0, 0.12, 0.85));
+      break;
+    }
+    case 'mage': {
+      const hat = mesh(cone(0.26, 0.55, 14), mat(0x4b2a8a), 0, 1.42, 0);
+      const brim = mesh(cyl(0.34, 0.34, 0.03, 18), mat(0x4b2a8a), 0, 1.18, 0);
+      root.add(hat, brim, mesh(sphere(0.12, 10, 8), mat(0xe8e8f0), 0, 0.93, 0.12));
+      weaponPivot.position.set(0.3, 0.65, 0.05);
+      const staff = mesh(cyl(0.03, 0.04, 1.1, 8), wood, 0, 0.1, 0);
+      const orb = mesh(sphere(0.1, 12, 10), mat(0x8fd0ff, { emissive: 0x4fa8ff, emissiveIntensity: 1.2 }), 0, 0.7, 0, false);
+      weaponPivot.add(staff, orb);
+      break;
+    }
   }
   root.add(weaponPivot);
   return { root, weaponPivot, body, materials: [armour, skin] };

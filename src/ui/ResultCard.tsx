@@ -3,6 +3,33 @@ import { CLASSES } from '../core/content';
 import { formatClock, formatTime } from '../game/hud';
 import type { RaidPlan } from './App';
 import type { Reward } from '../meta/wallet';
+import type { HeroGains } from '../core/hero/hero';
+import { ABILITIES } from '../core/hero/abilities';
+import { RARITY_COLORS } from '../core/hero/items';
+
+function GainsLine({ gains }: { gains: HeroGains | null }) {
+  if (!gains || (gains.xp === 0 && gains.items.length === 0)) return null;
+  return (
+    <div className="gains">
+      <p>
+        +{gains.xp} erfaring
+        {gains.levelAfter > gains.levelBefore && <b className="level-up"> · Nivå {gains.levelAfter}! Nytt talentpoeng.</b>}
+      </p>
+      {gains.learnedNow.length > 0 && <p className="learned">Lærte for godt: {gains.learnedNow.map((id) => ABILITIES[id]?.name ?? id).join(', ')}</p>}
+      {gains.items.length > 0 && (
+        <p>
+          Fant:{' '}
+          {gains.items.map((it, i) => (
+            <span key={it.uid} style={{ color: RARITY_COLORS[it.rarity] }}>
+              {i > 0 ? ', ' : ''}
+              {it.name}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export type ServerCheck = { kind: 'offline' } | { kind: 'checking' } | { kind: 'ok'; gold: number } | { kind: 'mismatch' } | { kind: 'failed'; message: string };
 
@@ -40,6 +67,7 @@ export function ResultCard({
   validated,
   check,
   reward,
+  gains = null,
   onAgain,
   onBack,
 }: {
@@ -48,6 +76,7 @@ export function ResultCard({
   validated: boolean;
   check: ServerCheck;
   reward: Reward | null;
+  gains?: HeroGains | null;
   onAgain: () => void;
   onBack: () => void;
 }) {
@@ -107,6 +136,7 @@ export function ResultCard({
           </div>
         </div>
         <RewardLine reward={reward} check={check} />
+        <GainsLine gains={gains} />
         {plan.mode === 'raid' && !plan.recordKey?.startsWith('ai:') && !plan.recordKey?.startsWith('castle:') && <p className="dim small">Øvingsslott – ingen gull.</p>}
         <CheckLine check={check} />
         <button className="primary" onClick={onAgain}>
