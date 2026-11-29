@@ -11,6 +11,7 @@ import { economyAction, type EconomyPatch, type EconomyRow } from '../src/server
 import { townAction, type TownPatch, type TownRow } from '../src/server/town';
 import type { Item } from '../src/core/hero/items';
 import { merchantStock, shopStock, WEAPON_NODES } from '../src/core/hero/weapons';
+import { dailyQuests, STORY } from '../src/core/quests';
 import { STARTER_UNLOCKS } from '../src/core/economy';
 import { newHero, raidLoadouts, type HeroData } from '../src/core/hero/hero';
 import type { Loadout } from '../src/core/hero/hero';
@@ -20,6 +21,16 @@ class MemoryDb implements GameDb {
   towns = new Map<string, TownRow>();
   ledger = new Map<string, Map<string, Item>>();
   bought = new Map<string, string[]>();
+  claims = new Map<string, string[]>();
+  async questClaims(id: string) {
+    return this.claims.get(id) ?? [];
+  }
+  async claimQuest(id: string, key: string) {
+    const list = this.claims.get(id) ?? [];
+    if (list.includes(key)) return false;
+    this.claims.set(id, [...list, key]);
+    return true;
+  }
   async town(id: string) {
     return this.towns.get(id) ?? null;
   }
@@ -349,5 +360,22 @@ describe('server raids', () => {
     const res = await townAction(db, 'acc1', { playerId: 'anna', action: 'buy-merchant', raidId: a.raidId, offerId: 'mat' }, db.clock);
     expect(res.town.materials[offer.material!.id]).toBe(1);
     await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'buy-merchant', raidId: a.raidId, offerId: 'mat' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('pays quest rewards once, only for active quests, story in order', async () => {
+    const db = setup();
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    const q = dailyQuests(day)[0]!;
+    const before = db.eco.get('anna')!.gold;
+    const r = await townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: q.key, classId: 'knight' }, db.clock);
+    expect(r.economy.gold).toBe(before + (q.def.reward.gold ?? 0));
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: q.key, classId: 'knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: 'd:1999-01-01:d_wins', classId: 'knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    // Story: chapter 4 can't be claimed before 1–3.
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: `s:${STORY[3]!.id}`, classId: 'knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    for (const ch of STORY.slice(0, 4)) await townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: `s:${ch.id}`, classId: 'knight' }, db.clock);
+    // Chapter 4 gives a tier 2 weapon, in the ledger.
+    const w = [...db.ledger.get('anna')!.values()].find((i) => i.slot === 'weapon');
+    expect(w?.classId).toBe('knight');
   });
 });

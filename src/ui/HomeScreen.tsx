@@ -11,7 +11,7 @@ import { sfx } from '../game/sound';
 import { cachedDailyAi, dailyAiCastles, personalityOf, type DailyAi } from '../meta/aiCastles';
 import { online, type FriendTarget } from '../net/online';
 import { isShielded } from '../meta/wallet';
-import { GettingStarted, HeroSummary, LeaderboardPanel, TreasuryPanel } from './HomePanels';
+import { GettingStarted, HeroSummary, HubertBubble, LeaderboardPanel, QuestChip, TreasuryPanel } from './HomePanels';
 import type { RaidPlan } from './App';
 
 interface Target {
@@ -43,6 +43,7 @@ export function HomeScreen({
   onFriends,
   onHero,
   onTown,
+  onQuests,
 }: {
   profile: Profile;
   onEdit: () => void;
@@ -51,6 +52,7 @@ export function HomeScreen({
   onFriends: () => void;
   onHero: () => void;
   onTown: () => void;
+  onQuests: () => void;
 }) {
   const net = useSyncExternalStore(
     (l) => online.subscribe(l),
@@ -149,6 +151,7 @@ export function HomeScreen({
           <span className="chip wallet-chip">
             💰 {profile.gold} · 👑 {profile.crowns}
           </span>
+          <QuestChip profile={profile} onClick={onQuests} />
           <button className="chip" onClick={onTown}>
             ⚒️ Byen
           </button>
@@ -162,6 +165,7 @@ export function HomeScreen({
       </header>
 
       <div className="home-grid">
+        <HubertBubble profile={profile} onQuests={onQuests} />
         <GettingStarted profile={profile} />
         <section className="panel">
           <h2>{castle.name}</h2>

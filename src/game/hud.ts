@@ -19,6 +19,13 @@ export function formatClock(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** What the final bosses shout when they spot you. */
+const BOSS_TAUNTS: Partial<Record<string, string[]>> = {
+  troll_chieftain: ['«Hvem tråkker på teppet mitt?!»', '«Jeg har knust større helter enn deg. Til frokost.»', '«Gullet er mitt! Kongen sa det!»'],
+  snot_king: ['«Atsjo! … Unnskyld. ATSJO!»', '«Ingen rører snørret mitt!»', '«Du er klissete nå. Det er mitt rike.»'],
+  fire_witch: ['«Regnskapet er IKKE brent med vilje!»', '«Du står i lyset mitt. Og i ilden min.»', '«Revisor? Nei? Da kan du brenne.»'],
+};
+
 export interface ScreenProjector {
   worldToScreen(x: number, height: number, y: number): { x: number; y: number };
 }
@@ -169,6 +176,12 @@ export class Hud {
           this.float(h.x, h.y - 0.6, CLASSES[e.classId].name, 'gold');
           this.buildAbilityBar();
           break;
+        case 'monsterAggro': {
+          const m = sim.monsters[e.id];
+          const lines = m && m.boss ? BOSS_TAUNTS[m.type] : undefined;
+          if (m && lines) this.float(m.x, m.y - 1, lines[Math.floor(Math.random() * lines.length)]!, 'boss');
+          break;
+        }
         case 'merchantMet':
           if (sim.merchant) this.float(sim.merchant.x, sim.merchant.y - 0.8, 'Gubben Gnom: «Psst! Kom innom etter raidet.»', 'gold');
           break;

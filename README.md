@@ -43,7 +43,8 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
     projectileLogic.ts
   building.ts      build points, heart levels, placement rules, soft/full change, validation
   economy.ts       gold, mine, heart upgrades, unlocks, plunder, shields, crowns
-  hero/            classes' stats, abilities (4 kinds), talent trees, items, loadouts, XP/AP/loot
+  hero/            classes' stats, abilities (4 kinds), talent trees, items, weapons, loadouts, XP/AP/loot
+  quests.ts        daily/weekly quest board and Hubert's story
   bot.ts           autopilot: tests, demo mode, AI-castle target times
   ai/              AI castle generator + personalities (Snørrklanen, Skyttergildet, …)
   castles/demo.ts  the M1 test castle
@@ -118,3 +119,10 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   the same for everyone; he also buys your loot. Online, an item ledger means only items the
   server handed out can be sold or forged, and materials, plans and the smithy are
   server-only (`town` edge function).
+- **M9 – Quests, boss loot and NPCs:** done. A quest board with three daily and two weekly
+  quests (the same for everyone), and a ten-chapter story told by Hubert, the King's jester,
+  who wants someone to become richer than the King. Rewards include gold, XP, materials, gear
+  and weapons. Each final boss has its own named loot. NPCs have dialogue with a wink: Hubert
+  (rivalry with whoever has more crowns, gossip), the hero trainer, the smith, the shopkeeper,
+  Gubben Gnom and taunting bosses. Online, the server pays each quest reward once
+  (`quest_claims`), only for quests that are active, and the story in order.

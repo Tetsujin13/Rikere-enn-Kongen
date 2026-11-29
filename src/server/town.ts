@@ -3,6 +3,8 @@
 // can only use items that really were found, forged or bought.
 
 import { todayKey } from '../core/ai/generator';
+import { activeQuests, rewardItems } from '../core/quests';
+import { CLASS_IDS, type ClassId } from '../core/types';
 import { levelForXp } from '../core/hero/hero';
 import type { Item } from '../core/hero/items';
 import {
@@ -43,6 +45,9 @@ export interface TownDb extends EconomyDb {
   /** For the merchant: the raid's seed, attacker, whether he was met, and what's been bought. */
   merchantRaid(raidId: string): Promise<{ attackerId: string; seed: number; met: boolean; bought: string[] } | null>;
   markMerchantBought(raidId: string, offerId: string): Promise<boolean>;
+  questClaims(playerId: string): Promise<string[]>;
+  /** Records a claim; false if it was already claimed. */
+  claimQuest(playerId: string, key: string): Promise<boolean>;
 }
 
 export type TownRequest =
@@ -51,7 +56,8 @@ export type TownRequest =
   | { playerId: string; action: 'forge'; nodeId: string; fromUid: string }
   | { playerId: string; action: 'buy'; day: string; offerId: string }
   | { playerId: string; action: 'buy-merchant'; raidId: string; offerId: string }
-  | { playerId: string; action: 'sell'; uid: string };
+  | { playerId: string; action: 'sell'; uid: string }
+  | { playerId: string; action: 'claim-quest'; key: string; classId: ClassId };
 
 export interface TownResult {
   economy: EconomyRow;
@@ -61,6 +67,7 @@ export interface TownResult {
   /** Item that left the inventory (forged from or sold). */
   removed?: string;
   plan?: string;
+  items?: Item[];
 }
 
 function negate(m: Record<string, number>): Record<string, number> {
@@ -135,6 +142,21 @@ export async function townAction(db: TownDb, accountId: string, req: TownRequest
       if (!offer) throw new EconomyError('invalid', 'Den varen finnes ikke.');
       if (!(await db.markMerchantBought(req.raidId, req.offerId))) throw new EconomyError('invalid', 'Allerede kjøpt.');
       return done(await buyOffer(db, req.playerId, offer, eco, town));
+    }
+    case 'claim-quest': {
+      const claims = await db.questClaims(req.playerId);
+      // Today's board in any time zone: yesterday, today or tomorrow (UTC).
+      const days = [-1, 0, 1].map((d) => new Date(now + d * 86400_000).toISOString().slice(0, 10));
+      const quest = days.flatMap((d) => activeQuests(d, claims)).find((q) => q.key === req.key);
+      if (!quest) throw new EconomyError('invalid', 'Det oppdraget er ikke aktivt.');
+      if (!CLASS_IDS.includes(req.classId)) throw new EconomyError('invalid', 'Ukjent klasse.');
+      if (!(await db.claimQuest(req.playerId, req.key))) throw new EconomyError('invalid', 'Allerede hentet.');
+      const r = quest.def.reward;
+      await db.applyTown(req.playerId, { goldDelta: r.gold ?? 0, ...(r.materials ? { materialsDelta: r.materials } : {}), ...(r.plan ? { addPlan: r.plan } : {}) });
+      if (r.xp) await db.applyEconomy(req.playerId, { xpDelta: r.xp });
+      const items = rewardItems(r, req.key, req.classId, levelForXp(eco.xp));
+      if (items.length > 0) await db.ledgerAdd(req.playerId, items);
+      return done({ items });
     }
     case 'sell': {
       const item = await db.ledgerItem(req.playerId, req.uid);
