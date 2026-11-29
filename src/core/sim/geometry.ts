@@ -1,19 +1,27 @@
-// Collision and line-of-sight against the tile map. Pure and deterministic:
+// Collision and line-of-sight against walk/sight masks. Pure and deterministic:
 // only + − × ÷ and sqrt, no trigonometry.
 
-import { isWalkable, type CastleMap } from '../castleMap';
-
-export function tileAt(map: CastleMap, tx: number, ty: number): number {
-  if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return 1;
-  return map.tiles[ty * map.width + tx] as number;
+export interface Grid {
+  width: number;
+  height: number;
+  /** 1 = walkable (floor without blockers). */
+  walk: Uint8Array;
+  /** 1 = you can see and shoot across it. */
+  sight: Uint8Array;
 }
 
-export function walkableTile(map: CastleMap, tx: number, ty: number): boolean {
-  return isWalkable(tileAt(map, tx, ty));
+export function walkable(g: Grid, tx: number, ty: number): boolean {
+  if (tx < 0 || ty < 0 || tx >= g.width || ty >= g.height) return false;
+  return g.walk[ty * g.width + tx] === 1;
 }
 
-/** True if a circle at (x, y) with radius r overlaps any blocking tile. */
-export function circleHitsWall(map: CastleMap, x: number, y: number, r: number): boolean {
+export function transparent(g: Grid, tx: number, ty: number): boolean {
+  if (tx < 0 || ty < 0 || tx >= g.width || ty >= g.height) return false;
+  return g.sight[ty * g.width + tx] === 1;
+}
+
+/** True if a circle at (x, y) with radius r overlaps any non-walkable tile. */
+export function circleHitsWall(g: Grid, x: number, y: number, r: number): boolean {
   const minX = Math.floor(x - r);
   const maxX = Math.floor(x + r);
   const minY = Math.floor(y - r);
@@ -21,7 +29,7 @@ export function circleHitsWall(map: CastleMap, x: number, y: number, r: number):
   const r2 = r * r;
   for (let ty = minY; ty <= maxY; ty++) {
     for (let tx = minX; tx <= maxX; tx++) {
-      if (walkableTile(map, tx, ty)) continue;
+      if (walkable(g, tx, ty)) continue;
       const cx = x < tx ? tx : x > tx + 1 ? tx + 1 : x;
       const cy = y < ty ? ty : y > ty + 1 ? ty + 1 : y;
       const dx = x - cx;
@@ -41,26 +49,46 @@ export interface Body {
  * Moves a circular body by (dx, dy), sliding along walls.
  * Large moves are split into steps of at most 0.25 tiles so nothing tunnels.
  */
-export function moveBody(map: CastleMap, body: Body, dx: number, dy: number, r: number): void {
+export function moveBody(g: Grid, body: Body, dx: number, dy: number, r: number): void {
   const len = Math.sqrt(dx * dx + dy * dy);
+  if (len === 0) return;
   const steps = Math.max(1, Math.ceil(len / 0.25));
   const sx = dx / steps;
   const sy = dy / steps;
   for (let i = 0; i < steps; i++) {
-    if (sx !== 0 && !circleHitsWall(map, body.x + sx, body.y, r)) body.x += sx;
-    if (sy !== 0 && !circleHitsWall(map, body.x, body.y + sy, r)) body.y += sy;
+    if (sx !== 0 && !circleHitsWall(g, body.x + sx, body.y, r)) body.x += sx;
+    if (sy !== 0 && !circleHitsWall(g, body.x, body.y + sy, r)) body.y += sy;
   }
 }
 
-/** Line of sight between two points: no blocking tile along the segment. */
-export function hasLineOfSight(map: CastleMap, ax: number, ay: number, bx: number, by: number): boolean {
+/** Line of sight between two points: no opaque tile along the segment. */
+export function hasLineOfSight(g: Grid, ax: number, ay: number, bx: number, by: number): boolean {
   const dx = bx - ax;
   const dy = by - ay;
   const len = Math.sqrt(dx * dx + dy * dy);
   const steps = Math.max(1, Math.ceil(len / 0.25));
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
-    if (!walkableTile(map, Math.floor(ax + dx * t), Math.floor(ay + dy * t))) return false;
+    if (!transparent(g, Math.floor(ax + dx * t), Math.floor(ay + dy * t))) return false;
   }
   return true;
+}
+
+/** Clear walking line (used for "can I move straight there?"). */
+export function hasWalkLine(g: Grid, ax: number, ay: number, bx: number, by: number): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  const steps = Math.max(1, Math.ceil(len / 0.25));
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (!walkable(g, Math.floor(ax + dx * t), Math.floor(ay + dy * t))) return false;
+  }
+  return true;
+}
+
+export function dist(ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  return Math.sqrt(dx * dx + dy * dy);
 }

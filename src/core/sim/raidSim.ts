@@ -1,85 +1,27 @@
 // Deterministic raid simulation at a fixed 20 Hz tick.
-// Same castle + same seed + same inputs = same result, on any machine.
+// Same castle + class + seed + inputs = same result, on any machine.
 // No rendering, no wall-clock time, no Math.random: the renderer reads the
 // state, the server can replay it, and the bot/AI validation can run it headless.
 
-import { buildCastleMap, floodDistances, type CastleMap } from '../castleMap';
-import { HERO, MONSTERS, TRAPS } from '../content';
+import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } from '../castleMap';
+import { CLASSES, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, POTIONS, TRAPS } from '../content';
 import { createRng, hashString, type Rng } from '../rng';
-import { computeStars, RULES, TICK_RATE, TICK_SECONDS, timeLimitSeconds, type StarResult } from '../rules';
-import type { Castle, MonsterId, ProfileType, TrapId } from '../types';
-import { circleHitsWall, hasLineOfSight, moveBody } from './geometry';
+import { computeStars, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
+import type { Castle, ClassId, ProfileType } from '../types';
+import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
+import { stepHero } from './heroLogic';
 import type { TickInput } from './input';
+import { stepMonsters } from './monsterLogic';
+import { stepProjectiles } from './projectileLogic';
+import type { HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+import { initTrap, stepTraps } from './trapLogic';
 
-const ticks = (seconds: number) => Math.round(seconds * TICK_RATE);
-
-export type RaidStatus = 'running' | 'won' | 'lost';
-
-export interface HeroState {
-  x: number;
-  y: number;
-  /** Facing, unit vector. */
-  fx: number;
-  fy: number;
-  hp: number;
-  attackCooldown: number;
-  /** Ticks left of the swing animation (for the renderer). */
-  swingTicks: number;
-  dashCooldown: number;
-  dashTicks: number;
-  dashX: number;
-  dashY: number;
-  invulnerableTicks: number;
-  dead: boolean;
-  respawnTicks: number;
-  room: number;
-  checkpointX: number;
-  checkpointY: number;
-}
-
-export type MonsterMode = 'idle' | 'chase' | 'windup' | 'dead';
-
-export interface MonsterState {
-  id: number;
-  placementId: string;
-  type: MonsterId;
-  x: number;
-  y: number;
-  hp: number;
-  mode: MonsterMode;
-  aware: boolean;
-  modeTicks: number;
-  attackCooldown: number;
-}
-
-export interface TrapState {
-  placementId: string;
-  type: TrapId;
-  tx: number;
-  ty: number;
-  /** Tick offset so neighbouring traps alternate. */
-  phase: number;
-  /** Last cycle each target was hit in: index 0 = hero, 1.. = monsters. */
-  lastHitCycle: Int32Array;
-}
-
-export type SimEvent =
-  | { type: 'swing' }
-  | { type: 'dash' }
-  | { type: 'heroHit'; amount: number; source: 'monster' | 'trap' }
-  | { type: 'monsterHit'; id: number; amount: number }
-  | { type: 'monsterWindup'; id: number }
-  | { type: 'monsterAggro'; id: number }
-  | { type: 'monsterDied'; id: number; gold: number }
-  | { type: 'heroDied' }
-  | { type: 'heroRespawned' }
-  | { type: 'roomEntered'; room: number }
-  | { type: 'won' }
-  | { type: 'lost' };
+export type { HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 
 export interface RaidOptions {
   seed: number;
   profile: ProfileType;
+  classId?: ClassId;
 }
 
 export interface RaidOutcome extends StarResult {
@@ -88,6 +30,7 @@ export interface RaidOutcome extends StarResult {
   roomGold: number;
   targetTimeMs: number;
   timeLimitMs: number;
+  classId: ClassId;
 }
 
 const FLOW_REFRESH_TICKS = 5;
@@ -98,6 +41,9 @@ export class RaidSim {
   readonly seed: number;
   readonly targetTimeMs: number;
   readonly timeLimitTicks: number;
+  /** Walk/sight masks; walk changes when barricades and barrels are destroyed. */
+  readonly grid: Grid;
+  private readonly baseWalk: Uint8Array;
 
   tick = 0;
   status: RaidStatus = 'running';
@@ -106,32 +52,44 @@ export class RaidSim {
   hero: HeroState;
   monsters: MonsterState[];
   traps: TrapState[];
-
-  private rng: Rng;
-  private flow: Int32Array;
+  projectiles: Projectile[] = [];
+  nextProjectileId = 1;
+  /** Trap id + 1 per tile for traps that block movement, 0 = none. */
+  readonly blockerAt: Int16Array;
+  readonly rng: Rng;
+  /** Steps from each tile to the hero, refreshed every few ticks. */
+  flow: Int32Array;
   private flowTick = -FLOW_REFRESH_TICKS;
 
   constructor(castle: Castle, options: RaidOptions) {
     this.castle = castle;
     this.map = buildCastleMap(castle);
-    if (this.map.errors.length > 0) {
-      throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(' ')}`);
-    }
+    if (this.map.errors.length > 0) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(' ')}`);
     this.seed = options.seed;
     this.rng = createRng(options.seed);
     this.targetTimeMs = castle.validation?.targetTimeMs ?? 60_000;
     this.timeLimitTicks = ticks(timeLimitSeconds(this.targetTimeMs, options.profile));
 
+    const { width, height } = this.map;
+    this.baseWalk = walkMask(this.map.tiles);
+    this.grid = { width, height, walk: this.baseWalk.slice(), sight: sightMask(this.map.tiles) };
+    this.blockerAt = new Int16Array(width * height);
+
+    const cls = CLASSES[options.classId ?? 'knight'];
     const start = this.map.heroStart;
-    const startRoom = this.roomAt(start.x, start.y);
     this.hero = {
+      classId: cls.id,
       x: start.x,
       y: start.y,
       fx: 0,
       fy: -1,
-      hp: HERO.maxHp,
+      hp: cls.maxHp,
+      maxHp: cls.maxHp,
       attackCooldown: 0,
       swingTicks: 0,
+      skillCooldown: 0,
+      whirlTicks: 0,
+      whirlHitsDone: 0,
       dashCooldown: 0,
       dashTicks: 0,
       dashX: 0,
@@ -139,32 +97,44 @@ export class RaidSim {
       invulnerableTicks: 0,
       dead: false,
       respawnTicks: 0,
-      room: startRoom,
+      room: this.roomAt(start.x, start.y),
       checkpointX: start.x,
       checkpointY: start.y,
+      potions: POTIONS.perRaid,
+      potionCooldown: 0,
+      slowTicks: 0,
+      rootTicks: 0,
     };
-    this.monsters = this.map.monsters.map((m, i) => ({
-      id: i,
-      placementId: m.placementId,
-      type: m.type,
-      x: m.pos.x,
-      y: m.pos.y,
-      hp: MONSTERS[m.type].maxHp,
-      mode: 'idle' as MonsterMode,
-      aware: false,
-      modeTicks: 0,
-      attackCooldown: 0,
-    }));
-    const def = (t: TrapId) => TRAPS[t];
-    this.traps = this.map.traps.map((t) => ({
-      placementId: t.placementId,
-      type: t.type,
-      tx: t.tile.x,
-      ty: t.tile.y,
-      phase: ((t.tile.x + t.tile.y) % 2) * ticks(def(t.type).upTime),
-      lastHitCycle: new Int32Array(this.monsters.length + 1).fill(-1),
-    }));
-    this.flow = new Int32Array(this.map.width * this.map.height).fill(-1);
+
+    const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
+    this.monsters = this.map.monsters.map((m, i) => {
+      const def = MONSTERS[m.type];
+      return {
+        id: i,
+        placementId: m.placementId,
+        type: m.type,
+        x: m.pos.x,
+        y: m.pos.y,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        mode: def.behaviour.kind === 'mimic' ? 'dormant' : 'idle',
+        aware: false,
+        asleep: sleeping.has(m.placementId),
+        modeTicks: 0,
+        attackCooldown: 0,
+        fx: 0,
+        fy: 1,
+        slowTicks: 0,
+        rootTicks: 0,
+        aimX: 0,
+        aimY: 0,
+        pulseTicks: 0,
+      } satisfies MonsterState;
+    });
+
+    this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
+    for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
+    this.flow = new Int32Array(width * height).fill(-1);
   }
 
   get elapsedMs(): number {
@@ -180,262 +150,207 @@ export class RaidSim {
     const events: SimEvent[] = [];
     if (this.status !== 'running') return events;
     this.tick++;
-
-    this.stepHero(input, events);
+    stepHero(this, input, events);
     this.refreshFlow();
-    this.stepMonsters(events);
+    stepMonsters(this, events);
     this.separateBodies();
-    this.stepTraps(events);
+    stepTraps(this, events);
+    stepProjectiles(this, events);
     this.checkEnd(events);
     return events;
   }
 
   outcome(): RaidOutcome {
     const won = this.status === 'won';
-    const stars = computeStars(won, this.elapsedMs, this.targetTimeMs, this.deaths);
     return {
-      ...stars,
+      ...computeStars(won, this.elapsedMs, this.targetTimeMs, this.deaths),
       timeMs: this.elapsedMs,
       deaths: this.deaths,
       roomGold: this.roomGold,
       targetTimeMs: this.targetTimeMs,
       timeLimitMs: this.timeLimitMs,
+      classId: this.hero.classId,
     };
   }
 
   /** Hash of everything that matters, for determinism tests and server checks. */
   stateHash(): number {
     const h = this.hero;
-    const parts: (number | string | boolean)[] = [
-      this.tick,
-      this.status,
-      this.deaths,
-      this.roomGold,
-      this.rng.state(),
-      h.x,
-      h.y,
-      h.fx,
-      h.fy,
-      h.hp,
-      h.attackCooldown,
-      h.dashCooldown,
-      h.dashTicks,
-      h.invulnerableTicks,
-      h.dead,
-      h.respawnTicks,
-    ];
-    for (const m of this.monsters) parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown);
+    const parts: (number | string | boolean)[] = [this.tick, this.status, this.deaths, this.roomGold, this.rng.state()];
+    parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.skillCooldown, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+    for (const m of this.monsters) parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy);
+    for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
+    for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
     return hashString(parts.join('|'));
   }
 
   roomAt(x: number, y: number): number {
-    const tx = Math.floor(x);
-    const ty = Math.floor(y);
-    return this.map.roomOf[ty * this.map.width + tx] ?? -1;
+    return this.map.roomOf[Math.floor(y) * this.map.width + Math.floor(x)] ?? -1;
   }
 
-  // ---------------------------------------------------------------- hero
+  // ---------------------------------------------------------- damage & helpers
 
-  private stepHero(input: TickInput, events: SimEvent[]): void {
+  damageHero(amount: number, source: 'monster' | 'trap' | 'blast', events: SimEvent[]): boolean {
     const h = this.hero;
-    if (h.attackCooldown > 0) h.attackCooldown--;
-    if (h.swingTicks > 0) h.swingTicks--;
-    if (h.dashCooldown > 0) h.dashCooldown--;
-    if (h.invulnerableTicks > 0) h.invulnerableTicks--;
-
-    if (h.dead) {
-      if (--h.respawnTicks <= 0) {
-        h.dead = false;
-        h.hp = HERO.maxHp;
-        h.x = h.checkpointX;
-        h.y = h.checkpointY;
-        h.invulnerableTicks = ticks(1);
-        events.push({ type: 'heroRespawned' });
-      }
-      return;
-    }
-
-    let mx = input.moveX / 127;
-    let my = input.moveY / 127;
-    const mlen = Math.sqrt(mx * mx + my * my);
-    if (mlen > 1) {
-      mx /= mlen;
-      my /= mlen;
-    }
-
-    // Facing: aim if given, otherwise movement direction.
-    const alen = Math.sqrt(input.aimX * input.aimX + input.aimY * input.aimY);
-    if (alen > 0) {
-      h.fx = input.aimX / alen;
-      h.fy = input.aimY / alen;
-    } else if (mlen > 0.1) {
-      const flen = Math.sqrt(mx * mx + my * my);
-      h.fx = mx / flen;
-      h.fy = my / flen;
-    }
-
-    // Dash.
-    if (input.dash && h.dashCooldown === 0 && h.dashTicks === 0) {
-      const dx = mlen > 0.1 ? mx : h.fx;
-      const dy = mlen > 0.1 ? my : h.fy;
-      const dlen = Math.sqrt(dx * dx + dy * dy);
-      h.dashX = dx / dlen;
-      h.dashY = dy / dlen;
-      h.dashTicks = ticks(HERO.dash.duration);
-      h.dashCooldown = ticks(HERO.dash.cooldown);
-      h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(HERO.dash.invulnerable));
-      events.push({ type: 'dash' });
-    }
-
-    if (h.dashTicks > 0) {
-      h.dashTicks--;
-      const step = HERO.dash.distance / ticks(HERO.dash.duration);
-      moveBody(this.map, h, h.dashX * step, h.dashY * step, HERO.radius);
-    } else {
-      const step = HERO.speed * TICK_SECONDS;
-      moveBody(this.map, h, mx * step, my * step, HERO.radius);
-    }
-
-    // Attack: an instant swing in a 100° arc.
-    if (input.attack && h.attackCooldown === 0 && h.dashTicks === 0) {
-      h.attackCooldown = ticks(HERO.sword.cooldown);
-      h.swingTicks = ticks(0.2);
-      events.push({ type: 'swing' });
-      for (const m of this.monsters) {
-        if (m.mode === 'dead') continue;
-        const def = MONSTERS[m.type];
-        const dx = m.x - h.x;
-        const dy = m.y - h.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist > HERO.sword.range + def.radius) continue;
-        if (dist > 0.0001 && (dx * h.fx + dy * h.fy) / dist < HERO.sword.arcCos) continue;
-        this.damageMonster(m, HERO.sword.damage, events);
-        if (m.hp > 0 && dist > 0.0001) {
-          moveBody(this.map, m, (dx / dist) * HERO.sword.knockback, (dy / dist) * HERO.sword.knockback, def.radius);
-        }
-      }
-    }
-
-    // Room change sets the respawn checkpoint.
-    const room = this.roomAt(h.x, h.y);
-    if (room >= 0 && room !== h.room) {
-      h.room = room;
-      h.checkpointX = h.x;
-      h.checkpointY = h.y;
-      events.push({ type: 'roomEntered', room });
-    }
-  }
-
-  private damageHero(amount: number, source: 'monster' | 'trap', events: SimEvent[]): void {
-    const h = this.hero;
-    if (h.dead || h.invulnerableTicks > 0) return;
+    if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
     h.hp = Math.max(0, h.hp - amount);
-    h.invulnerableTicks = ticks(HERO.hurtInvulnerable);
+    h.invulnerableTicks = ticks(HURT_INVULNERABLE);
     events.push({ type: 'heroHit', amount, source });
     if (h.hp === 0) {
       h.dead = true;
       h.respawnTicks = ticks(RULES.respawnDelaySeconds);
       h.dashTicks = 0;
+      h.whirlTicks = 0;
+      h.rootTicks = 0;
       this.deaths++;
       events.push({ type: 'heroDied' });
     }
+    return true;
   }
 
-  // ------------------------------------------------------------ monsters
+  knockHero(fromX: number, fromY: number, distance: number): void {
+    const h = this.hero;
+    if (h.dead || distance <= 0) return;
+    const dx = h.x - fromX;
+    const dy = h.y - fromY;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 1e-6) return;
+    moveBody(this.grid, h, (dx / d) * distance, (dy / d) * distance, HERO_RADIUS);
+  }
 
-  private damageMonster(m: MonsterState, amount: number, events: SimEvent[]): void {
-    if (m.mode === 'dead') return;
-    m.hp = Math.max(0, m.hp - amount);
-    events.push({ type: 'monsterHit', id: m.id, amount });
+  /**
+   * Damages a monster. (fromX, fromY) is where the blow came from, for shields.
+   * Blasts ignore shields. Returns the damage dealt.
+   */
+  damageMonster(m: MonsterState, amount: number, fromX: number, fromY: number, events: SimEvent[], ignoreShield = false): number {
+    if (m.mode === 'dead' || amount <= 0) return 0;
+    const def = MONSTERS[m.type];
+    let dealt = amount;
+    let blocked = false;
+    const b = def.behaviour;
+    if (b.kind === 'guard' && !ignoreShield && m.mode !== 'windup' && m.mode !== 'recover') {
+      const dx = fromX - m.x;
+      const dy = fromY - m.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d > 1e-6 && (dx * m.fx + dy * m.fy) / d >= b.blockCos) {
+        dealt = Math.max(1, Math.round(amount * b.blockFactor));
+        blocked = true;
+      }
+    }
+    m.hp = Math.max(0, m.hp - dealt);
+    events.push({ type: 'monsterHit', id: m.id, amount: dealt, blocked });
+    if (m.mode === 'dormant') this.revealMimic(m, events);
     if (m.hp === 0) {
       m.mode = 'dead';
-      const gold = MONSTERS[m.type].goldDrop;
-      this.roomGold += gold;
-      events.push({ type: 'monsterDied', id: m.id, gold });
-      return;
+      this.roomGold += def.goldDrop;
+      events.push({ type: 'monsterDied', id: m.id, gold: def.goldDrop });
+      return dealt;
     }
+    m.asleep = false;
     this.alert(m, events);
+    return dealt;
   }
 
-  private alert(m: MonsterState, events: SimEvent[]): void {
-    if (m.aware || m.mode === 'dead') return;
-    m.aware = true;
+  revealMimic(m: MonsterState, events: SimEvent[]): void {
+    if (m.mode !== 'dormant') return;
     m.mode = 'chase';
+    m.aware = true;
+    events.push({ type: 'mimicRevealed', id: m.id });
+  }
+
+  /** A monster notices the hero and calls nearby friends that can see it. */
+  alert(m: MonsterState, events: SimEvent[]): void {
+    if (m.aware || m.mode === 'dead' || m.mode === 'dormant') return;
+    m.aware = true;
+    m.asleep = false;
+    if (m.mode === 'idle') m.mode = 'chase';
     events.push({ type: 'monsterAggro', id: m.id });
     const call = MONSTERS[m.type].callRange;
     for (const other of this.monsters) {
-      if (other.aware || other.mode === 'dead') continue;
+      if (other.aware || other.asleep || other.mode === 'dead' || other.mode === 'dormant') continue;
       const dx = other.x - m.x;
       const dy = other.y - m.y;
-      if (dx * dx + dy * dy <= call * call && hasLineOfSight(this.map, m.x, m.y, other.x, other.y)) {
-        this.alert(other, events);
-      }
+      if (dx * dx + dy * dy <= call * call && hasLineOfSight(this.grid, m.x, m.y, other.x, other.y)) this.alert(other, events);
     }
   }
+
+  heal(m: MonsterState, amount: number, events: SimEvent[]): void {
+    if (m.mode === 'dead' || m.hp >= m.maxHp) return;
+    const healed = Math.min(amount, m.maxHp - m.hp);
+    m.hp += healed;
+    events.push({ type: 'monsterHealed', id: m.id, amount: healed });
+  }
+
+  /** Damages a barricade or sets off a barrel. */
+  damageTrap(t: TrapState, amount: number, events: SimEvent[]): void {
+    if (t.mode === 'gone') return;
+    const b = TRAPS[t.type].behaviour;
+    if (b.kind === 'barricade') {
+      t.hp = Math.max(0, t.hp - amount);
+      events.push({ type: 'trapHit', id: t.id });
+      if (t.hp === 0) this.removeTrap(t, events);
+    } else if (b.kind === 'barrel' && t.mode === 'armed') {
+      t.mode = 'fuse';
+      t.timer = ticks(b.fuse);
+      events.push({ type: 'trapTriggered', id: t.id });
+    }
+  }
+
+  removeTrap(t: TrapState, events: SimEvent[]): void {
+    t.mode = 'gone';
+    if (TRAPS[t.type].blocks) this.setBlocker(t, false);
+    events.push({ type: 'trapDestroyed', id: t.id });
+  }
+
+  /** A blocking trap at this tile, if any. */
+  blockerTrap(tx: number, ty: number): TrapState | null {
+    if (tx < 0 || ty < 0 || tx >= this.map.width || ty >= this.map.height) return null;
+    const v = this.blockerAt[ty * this.map.width + tx] as number;
+    return v > 0 ? (this.traps[v - 1] ?? null) : null;
+  }
+
+  private setBlocker(t: TrapState, on: boolean): void {
+    const i = t.ty * this.map.width + t.tx;
+    this.blockerAt[i] = on ? t.id + 1 : 0;
+    this.grid.walk[i] = on ? 0 : (this.baseWalk[i] as number);
+    this.flowTick = -FLOW_REFRESH_TICKS;
+  }
+
+  /** Hurts everything in a circle: hero, monsters, barricades; sets off barrels. */
+  explode(x: number, y: number, radius: number, damage: number, events: SimEvent[]): void {
+    events.push({ type: 'explosion', x, y, radius });
+    const h = this.hero;
+    const reach = (r: number) => (radius + r) * (radius + r);
+    if (!h.dead && (h.x - x) ** 2 + (h.y - y) ** 2 <= reach(HERO_RADIUS)) {
+      if (this.damageHero(damage, 'blast', events)) this.knockHero(x, y, 0.8);
+    }
+    for (const m of this.monsters) {
+      if (m.mode === 'dead') continue;
+      if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(MONSTERS[m.type].radius)) this.damageMonster(m, damage, x, y, events, true);
+    }
+    for (const t of this.traps) {
+      if (t.mode === 'gone') continue;
+      if ((t.tx + 0.5 - x) ** 2 + (t.ty + 0.5 - y) ** 2 <= reach(0.45)) this.damageTrap(t, damage, events);
+    }
+  }
+
+  spawnProjectile(p: Omit<Projectile, 'id'>): Projectile {
+    const proj = { ...p, id: this.nextProjectileId++ };
+    this.projectiles.push(proj);
+    return proj;
+  }
+
+  // ------------------------------------------------------------- movement
 
   private refreshFlow(): void {
     const h = this.hero;
     if (h.dead || this.tick - this.flowTick < FLOW_REFRESH_TICKS) return;
     this.flowTick = this.tick;
-    this.flow = floodDistances(this.map.tiles, this.map.width, this.map.height, Math.floor(h.x), Math.floor(h.y));
+    this.flow = floodDistances(this.grid.walk, this.map.width, this.map.height, Math.floor(h.x), Math.floor(h.y));
   }
 
-  private stepMonsters(events: SimEvent[]): void {
-    const h = this.hero;
-    for (const m of this.monsters) {
-      if (m.mode === 'dead') continue;
-      const def = MONSTERS[m.type];
-      if (m.attackCooldown > 0) m.attackCooldown--;
-      const dx = h.x - m.x;
-      const dy = h.y - m.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      const gap = dist - def.radius - HERO.radius;
-
-      if (!m.aware) {
-        if (!h.dead && dist <= def.aggroRange && hasLineOfSight(this.map, m.x, m.y, h.x, h.y)) this.alert(m, events);
-        continue;
-      }
-
-      if (m.mode === 'windup') {
-        if (--m.modeTicks <= 0) {
-          if (!h.dead && gap <= def.attackRange + 0.3) this.damageHero(def.damage, 'monster', events);
-          // A little randomness so a swarm does not attack in lockstep.
-          m.attackCooldown = ticks(def.attackCooldown) + this.rng.int(0, 4);
-          m.mode = 'chase';
-        }
-        continue;
-      }
-
-      if (h.dead) continue;
-
-      if (gap <= def.attackRange) {
-        if (m.attackCooldown === 0) {
-          m.mode = 'windup';
-          m.modeTicks = ticks(def.windup);
-          events.push({ type: 'monsterWindup', id: m.id });
-        }
-        continue;
-      }
-
-      // Chase: straight at the hero when visible, otherwise follow the flow field.
-      let tx = h.x;
-      let ty = h.y;
-      if (!hasLineOfSight(this.map, m.x, m.y, h.x, h.y)) {
-        const next = this.nextFlowTile(m.x, m.y);
-        if (!next) continue;
-        tx = next.x + 0.5;
-        ty = next.y + 0.5;
-      }
-      const ddx = tx - m.x;
-      const ddy = ty - m.y;
-      const dlen = Math.sqrt(ddx * ddx + ddy * ddy);
-      if (dlen < 0.0001) continue;
-      const step = Math.min(dlen, def.speed * TICK_SECONDS);
-      moveBody(this.map, m, (ddx / dlen) * step, (ddy / dlen) * step, def.radius);
-    }
-  }
-
-  private nextFlowTile(x: number, y: number): { x: number; y: number } | null {
+  /** The neighbouring tile one step closer to the hero, or null. */
+  nextFlowTile(x: number, y: number, away = false): { x: number; y: number } | null {
     const w = this.map.width;
     const cx = Math.floor(x);
     const cy = Math.floor(y);
@@ -451,7 +366,8 @@ export class RaidSim {
     ] as const;
     for (const [nx, ny] of options) {
       const d = this.flow[ny * w + nx] ?? -1;
-      if (d >= 0 && d < bestD) {
+      if (d < 0) continue;
+      if (away ? d > bestD : d < bestD) {
         bestD = d;
         best = { x: nx, y: ny };
       }
@@ -476,49 +392,19 @@ export class RaidSim {
         if (d2 >= min * min || d2 < 1e-8) continue;
         const d = Math.sqrt(d2);
         const push = (min - d) / 2;
-        moveBody(this.map, a, (-dx / d) * push, (-dy / d) * push, ra);
-        moveBody(this.map, b, (dx / d) * push, (dy / d) * push, rb);
+        if (a.mode !== 'dormant') moveBody(this.grid, a, (-dx / d) * push, (-dy / d) * push, ra);
+        if (b.mode !== 'dormant') moveBody(this.grid, b, (dx / d) * push, (dy / d) * push, rb);
       }
       if (!h.dead) {
         const dx = a.x - h.x;
         const dy = a.y - h.y;
         const d2 = dx * dx + dy * dy;
-        const min = ra + HERO.radius;
+        const min = ra + HERO_RADIUS;
         if (d2 < min * min && d2 > 1e-8) {
           const d = Math.sqrt(d2);
-          moveBody(this.map, a, (dx / d) * (min - d), (dy / d) * (min - d), ra);
+          if (a.mode === 'dormant') moveBody(this.grid, h, (-dx / d) * (min - d), (-dy / d) * (min - d), HERO_RADIUS);
+          else moveBody(this.grid, a, (dx / d) * (min - d), (dy / d) * (min - d), ra);
         }
-      }
-    }
-  }
-
-  // --------------------------------------------------------------- traps
-
-  /** Whether spikes are up this tick. */
-  spikesUp(trap: TrapState, tick = this.tick): boolean {
-    const def = TRAPS[trap.type];
-    const period = ticks(def.upTime) + ticks(def.downTime);
-    return (tick + trap.phase) % period < ticks(def.upTime);
-  }
-
-  private stepTraps(events: SimEvent[]): void {
-    const h = this.hero;
-    for (const trap of this.traps) {
-      if (!this.spikesUp(trap)) continue;
-      const def = TRAPS[trap.type];
-      const period = ticks(def.upTime) + ticks(def.downTime);
-      const cycle = Math.floor((this.tick + trap.phase) / period);
-      const inside = (x: number, y: number) =>
-        x > trap.tx + 0.1 && x < trap.tx + 0.9 && y > trap.ty + 0.1 && y < trap.ty + 0.9;
-
-      if (!h.dead && inside(h.x, h.y) && trap.lastHitCycle[0] !== cycle && h.dashTicks === 0) {
-        trap.lastHitCycle[0] = cycle;
-        this.damageHero(def.damage, 'trap', events);
-      }
-      for (const m of this.monsters) {
-        if (m.mode === 'dead' || !inside(m.x, m.y) || trap.lastHitCycle[m.id + 1] === cycle) continue;
-        trap.lastHitCycle[m.id + 1] = cycle;
-        this.damageMonster(m, def.damage, events);
       }
     }
   }
@@ -544,6 +430,6 @@ export class RaidSim {
 
   /** True if the hero's circle overlaps a wall: should never happen. */
   heroInsideWall(): boolean {
-    return circleHitsWall(this.map, this.hero.x, this.hero.y, HERO.radius - 0.01);
+    return circleHitsWall(this.grid, this.hero.x, this.hero.y, HERO_RADIUS - 0.01);
   }
 }

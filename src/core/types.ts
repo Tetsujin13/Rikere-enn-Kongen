@@ -5,11 +5,43 @@
 
 export type Rotation = 0 | 90 | 180 | 270;
 
-export type RoomTemplateId = 'entrance' | 'corridor' | 'corner' | 'hall' | 'treasure';
+export type RoomTemplateId =
+  | 'entrance'
+  | 'treasure'
+  | 'corridor'
+  | 'corner'
+  | 'hall'
+  | 'tjunction'
+  | 'cross'
+  | 'pillarhall'
+  | 'bridge'
+  | 'maze'
+  | 'arena'
+  | 'dining'
+  | 'longhall';
 
-/** M1 content. More monsters and traps arrive in M2. */
-export type MonsterId = 'snotling';
-export type TrapId = 'spikes';
+export type MonsterId =
+  | 'snotling'
+  | 'skeleton_archer'
+  | 'troll'
+  | 'shaman'
+  | 'bomb_beetle'
+  | 'shield_guard'
+  | 'fire_imp'
+  | 'mimic';
+
+export type TrapId =
+  | 'spikes'
+  | 'flamethrower'
+  | 'slime'
+  | 'barricade'
+  | 'hamster_wheel'
+  | 'arrow_trap'
+  | 'bear_trap'
+  | 'powder_barrel';
+
+/** The weapon type picks the class (see design doc "Helten: våpenet er klassen"). */
+export type ClassId = 'knight' | 'hunter';
 
 export interface TilePos {
   x: number;
@@ -23,7 +55,7 @@ export type Placement =
 export interface RoomInstance {
   id: string;
   template: RoomTemplateId;
-  /** Position on the macro grid (0..CASTLE_CELLS-1). */
+  /** Top-left cell of the room's footprint on the macro grid, after rotation. */
   cell: TilePos;
   rotation: Rotation;
   /** Tile coordinates are local to the template, before rotation. */
@@ -37,7 +69,7 @@ export interface Validation {
   structureHash: string;
   bpAtValidation: number;
   targetTimeMs: number;
-  /** Monsters the owner did not kill while validating start asleep (M2). */
+  /** Monsters the owner did not kill while validating start asleep. */
   sleepingPlacementIds: string[];
 }
 

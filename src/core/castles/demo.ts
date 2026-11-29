@@ -1,63 +1,144 @@
-// Hard-coded M1 test castle: Entrance → Hall → Corridor → Treasure room.
+// Hard-coded test castle that shows off all M2 content: every room template,
+// monster and trap. Main route: Entrance → Corridor → Hall → Bridge → Cross →
+// Longhall → Treasure room. Side routes: Arena, Pillar hall, and an eastern
+// loop through Dining hall, Corner, Maze and a second Hall into the Longhall.
 // Placement tiles are local to each room template (before rotation).
 
-import type { Castle } from '../types';
+import type { Castle, MonsterId, Placement, Rotation, TrapId } from '../types';
+
+let n = 0;
+const mon = (type: MonsterId, x: number, y: number): Placement => ({ id: `m${++n}-${type}`, kind: 'monster', type, tile: { x, y } });
+const trap = (type: TrapId, x: number, y: number, rotation: Rotation = 0): Placement => ({ id: `t${++n}-${type}`, kind: 'trap', type, tile: { x, y }, rotation });
+
+const sleepy = [mon('snotling', 3, 2), mon('snotling', 9, 10), mon('snotling', 6, 6)];
 
 export const DEMO_CASTLE: Castle = {
   schemaVersion: 1,
   id: 'demo-proveborgen',
   ownerId: null,
   name: 'Prøveborgen',
-  version: 1,
-  heartLevel: 1,
+  version: 2,
+  heartLevel: 3,
   rooms: [
-    { id: 'inngang', template: 'entrance', cell: { x: 2, y: 4 }, rotation: 0, placements: [] },
-    {
-      id: 'hall',
-      template: 'hall',
-      cell: { x: 2, y: 3 },
-      rotation: 0,
-      placements: [
-        { id: 'h-s1', kind: 'monster', type: 'snotling', tile: { x: 3, y: 5 } },
-        { id: 'h-s2', kind: 'monster', type: 'snotling', tile: { x: 4, y: 6 } },
-        { id: 'h-s3', kind: 'monster', type: 'snotling', tile: { x: 3, y: 7 } },
-        { id: 'h-s4', kind: 'monster', type: 'snotling', tile: { x: 9, y: 4 } },
-        { id: 'h-s5', kind: 'monster', type: 'snotling', tile: { x: 8, y: 5 } },
-      ],
-    },
+    { id: 'inngang', template: 'entrance', cell: { x: 1, y: 5 }, rotation: 0, placements: [] },
     {
       id: 'korridor',
       template: 'corridor',
-      cell: { x: 2, y: 2 },
+      cell: { x: 1, y: 4 },
+      rotation: 0,
+      placements: [trap('spikes', 5, 6), trap('spikes', 6, 6), trap('spikes', 7, 6), mon('snotling', 6, 3), mon('snotling', 4, 7)],
+    },
+    {
+      id: 'hall',
+      template: 'hall',
+      cell: { x: 1, y: 3 },
+      rotation: 0,
+      placements: [mon('snotling', 4, 4), mon('snotling', 8, 4), mon('snotling', 5, 7), mon('snotling', 7, 7), mon('shaman', 6, 2), trap('slime', 6, 6)],
+    },
+    {
+      id: 't-kryss',
+      template: 'tjunction',
+      cell: { x: 2, y: 3 },
+      rotation: 0,
+      placements: [trap('arrow_trap', 10, 5, 180), trap('bear_trap', 6, 6), mon('bomb_beetle', 8, 7)],
+    },
+    {
+      id: 'arena',
+      template: 'arena',
+      cell: { x: 2, y: 4 },
+      rotation: 90,
+      placements: [mon('troll', 6, 6), mon('snotling', 4, 5), mon('snotling', 8, 7)],
+    },
+    {
+      id: 'bro',
+      template: 'bridge',
+      cell: { x: 1, y: 2 },
+      rotation: 0,
+      placements: [mon('skeleton_archer', 3, 6), mon('skeleton_archer', 9, 6), trap('hamster_wheel', 6, 4, 90)],
+    },
+    {
+      id: 'kors',
+      template: 'cross',
+      cell: { x: 1, y: 1 },
+      rotation: 0,
+      placements: [mon('bomb_beetle', 6, 2), mon('bomb_beetle', 10, 6), trap('bear_trap', 6, 9), trap('bear_trap', 4, 6)],
+    },
+    {
+      id: 'soylesal',
+      template: 'pillarhall',
+      cell: { x: 0, y: 1 },
+      rotation: 90,
+      placements: [mon('mimic', 6, 6), ...sleepy.slice(0, 2)],
+    },
+    {
+      id: 'langhall',
+      template: 'longhall',
+      cell: { x: 2, y: 1 },
       rotation: 0,
       placements: [
-        { id: 'k-p1', kind: 'trap', type: 'spikes', tile: { x: 5, y: 7 } },
-        { id: 'k-p2', kind: 'trap', type: 'spikes', tile: { x: 6, y: 7 } },
-        { id: 'k-p3', kind: 'trap', type: 'spikes', tile: { x: 7, y: 7 } },
-        { id: 'k-p4', kind: 'trap', type: 'spikes', tile: { x: 4, y: 5 } },
-        { id: 'k-p5', kind: 'trap', type: 'spikes', tile: { x: 8, y: 5 } },
-        { id: 'k-s1', kind: 'monster', type: 'snotling', tile: { x: 6, y: 4 } },
-        { id: 'k-s2', kind: 'monster', type: 'snotling', tile: { x: 5, y: 3 } },
+        mon('shield_guard', 8, 6),
+        mon('shield_guard', 16, 6),
+        mon('skeleton_archer', 22, 3),
+        mon('skeleton_archer', 22, 9),
+        trap('barricade', 11, 5),
+        trap('barricade', 11, 6),
+        trap('barricade', 11, 7),
+        trap('powder_barrel', 14, 2),
+        trap('powder_barrel', 20, 10),
+        trap('spikes', 18, 6),
+        trap('spikes', 19, 6),
       ],
     },
     {
       id: 'skattkammer',
       template: 'treasure',
-      cell: { x: 2, y: 1 },
+      cell: { x: 3, y: 0 },
       rotation: 0,
       placements: [
-        { id: 't-s1', kind: 'monster', type: 'snotling', tile: { x: 4, y: 4 } },
-        { id: 't-s2', kind: 'monster', type: 'snotling', tile: { x: 8, y: 4 } },
-        { id: 't-s3', kind: 'monster', type: 'snotling', tile: { x: 6, y: 5 } },
-        { id: 't-p1', kind: 'trap', type: 'spikes', tile: { x: 6, y: 8 } },
+        mon('troll', 6, 5),
+        mon('snotling', 4, 7),
+        mon('snotling', 8, 7),
+        trap('flamethrower', 1, 4, 0),
+        trap('flamethrower', 11, 8, 180),
+        trap('spikes', 5, 10),
+        trap('spikes', 6, 10),
+        trap('spikes', 7, 10),
       ],
+    },
+    {
+      id: 'spisesal',
+      template: 'dining',
+      cell: { x: 3, y: 3 },
+      rotation: 90,
+      placements: [mon('fire_imp', 3, 6), mon('fire_imp', 9, 6), trap('powder_barrel', 3, 1), trap('powder_barrel', 9, 11), mon('mimic', 6, 10)],
+    },
+    {
+      id: 'hjorne',
+      template: 'corner',
+      cell: { x: 4, y: 3 },
+      rotation: 180,
+      placements: [trap('slime', 6, 6), mon('snotling', 8, 5), mon('snotling', 9, 6)],
+    },
+    {
+      id: 'irrgang',
+      template: 'maze',
+      cell: { x: 4, y: 2 },
+      rotation: 0,
+      placements: [mon('shield_guard', 2, 6), trap('bear_trap', 10, 2), trap('arrow_trap', 1, 10, 0)],
+    },
+    {
+      id: 'osthall',
+      template: 'hall',
+      cell: { x: 4, y: 1 },
+      rotation: 0,
+      placements: [mon('skeleton_archer', 2, 6), mon('skeleton_archer', 10, 6), sleepy[2] as Placement],
     },
   ],
   validation: {
-    castleVersion: 1,
-    structureHash: 'demo',
-    bpAtValidation: 16,
-    targetTimeMs: 30_000,
-    sleepingPlacementIds: [],
+    castleVersion: 2,
+    structureHash: 'demo-v2',
+    bpAtValidation: 120,
+    targetTimeMs: 55_000,
+    sleepingPlacementIds: sleepy.map((p) => p.id),
   },
 };

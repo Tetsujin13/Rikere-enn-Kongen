@@ -225,12 +225,34 @@ body {
 
 #buttons {
   position: absolute;
-  right: max(28px, env(safe-area-inset-right));
-  bottom: max(32px, env(safe-area-inset-bottom));
-  display: flex;
-  align-items: flex-end;
-  gap: 18px;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(28px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-items: center;
+  gap: 14px 16px;
   pointer-events: auto;
+}
+
+#btn-potion {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+#btn-skill {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+#btn-dash {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+#btn-attack {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .action {
@@ -251,10 +273,57 @@ body {
 }
 
 .action.small {
-  width: 70px;
-  height: 70px;
+  width: 66px;
+  height: 66px;
   font-size: 14px;
-  margin-bottom: 40px;
+}
+
+.action.mid {
+  width: 80px;
+  height: 80px;
+  font-size: 15px;
+}
+
+.action .label {
+  position: relative;
+  z-index: 1;
+}
+
+.action .count {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.action:disabled {
+  opacity: 0.45;
+}
+
+.hud-bottom-left-pc {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  font-size: 13px;
+  color: var(--ink-dim);
+  line-height: 1.6;
+}
+
+.hud-bottom-left-pc b {
+  color: var(--ink);
+}
+
+.hud-bottom-left-pc .ready {
+  color: var(--good);
+}
+
+#hud.touch .hud-bottom-left-pc {
+  display: none;
 }
 
 .action.pressed {
@@ -295,6 +364,15 @@ body {
 
 .floater.gold {
   color: var(--gold);
+}
+
+.floater.heal {
+  color: var(--good);
+}
+
+.floater.blocked {
+  color: #b8c4d6;
+  font-size: 15px;
 }
 
 @keyframes rise {
@@ -447,4 +525,47 @@ body {
   display: block;
   font-size: 18px;
   color: var(--ink);
+}
+
+.class-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+
+.class-pick button {
+  padding: 12px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--panel-edge);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.class-pick button.selected {
+  background: rgba(242, 193, 78, 0.2);
+  border-color: var(--gold);
+}
+
+.class-pick b {
+  display: block;
+  font-size: 17px;
+}
+
+.class-pick small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-dim);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.pick-label {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+  text-align: left;
 }

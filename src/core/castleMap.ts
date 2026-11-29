@@ -1,7 +1,7 @@
 // Turns a Castle (rooms on a macro grid) into one tile map the simulation
 // can walk on, and checks that the castle is playable.
 
-import { CELL_TILES, DOOR_TILES, ROOM_TEMPLATES, type Side } from './rooms';
+import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
 import type { Castle, MonsterId, Rotation, TilePos, TrapId } from './types';
 
 export const CASTLE_CELLS = 6;
@@ -12,6 +12,18 @@ export const enum Tile {
   Wall = 1,
   Pillar = 2,
   Vault = 3,
+  Pit = 4,
+  Table = 5,
+}
+
+/** Tiles you can walk on. */
+export function tileWalkable(t: number | undefined): boolean {
+  return t === Tile.Floor;
+}
+
+/** Tiles you can see and shoot across. */
+export function tileTransparent(t: number | undefined): boolean {
+  return t === Tile.Floor || t === Tile.Pit || t === Tile.Table;
 }
 
 export interface MonsterSpawn {
@@ -25,6 +37,8 @@ export interface TrapSpawn {
   placementId: string;
   type: TrapId;
   tile: TilePos;
+  /** World direction the trap faces, after room rotation. */
+  dir: TilePos;
 }
 
 export interface CastleMap {
@@ -44,29 +58,34 @@ export interface CastleMap {
 
 const SIDE_ORDER: Side[] = ['N', 'E', 'S', 'W'];
 const OPPOSITE: Record<Side, Side> = { N: 'S', S: 'N', E: 'W', W: 'E' };
-const SIDE_STEP: Record<Side, TilePos> = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } };
+export const SIDE_STEP: Record<Side, TilePos> = { N: { x: 0, y: -1 }, S: { x: 0, y: 1 }, E: { x: 1, y: 0 }, W: { x: -1, y: 0 } };
 
-function quarterTurns(rotation: Rotation): number {
-  return rotation / 90;
-}
-
-/** Rotates a side clockwise by the room's rotation. */
+/** Rotates a side clockwise by a rotation. */
 export function rotateSide(side: Side, rotation: Rotation): Side {
-  const i = SIDE_ORDER.indexOf(side);
-  return SIDE_ORDER[(i + quarterTurns(rotation)) % 4] as Side;
+  return SIDE_ORDER[(SIDE_ORDER.indexOf(side) + rotation / 90) % 4] as Side;
 }
 
-/** Rotates a local tile position clockwise inside a cell. */
-export function rotateLocal(pos: TilePos, rotation: Rotation): TilePos {
+/**
+ * Rotates a tile position clockwise inside a w × h grid (w, h before rotation).
+ * Defaults to one square cell.
+ */
+export function rotateLocal(pos: TilePos, rotation: Rotation, w = CELL_TILES, h = CELL_TILES): TilePos {
   let { x, y } = pos;
-  const max = CELL_TILES - 1;
-  for (let i = 0; i < quarterTurns(rotation); i++) {
-    const nx = max - y;
+  let cw = w;
+  let ch = h;
+  for (let i = 0; i < rotation / 90; i++) {
+    const nx = ch - 1 - y;
     const ny = x;
     x = nx;
     y = ny;
+    [cw, ch] = [ch, cw];
   }
   return { x, y };
+}
+
+/** Size in cells of a template after rotation. */
+export function rotatedCells(t: RoomTemplate, rotation: Rotation): { w: number; h: number } {
+  return rotation === 90 || rotation === 270 ? { w: t.cellsH, h: t.cellsW } : { w: t.cellsW, h: t.cellsH };
 }
 
 function charToTile(ch: string): Tile {
@@ -77,26 +96,38 @@ function charToTile(ch: string): Tile {
       return Tile.Pillar;
     case 'T':
       return Tile.Vault;
+    case '~':
+      return Tile.Pit;
+    case 't':
+      return Tile.Table;
     default:
       return Tile.Floor;
   }
 }
 
-/** Local edge tiles of a door on a given (already rotated) side. */
-function doorEdgeTiles(side: Side): TilePos[] {
-  const max = CELL_TILES - 1;
-  return DOOR_TILES.map((d) => {
-    switch (side) {
+/** Local edge tiles of a door, before rotation. */
+function doorTiles(t: RoomTemplate, door: DoorDef): TilePos[] {
+  const w = t.cellsW * CELL_TILES;
+  const h = t.cellsH * CELL_TILES;
+  const base = door.seg * CELL_TILES;
+  return DOOR_OFFSETS.map((o) => {
+    switch (door.side) {
       case 'N':
-        return { x: d, y: 0 };
+        return { x: base + o, y: 0 };
       case 'S':
-        return { x: d, y: max };
+        return { x: base + o, y: h - 1 };
       case 'W':
-        return { x: 0, y: d };
+        return { x: 0, y: base + o };
       case 'E':
-        return { x: max, y: d };
+        return { x: w - 1, y: base + o };
     }
   });
+}
+
+interface DoorRecord {
+  room: number;
+  side: Side;
+  tiles: TilePos[];
 }
 
 export function buildCastleMap(castle: Castle): CastleMap {
@@ -112,38 +143,47 @@ export function buildCastleMap(castle: Castle): CastleMap {
   let vault: { x: number; y: number } | null = null;
 
   const idx = (x: number, y: number) => y * width + x;
-  const cellToRoom = new Map<string, number>();
-  const roomDoors: Side[][] = [];
+  const occupied = new Map<string, number>();
   const validRoom: boolean[] = [];
+  const doors: DoorRecord[] = [];
+  const doorAt = new Map<string, number>();
 
   // 1. Stamp each rotated room into the map.
   castle.rooms.forEach((room, r) => {
-    const template = ROOM_TEMPLATES[room.template];
-    const { x: cx, y: cy } = room.cell;
-    if (cx < 0 || cy < 0 || cx >= CASTLE_CELLS || cy >= CASTLE_CELLS) {
+    const t = ROOM_TEMPLATES[room.template];
+    if (!t) {
+      errors.push(`Rom ${room.id} har en ukjent mal.`);
+      validRoom.push(false);
+      return;
+    }
+    const size = rotatedCells(t, room.rotation);
+    const cells: string[] = [];
+    for (let cy = room.cell.y; cy < room.cell.y + size.h; cy++) for (let cx = room.cell.x; cx < room.cell.x + size.w; cx++) cells.push(`${cx},${cy}`);
+    const outside = room.cell.x < 0 || room.cell.y < 0 || room.cell.x + size.w > CASTLE_CELLS || room.cell.y + size.h > CASTLE_CELLS;
+    if (outside) {
       errors.push(`Rom ${room.id} ligger utenfor rutenettet.`);
-      roomDoors.push([]);
       validRoom.push(false);
       return;
     }
-    const key = `${cx},${cy}`;
-    if (cellToRoom.has(key)) {
+    if (cells.some((c) => occupied.has(c))) {
       errors.push(`Rom ${room.id} overlapper et annet rom.`);
-      roomDoors.push([]);
       validRoom.push(false);
       return;
     }
-    cellToRoom.set(key, r);
+    for (const c of cells) occupied.set(c, r);
     validRoom.push(true);
-    roomDoors.push(template.doors.map((s) => rotateSide(s, room.rotation)));
 
-    for (let ly = 0; ly < CELL_TILES; ly++) {
-      const row = template.rows[ly] ?? '';
-      for (let lx = 0; lx < CELL_TILES; lx++) {
+    const tw = t.cellsW * CELL_TILES;
+    const th = t.cellsH * CELL_TILES;
+    const ox = room.cell.x * CELL_TILES;
+    const oy = room.cell.y * CELL_TILES;
+    for (let ly = 0; ly < th; ly++) {
+      const row = t.rows[ly] ?? '';
+      for (let lx = 0; lx < tw; lx++) {
         const ch = row[lx] ?? '#';
-        const p = rotateLocal({ x: lx, y: ly }, room.rotation);
-        const wx = cx * CELL_TILES + p.x;
-        const wy = cy * CELL_TILES + p.y;
+        const p = rotateLocal({ x: lx, y: ly }, room.rotation, tw, th);
+        const wx = ox + p.x;
+        const wy = oy + p.y;
         tiles[idx(wx, wy)] = charToTile(ch);
         roomOf[idx(wx, wy)] = r;
         if (ch === 'S') {
@@ -156,37 +196,50 @@ export function buildCastleMap(castle: Castle): CastleMap {
         }
       }
     }
-  });
 
-  // 2. Open doors where two neighbouring rooms both have a door facing each other.
-  castle.rooms.forEach((room, r) => {
-    for (const side of roomDoors[r] ?? []) {
-      const step = SIDE_STEP[side];
-      const other = cellToRoom.get(`${room.cell.x + step.x},${room.cell.y + step.y}`);
-      if (other === undefined) continue;
-      if (!(roomDoors[other] ?? []).includes(OPPOSITE[side])) continue;
-      if (r < other) links.push([r, other]);
-      for (const t of doorEdgeTiles(side)) {
-        tiles[idx(room.cell.x * CELL_TILES + t.x, room.cell.y * CELL_TILES + t.y)] = Tile.Floor;
-      }
+    for (const door of t.doors) {
+      const world = doorTiles(t, door).map((p) => {
+        const q = rotateLocal(p, room.rotation, tw, th);
+        return { x: ox + q.x, y: oy + q.y };
+      });
+      const rec: DoorRecord = { room: r, side: rotateSide(door.side, room.rotation), tiles: world };
+      const i = doors.push(rec) - 1;
+      for (const p of world) doorAt.set(`${p.x},${p.y}`, i);
     }
   });
+
+  // 2. Open doors where two rooms both have a door facing each other.
+  for (const door of doors) {
+    const step = SIDE_STEP[door.side];
+    const mid = door.tiles[1] as TilePos;
+    const otherIndex = doorAt.get(`${mid.x + step.x},${mid.y + step.y}`);
+    if (otherIndex === undefined) continue;
+    const other = doors[otherIndex] as DoorRecord;
+    if (other.room === door.room || other.side !== OPPOSITE[door.side]) continue;
+    if (door.room < other.room) links.push([door.room, other.room]);
+    for (const p of door.tiles) tiles[idx(p.x, p.y)] = Tile.Floor;
+  }
 
   // 3. Placements.
   castle.rooms.forEach((room, r) => {
     if (!validRoom[r]) return;
+    const t = ROOM_TEMPLATES[room.template];
+    const tw = t.cellsW * CELL_TILES;
+    const th = t.cellsH * CELL_TILES;
     for (const pl of room.placements) {
-      const p = rotateLocal(pl.tile, room.rotation);
+      const p = rotateLocal(pl.tile, room.rotation, tw, th);
       const wx = room.cell.x * CELL_TILES + p.x;
       const wy = room.cell.y * CELL_TILES + p.y;
       if (tiles[idx(wx, wy)] !== Tile.Floor) {
-        errors.push(`${pl.id} står på en vegg i rom ${room.id}.`);
+        errors.push(`${pl.id} står ikke på gulvet i rom ${room.id}.`);
         continue;
       }
       if (pl.kind === 'monster') {
         monsters.push({ placementId: pl.id, type: pl.type, pos: { x: wx + 0.5, y: wy + 0.5 } });
       } else {
-        traps.push({ placementId: pl.id, type: pl.type, tile: { x: wx, y: wy } });
+        // A trap faces east by default; its own rotation turns it, then the room's.
+        const total = (((pl.rotation ?? 0) + room.rotation) % 360) as Rotation;
+        traps.push({ placementId: pl.id, type: pl.type, tile: { x: wx, y: wy }, dir: SIDE_STEP[rotateSide('E', total)] });
       }
     }
   });
@@ -210,15 +263,17 @@ export function buildCastleMap(castle: Castle): CastleMap {
       }
     }
     castle.rooms.forEach((rm, i) => {
-      if (!seen.has(i)) errors.push(`Rom ${rm.id} er ikke koblet til inngangen.`);
+      if (validRoom[i] && !seen.has(i)) errors.push(`Rom ${rm.id} er ikke koblet til inngangen.`);
     });
   }
 
   // 5. The vault must be reachable on foot from the hero's start.
+  //    Barricades and barrels are placements, so they never make a castle impossible.
   const start = heroStart as { x: number; y: number } | null;
   const goal = vault as { x: number; y: number } | null;
   if (start && goal) {
-    const dist = floodDistances(tiles, width, height, Math.floor(start.x), Math.floor(start.y));
+    const walk = walkMask(tiles);
+    const dist = floodDistances(walk, width, height, Math.floor(start.x), Math.floor(start.y));
     const gx = Math.floor(goal.x);
     const gy = Math.floor(goal.y);
     const reachable = [
@@ -244,18 +299,26 @@ export function buildCastleMap(castle: Castle): CastleMap {
   };
 }
 
-export function isWalkable(tile: number | undefined): boolean {
-  return tile === Tile.Floor;
+export function walkMask(tiles: Uint8Array): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) out[i] = tileWalkable(tiles[i]) ? 1 : 0;
+  return out;
+}
+
+export function sightMask(tiles: Uint8Array): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) out[i] = tileTransparent(tiles[i]) ? 1 : 0;
+  return out;
 }
 
 /**
  * Breadth-first distances (in steps) from a tile to every walkable tile.
  * Unreachable tiles get -1. Used for validity checks, monster chasing and the bot.
  */
-export function floodDistances(tiles: Uint8Array, width: number, height: number, sx: number, sy: number): Int32Array {
+export function floodDistances(walk: Uint8Array, width: number, height: number, sx: number, sy: number): Int32Array {
   const dist = new Int32Array(width * height).fill(-1);
   if (sx < 0 || sy < 0 || sx >= width || sy >= height) return dist;
-  if (!isWalkable(tiles[sy * width + sx])) return dist;
+  if (walk[sy * width + sx] !== 1) return dist;
   const queue = new Int32Array(width * height);
   let head = 0;
   let tail = 0;
@@ -265,16 +328,22 @@ export function floodDistances(tiles: Uint8Array, width: number, height: number,
     const cur = queue[head++] as number;
     const cx = cur % width;
     const cy = (cur - cx) / width;
-    const d = (dist[cur] as number) + 1;
-    if (cx + 1 < width) visit(cur + 1);
-    if (cx > 0) visit(cur - 1);
-    if (cy + 1 < height) visit(cur + width);
-    if (cy > 0) visit(cur - width);
-    function visit(n: number) {
-      if (dist[n] === -1 && isWalkable(tiles[n])) {
-        dist[n] = d;
-        queue[tail++] = n;
-      }
+    const nd = (dist[cur] as number) + 1;
+    if (cx + 1 < width && dist[cur + 1] === -1 && walk[cur + 1] === 1) {
+      dist[cur + 1] = nd;
+      queue[tail++] = cur + 1;
+    }
+    if (cx > 0 && dist[cur - 1] === -1 && walk[cur - 1] === 1) {
+      dist[cur - 1] = nd;
+      queue[tail++] = cur - 1;
+    }
+    if (cy + 1 < height && dist[cur + width] === -1 && walk[cur + width] === 1) {
+      dist[cur + width] = nd;
+      queue[tail++] = cur + width;
+    }
+    if (cy > 0 && dist[cur - width] === -1 && walk[cur - width] === 1) {
+      dist[cur - width] = nd;
+      queue[tail++] = cur - width;
     }
   }
   return dist;

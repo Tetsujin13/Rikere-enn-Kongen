@@ -1,7 +1,8 @@
 // Turns keyboard, mouse and touch into one TickInput per simulation tick.
-// PC: WASD/arrows to move, mouse to aim, left click or J to strike, Space/Shift to dash.
-// Tablet: virtual joystick on the left, Strike and Dash buttons on the right,
-// strikes aim automatically at the nearest monster in front of you.
+// PC: WASD/arrows to move, mouse to aim, left click or J to attack,
+// E or right click for the class skill, Space/Shift to dash, Q to drink a potion.
+// Tablet: virtual joystick on the left, Slag / Evne / Dash / Drikk on the right;
+// attacks and skills aim automatically at the nearest monster in front of you.
 
 import { makeInput, type TickInput } from '../core/sim/input';
 import type { RaidSim } from '../core/sim/raidSim';
@@ -10,7 +11,8 @@ export interface AimSource {
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null;
 }
 
-const AUTO_AIM_RANGE = 3;
+/** Auto-aim reach on touch screens: short for melee, long for the bow. */
+const autoAimRange = (sim: RaidSim) => (sim.hero.classId === 'hunter' ? 8 : 3);
 
 export class Controls {
   private keys = new Set<string>();
@@ -19,6 +21,8 @@ export class Controls {
   /** Presses are latched until the next tick consumes them, so quick taps are never lost. */
   private attackLatched = false;
   private dashLatched = false;
+  private skillLatched = false;
+  private potionLatched = false;
   private stick = { active: false, id: -1, cx: 0, cy: 0, x: 0, y: 0 };
   private touchAttack = false;
   private usingTouch = false;
@@ -40,7 +44,9 @@ export class Controls {
       this.usingTouch = false;
     });
     this.listen(canvas, 'mousedown', (e) => {
-      if ((e as MouseEvent).button !== 0) return;
+      const b = (e as MouseEvent).button;
+      if (b === 2) this.skillLatched = true;
+      if (b !== 0) return;
       this.mouseDown = true;
       this.attackLatched = true;
     });
@@ -68,8 +74,12 @@ export class Controls {
 
     const attack = this.attackLatched || this.mouseDown || this.keys.has('KeyJ') || this.touchAttack;
     const dash = this.dashLatched;
+    const skill = this.skillLatched;
+    const potion = this.potionLatched;
     this.attackLatched = false;
     this.dashLatched = false;
+    this.skillLatched = false;
+    this.potionLatched = false;
 
     let ax = 0;
     let ay = 0;
@@ -80,14 +90,14 @@ export class Controls {
         ax = p.x - h.x;
         ay = p.y - h.y;
       }
-    } else if (attack) {
+    } else if (attack || skill) {
       const target = this.autoAim(sim, mx, my);
       if (target) {
         ax = target.x - h.x;
         ay = target.y - h.y;
       }
     }
-    return makeInput(mx, my, ax, ay, attack, dash);
+    return makeInput(mx, my, ax, ay, { attack, skill, dash, potion });
   }
 
   /** Nearest living monster within reach, preferring those in front. */
@@ -103,7 +113,7 @@ export class Controls {
       const dx = m.x - h.x;
       const dy = m.y - h.y;
       const d = Math.hypot(dx, dy);
-      if (d > AUTO_AIM_RANGE) continue;
+      if (d > autoAimRange(sim) || m.mode === 'dormant') continue;
       const facing = d > 0 ? (dx * fx + dy * fy) / d : 1;
       const score = d - facing * 1.2;
       if (score < bestScore) {
@@ -120,6 +130,8 @@ export class Controls {
       e.preventDefault();
     }
     if (down && e.code === 'KeyJ' && !e.repeat) this.attackLatched = true;
+    if (down && (e.code === 'KeyE' || e.code === 'KeyK') && !e.repeat) this.skillLatched = true;
+    if (down && (e.code === 'KeyQ' || e.code === 'Digit1') && !e.repeat) this.potionLatched = true;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -131,12 +143,16 @@ export class Controls {
     const knob = document.getElementById('stick-knob');
     const attackBtn = document.getElementById('btn-attack');
     const dashBtn = document.getElementById('btn-dash');
+    const skillBtn = document.getElementById('btn-skill');
+    const potionBtn = document.getElementById('btn-potion');
     const controls = document.getElementById('touch-controls');
-    if (!zone || !base || !knob || !attackBtn || !dashBtn || !controls) return;
+    const hud = document.getElementById('hud');
+    if (!zone || !base || !knob || !attackBtn || !dashBtn || !skillBtn || !potionBtn || !controls) return;
 
     const showTouch = () => {
       this.usingTouch = true;
       controls.classList.remove('hidden');
+      hud?.classList.add('touch');
     };
     this.listen(window, 'touchstart', showTouch, { passive: true });
     if (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) showTouch();
@@ -183,6 +199,14 @@ export class Controls {
     this.listen(dashBtn, 'pointerdown', (e) => {
       e.preventDefault();
       this.dashLatched = true;
+    });
+    this.listen(skillBtn, 'pointerdown', (e) => {
+      e.preventDefault();
+      this.skillLatched = true;
+    });
+    this.listen(potionBtn, 'pointerdown', (e) => {
+      e.preventDefault();
+      this.potionLatched = true;
     });
   }
 

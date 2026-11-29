@@ -3,53 +3,76 @@
 
 import * as THREE from 'three';
 import { Tile, type CastleMap } from '../core/castleMap';
+import { CLASSES, MONSTERS, TRAPS } from '../core/content';
+import { CELL_TILES } from '../core/rooms';
 import { createRng } from '../core/rng';
-import { TICK_RATE } from '../core/rules';
-import type { RaidSim, SimEvent, TrapState } from '../core/sim/raidSim';
-import { createCoin, createHero, createSnotling, createSpikes, createVault, type HeroModel, type MonsterModel } from './models';
-
-interface Snapshot {
-  hx: number;
-  hy: number;
-  mx: Float64Array;
-  my: Float64Array;
-}
-
-interface Flash {
-  until: number;
-}
-
-interface CoinFx {
-  mesh: THREE.Mesh;
-  vx: number;
-  vy: number;
-  vz: number;
-  born: number;
-}
+import { ticks } from '../core/rules';
+import type { MonsterState, RaidSim, SimEvent, TrapState } from '../core/sim/raidSim';
+import {
+  createCoin,
+  createHero,
+  createMonster,
+  createProjectile,
+  createTextSprite,
+  createTrap,
+  createVault,
+  isSharedGeometry,
+  mat,
+  type HeroModel,
+  type MonsterModel,
+  type TrapModel,
+} from './models';
 
 const WALL_HEIGHT = 1.25;
 const CAMERA_OFFSET = new THREE.Vector3(0, 12.5, 9);
+
+interface MonsterView {
+  model: MonsterModel;
+  hpBar: THREE.Group;
+  hpFill: THREE.Mesh;
+  zzz: THREE.Sprite;
+  flashUntil: number;
+  windupAt: number;
+  diedAt: number;
+  telegraph: THREE.Mesh | null;
+}
+
+interface TrapView {
+  model: TrapModel;
+  hitAt: number;
+  firedAt: number;
+  goneAt: number;
+}
+
+interface Effect {
+  obj: THREE.Object3D;
+  born: number;
+  life: number;
+  update: (k: number) => void;
+}
 
 export class RaidRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
   private sun: THREE.DirectionalLight;
+  private flash: THREE.PointLight;
   private hero: HeroModel;
-  private monsters: MonsterModel[] = [];
-  private monsterDeathAt: number[] = [];
-  private spikes: { trap: TrapState; spikes: THREE.Group }[] = [];
+  private monsters: MonsterView[] = [];
+  private traps: TrapView[] = [];
+  private projectiles = new Map<number, THREE.Object3D>();
   private vault: ReturnType<typeof createVault>;
-  private prev: Snapshot;
-  private heroFlash: Flash = { until: 0 };
-  private monsterFlash: Flash[] = [];
-  private windupStart: number[] = [];
-  private coins: CoinFx[] = [];
-  private ghosts: { mesh: THREE.Object3D; born: number }[] = [];
+  private prevHero = { x: 0, y: 0 };
+  private prevMonsters: Float64Array;
+  private prevProjectiles = new Map<number, { x: number; y: number }>();
+  private heroFlashUntil = 0;
+  private shotAt = -1;
+  private effects: Effect[] = [];
   private cameraTarget = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private time = 0;
+  private flashUntil = 0;
 
   /** One WebGL context for the whole app; a new RaidRenderer per raid. */
   static createGL(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
@@ -67,7 +90,6 @@ export class RaidRenderer {
     private sim: RaidSim,
   ) {
     this.renderer = gl;
-
     this.scene.background = new THREE.Color(0x1b1410);
     this.scene.fog = new THREE.Fog(0x1b1410, 18, 34);
 
@@ -84,34 +106,31 @@ export class RaidRenderer {
     sc.far = 50;
     this.sun.shadow.bias = -0.0008;
     this.scene.add(this.sun, this.sun.target);
+    // One reusable light for explosions.
+    this.flash = new THREE.PointLight(0xffa040, 0, 8, 1.5);
+    this.scene.add(this.flash);
 
     this.buildLevel(sim.map);
 
-    this.hero = createHero();
+    this.hero = createHero(sim.hero.classId);
     this.scene.add(this.hero.root);
 
-    for (const m of sim.monsters) {
-      const model = createSnotling();
-      model.root.position.set(m.x, 0, m.y);
+    for (const m of sim.monsters) this.monsters.push(this.createMonsterView(m));
+    for (const t of sim.traps) {
+      const model = createTrap(t.type);
+      model.root.position.set(t.tx + 0.5, 0, t.ty + 0.5);
+      model.root.rotation.y = Math.atan2(t.dirX, t.dirY);
+      if (t.type === 'hamster_wheel' && model.part2) model.part2.rotation.set(0, Math.PI / 2, 0);
       this.scene.add(model.root);
-      this.monsters.push(model);
-      this.monsterFlash.push({ until: 0 });
-      this.windupStart.push(-1);
-      this.monsterDeathAt.push(-1);
-    }
-
-    for (const trap of sim.traps) {
-      const s = createSpikes();
-      s.root.position.set(trap.tx + 0.5, 0, trap.ty + 0.5);
-      this.scene.add(s.root);
-      this.spikes.push({ trap, spikes: s.spikes });
+      this.traps.push({ model, hitAt: -1, firedAt: -1, goneAt: -1 });
     }
 
     this.vault = createVault();
     this.vault.root.position.set(sim.map.vault.x, 0, sim.map.vault.y);
     this.scene.add(this.vault.root);
 
-    this.prev = this.snapshot();
+    this.prevMonsters = new Float64Array(sim.monsters.length * 2);
+    this.beforeStep();
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
     this.resize();
   }
@@ -123,8 +142,9 @@ export class RaidRenderer {
     const floors: [number, number][] = [];
     const walls: [number, number][] = [];
     const pillars: [number, number][] = [];
+    const tables: [number, number][] = [];
     const at = (x: number, y: number) => (x < 0 || y < 0 || x >= map.width || y >= map.height ? Tile.Wall : (map.tiles[y * map.width + x] as number));
-    const nearFloor = (x: number, y: number) => {
+    const nearOpen = (x: number, y: number) => {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (at(x + dx, y + dy) !== Tile.Wall) return true;
       return false;
     };
@@ -132,34 +152,41 @@ export class RaidRenderer {
       for (let x = 0; x < map.width; x++) {
         const t = at(x, y);
         if (t === Tile.Wall) {
-          if (nearFloor(x, y)) walls.push([x, y]);
-        } else {
-          floors.push([x, y]);
-          if (t === Tile.Pillar) pillars.push([x, y]);
+          if (nearOpen(x, y)) walls.push([x, y]);
+          continue;
         }
+        if (t === Tile.Pit) continue;
+        floors.push([x, y]);
+        if (t === Tile.Pillar) pillars.push([x, y]);
+        if (t === Tile.Table) tables.push([x, y]);
       }
     }
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
-    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.98, 0.2, 0.98), new THREE.MeshStandardMaterial({ roughness: 0.9 }), floors.length);
+    // Floor slabs are thick so pits show a stone edge.
+    const floorMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.98, 0.6, 0.98), new THREE.MeshStandardMaterial({ roughness: 0.9 }), floors.length);
+    const grout = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.55, 1), new THREE.MeshStandardMaterial({ color: 0x120d0a }), floors.length);
     floors.forEach(([x, y], i) => {
-      dummy.position.set(x + 0.5, -0.1, y + 0.5);
+      dummy.position.set(x + 0.5, -0.3, y + 0.5);
       dummy.updateMatrix();
       floorMesh.setMatrixAt(i, dummy.matrix);
+      dummy.position.y = -0.33;
+      dummy.updateMatrix();
+      grout.setMatrixAt(i, dummy.matrix);
       const checker = (x + y) % 2 === 0 ? 0.0 : 0.035;
       color.setHSL(0.08, 0.22, 0.27 + checker + rng.next() * 0.04);
       floorMesh.setColorAt(i, color);
     });
     floorMesh.receiveShadow = true;
-    this.scene.add(floorMesh);
+    this.scene.add(floorMesh, grout);
 
-    // Grout under the tiles so gaps read as stone joints.
-    const grout = new THREE.Mesh(new THREE.PlaneGeometry(map.width, map.height), new THREE.MeshStandardMaterial({ color: 0x120d0a }));
-    grout.rotation.x = -Math.PI / 2;
-    grout.position.set(map.width / 2, -0.19, map.height / 2);
-    this.scene.add(grout);
+    // The deep below the pits.
+    const abyss = new THREE.Mesh(new THREE.PlaneGeometry(map.width, map.height), new THREE.MeshBasicMaterial({ color: 0x07050a }));
+    abyss.rotation.x = -Math.PI / 2;
+    abyss.position.set(map.width / 2, -4, map.height / 2);
+    this.scene.add(abyss);
 
     const wallMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, WALL_HEIGHT, 1), new THREE.MeshStandardMaterial({ roughness: 0.85 }), walls.length);
     walls.forEach(([x, y], i) => {
@@ -176,7 +203,7 @@ export class RaidRenderer {
     wallMesh.receiveShadow = true;
     this.scene.add(wallMesh);
 
-    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x8a7a68, roughness: 0.8 });
+    const pillarMat = mat(0x8a7a68, { roughness: 0.8 });
     const pillarGeo = new THREE.CylinderGeometry(0.32, 0.38, 1.9, 10);
     for (const [x, y] of pillars) {
       const p = new THREE.Mesh(pillarGeo, pillarMat);
@@ -186,57 +213,121 @@ export class RaidRenderer {
       this.scene.add(p);
     }
 
-    // Warm torch light in each room, without shadows to stay cheap on tablets.
-    const roomsSeen = new Set<number>();
-    floors.forEach(([x, y]) => {
-      const r = map.roomOf[y * map.width + x] as number;
-      if (r < 0 || roomsSeen.has(r)) return;
-      roomsSeen.add(r);
-      const cx = Math.floor(x / 13) * 13 + 6.5;
-      const cy = Math.floor(y / 13) * 13 + 6.5;
+    const wood = mat(0x8a5a2b, { roughness: 0.7 });
+    const topGeo = new THREE.BoxGeometry(1.0, 0.1, 1.0);
+    const legGeo = new THREE.BoxGeometry(0.1, 0.65, 0.1);
+    const plateGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.03, 12);
+    const plateMat = mat(0xe8e0d0);
+    for (const [x, y] of tables) {
+      const top = new THREE.Mesh(topGeo, wood);
+      top.position.set(x + 0.5, 0.7, y + 0.5);
+      top.castShadow = true;
+      top.receiveShadow = true;
+      const leg = new THREE.Mesh(legGeo, wood);
+      leg.position.set(x + 0.5, 0.33, y + 0.5);
+      this.scene.add(top, leg);
+      if (rng.next() < 0.35) {
+        const plate = new THREE.Mesh(plateGeo, plateMat);
+        plate.position.set(x + 0.5, 0.77, y + 0.5);
+        this.scene.add(plate);
+      }
+    }
+
+    // Warm torch light in the middle of each room cell, without shadows to stay cheap on tablets.
+    const seen = new Set<string>();
+    for (const [x, y] of floors) {
+      const cx = Math.floor(x / CELL_TILES);
+      const cy = Math.floor(y / CELL_TILES);
+      const key = `${cx},${cy}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       const light = new THREE.PointLight(0xff9a4a, 3.2, 9, 1.8);
-      light.position.set(cx, 2.2, cy);
+      light.position.set(cx * CELL_TILES + 6.5, 2.2, cy * CELL_TILES + 6.5);
       this.scene.add(light);
-    });
+    }
+  }
+
+  private createMonsterView(m: MonsterState): MonsterView {
+    const model = createMonster(m.type);
+    model.root.position.set(m.x, 0, m.y);
+    model.root.rotation.y = Math.atan2(m.fx, m.fy);
+    this.scene.add(model.root);
+
+    const hpBar = new THREE.Group();
+    const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.09), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }));
+    const hpFill = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.06).translate(0.33, 0, 0), new THREE.MeshBasicMaterial({ color: 0xe0483e, depthWrite: false }));
+    hpFill.position.set(-0.33, 0, 0.001);
+    hpBar.add(bg, hpFill);
+    hpBar.visible = false;
+    this.scene.add(hpBar);
+
+    const zzz = createTextSprite('Zzz', '#cfe3ff');
+    zzz.visible = false;
+    this.scene.add(zzz);
+
+    return { model, hpBar, hpFill, zzz, flashUntil: 0, windupAt: -1, diedAt: -1, telegraph: null };
   }
 
   // ------------------------------------------------------------ frame
 
   /** Call right before sim.step() so the next frame can interpolate. */
   beforeStep(): void {
-    this.prev = this.snapshot();
-  }
-
-  private snapshot(): Snapshot {
-    const n = this.sim.monsters.length;
-    const s: Snapshot = { hx: this.sim.hero.x, hy: this.sim.hero.y, mx: new Float64Array(n), my: new Float64Array(n) };
-    this.sim.monsters.forEach((m, i) => {
-      s.mx[i] = m.x;
-      s.my[i] = m.y;
+    const sim = this.sim;
+    this.prevHero.x = sim.hero.x;
+    this.prevHero.y = sim.hero.y;
+    sim.monsters.forEach((m, i) => {
+      this.prevMonsters[i * 2] = m.x;
+      this.prevMonsters[i * 2 + 1] = m.y;
     });
-    return s;
+    this.prevProjectiles.clear();
+    for (const p of sim.projectiles) this.prevProjectiles.set(p.id, { x: p.x, y: p.y });
   }
 
   handleEvents(events: SimEvent[]): void {
+    const t = this.time;
     for (const e of events) {
       switch (e.type) {
         case 'heroHit':
-          this.heroFlash.until = this.time + 0.18;
+          this.heroFlashUntil = t + 0.18;
           break;
         case 'monsterHit':
-          (this.monsterFlash[e.id] as Flash).until = this.time + 0.12;
+          (this.monsters[e.id] as MonsterView).flashUntil = t + 0.12;
           break;
         case 'monsterWindup':
-          this.windupStart[e.id] = this.time;
+          (this.monsters[e.id] as MonsterView).windupAt = t;
           break;
         case 'monsterDied': {
-          this.monsterDeathAt[e.id] = this.time;
+          (this.monsters[e.id] as MonsterView).diedAt = t;
           const m = this.sim.monsters[e.id];
-          if (m) this.spawnCoins(m.x, m.y, e.gold);
+          if (m && e.gold > 0) this.spawnCoins(m.x, m.y, e.gold);
           break;
         }
+        case 'monsterHealed': {
+          const m = this.sim.monsters[e.id];
+          if (m) this.spawnRing(m.x, m.y, 0x7dff6a, 0.9, 0.5);
+          break;
+        }
+        case 'shot':
+          if (e.from === 'hero') this.shotAt = t;
+          if (e.from === 'trap') (this.traps[e.id] as TrapView).firedAt = t;
+          break;
+        case 'trapHit':
+          (this.traps[e.id] as TrapView).hitAt = t;
+          break;
+        case 'trapDestroyed': {
+          (this.traps[e.id] as TrapView).goneAt = t;
+          const tr = this.sim.traps[e.id];
+          if (tr && tr.type === 'barricade') this.spawnDebris(tr.tx + 0.5, tr.ty + 0.5);
+          break;
+        }
+        case 'explosion':
+          this.spawnExplosion(e.x, e.y, e.radius);
+          break;
         case 'dash':
           this.spawnGhost();
+          break;
+        case 'potion':
+          this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff5a8a, 1.0, 0.6);
           break;
         default:
           break;
@@ -249,71 +340,51 @@ export class RaidRenderer {
     const sim = this.sim;
     const t = this.time;
     const h = sim.hero;
+    const cls = CLASSES[h.classId];
 
     // Hero.
-    const hx = this.prev.hx + (h.x - this.prev.hx) * alpha;
-    const hy = this.prev.hy + (h.y - this.prev.hy) * alpha;
+    const hx = this.prevHero.x + (h.x - this.prevHero.x) * alpha;
+    const hy = this.prevHero.y + (h.y - this.prevHero.y) * alpha;
     const hm = this.hero;
     hm.root.position.set(hx, 0, hy);
-    const targetYaw = Math.atan2(h.fx, h.fy);
-    hm.root.rotation.y = lerpAngle(hm.root.rotation.y, targetYaw, Math.min(1, dt * 18));
-    const moving = Math.abs(h.x - this.prev.hx) + Math.abs(h.y - this.prev.hy) > 0.01;
+    const moving = Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
     hm.body.position.y = 0.55 + (moving ? Math.abs(Math.sin(t * 12)) * 0.05 : 0);
-    // Sword swing: sweeps across the front.
-    const swing = h.swingTicks > 0 ? 1 - (h.swingTicks - alpha) / Math.round(0.2 * TICK_RATE) : 1;
-    hm.swordPivot.rotation.y = h.swingTicks > 0 ? 1.1 - swing * 2.4 : 0.35;
-    hm.swordPivot.rotation.x = h.swingTicks > 0 ? 0.2 : -0.35;
-    const flashing = t < this.heroFlash.until;
-    for (const m of hm.materials) m.emissive.setHex(flashing ? 0x991a10 : 0x000000);
-    hm.root.visible = !h.dead || Math.floor(t * 10) % 2 === 0;
+    if (h.whirlTicks > 0) {
+      hm.root.rotation.y += dt * 22;
+      hm.weaponPivot.rotation.set(0, Math.PI / 2, 0);
+    } else {
+      const targetYaw = Math.atan2(h.fx, h.fy);
+      hm.root.rotation.y = lerpAngle(hm.root.rotation.y, targetYaw, Math.min(1, dt * 18));
+      if (cls.attack.kind === 'melee') {
+        const swing = h.swingTicks > 0 ? 1 - (h.swingTicks - alpha) / ticks(0.2) : 1;
+        hm.weaponPivot.rotation.y = h.swingTicks > 0 ? 1.1 - swing * 2.4 : 0.35;
+        hm.weaponPivot.rotation.x = h.swingTicks > 0 ? 0.2 : -0.35;
+      } else {
+        const k = Math.min(1, (t - this.shotAt) / 0.15);
+        hm.weaponPivot.position.z = 0.32 - (1 - k) * 0.12;
+      }
+    }
+    const flashing = t < this.heroFlashUntil;
+    for (const m of hm.materials) m.emissive.setHex(flashing ? 0x991a10 : h.rootTicks > 0 ? 0x333333 : h.slowTicks > 0 ? 0x1f3a10 : 0x000000);
+    hm.root.visible = true;
     if (h.dead) {
       hm.root.rotation.z = Math.min(Math.PI / 2, hm.root.rotation.z + dt * 6);
+      hm.root.visible = Math.floor(t * 10) % 2 === 0;
     } else {
       hm.root.rotation.z = 0;
-      // Blink while invulnerable after respawning.
       if (h.invulnerableTicks > 4 && h.dashTicks === 0) hm.root.visible = Math.floor(t * 14) % 2 === 0;
     }
 
-    // Monsters.
-    sim.monsters.forEach((m, i) => {
-      const model = this.monsters[i] as MonsterModel;
-      const deathAt = this.monsterDeathAt[i] as number;
-      if (m.mode === 'dead') {
-        const k = deathAt >= 0 ? Math.min(1, (t - deathAt) / 0.35) : 1;
-        model.root.scale.setScalar(Math.max(0.001, 1 - k));
-        model.root.position.y = k * 0.3;
-        if (k >= 1) model.root.visible = false;
-        return;
-      }
-      const mx = (this.prev.mx[i] as number) + (m.x - (this.prev.mx[i] as number)) * alpha;
-      const my = (this.prev.my[i] as number) + (m.y - (this.prev.my[i] as number)) * alpha;
-      model.root.position.set(mx, 0, my);
-      if (m.aware) {
-        const yaw = Math.atan2(hx - mx, hy - my);
-        model.root.rotation.y = lerpAngle(model.root.rotation.y, yaw, Math.min(1, dt * 10));
-      }
-      const bob = m.aware ? Math.abs(Math.sin(t * 14 + i)) * 0.08 : Math.sin(t * 2 + i) * 0.03;
-      const windup = m.mode === 'windup' ? Math.min(1, (t - (this.windupStart[i] as number)) / 0.3) : 0;
-      model.body.scale.set(1 + windup * 0.25, 0.85 - windup * 0.15 + bob, 1 + windup * 0.25);
-      const flash = t < (this.monsterFlash[i] as Flash).until;
-      model.material.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : 0x000000);
-      model.material.emissiveIntensity = flash ? 0.8 : windup;
-    });
-
-    // Spikes: up, down, and a small warning poke just before they rise.
-    for (const s of this.spikes) {
-      const up = sim.spikesUp(s.trap);
-      const soon = !up && sim.spikesUp(s.trap, sim.tick + 5);
-      const target = up ? 0 : soon ? -0.32 : -0.5;
-      s.spikes.position.y += (target - s.spikes.position.y) * Math.min(1, dt * (up ? 30 : 12));
-    }
+    sim.monsters.forEach((m, i) => this.renderMonster(m, this.monsters[i] as MonsterView, i, alpha, dt));
+    sim.traps.forEach((tr, i) => this.renderTrap(tr, this.traps[i] as TrapView, dt));
+    this.renderProjectiles(alpha);
 
     // Vault glow.
     this.vault.light.intensity = 5 + Math.sin(t * 3) * 1.2;
     this.vault.lid.rotation.x = sim.status === 'won' ? Math.max(-1.2, this.vault.lid.rotation.x - dt * 3) : 0;
 
-    this.updateCoins(t, dt);
-    this.updateGhosts(t);
+    this.updateEffects(t);
+    this.flash.intensity = t < this.flashUntil ? (this.flashUntil - t) * 40 : 0;
 
     // Camera follows smoothly; the sun follows so shadows stay sharp near the hero.
     this.cameraTarget.lerp(new THREE.Vector3(hx, 0, hy), Math.min(1, dt * 6));
@@ -325,63 +396,287 @@ export class RaidRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private spawnCoins(x: number, y: number, count: number): void {
-    for (let i = 0; i < count + 2; i++) {
-      const mesh = createCoin();
-      mesh.position.set(x, 0.4, y);
-      this.scene.add(mesh);
-      const a = (i / (count + 2)) * Math.PI * 2;
-      this.coins.push({ mesh, vx: Math.cos(a) * 1.2, vy: 3 + (i % 2), vz: Math.sin(a) * 1.2, born: this.time });
+  private renderMonster(m: MonsterState, v: MonsterView, i: number, alpha: number, dt: number): void {
+    const t = this.time;
+    const def = MONSTERS[m.type];
+    const model = v.model;
+    if (m.mode === 'dead') {
+      const k = v.diedAt >= 0 ? Math.min(1, (t - v.diedAt) / 0.35) : 1;
+      model.root.scale.setScalar(Math.max(0.001, 1 - k));
+      model.root.position.y = k * 0.3;
+      if (k >= 1) model.root.visible = false;
+      v.hpBar.visible = false;
+      v.zzz.visible = false;
+      if (v.telegraph) v.telegraph.visible = false;
+      return;
+    }
+    const px = this.prevMonsters[i * 2] as number;
+    const py = this.prevMonsters[i * 2 + 1] as number;
+    const mx = px + (m.x - px) * alpha;
+    const my = py + (m.y - py) * alpha;
+    model.root.position.set(mx, 0, my);
+    if (m.aware) model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(m.fx, m.fy), Math.min(1, dt * 12));
+
+    const charging = m.mode === 'windup' || m.mode === 'fuse';
+    const windupTime = 'windup' in def.behaviour ? def.behaviour.windup : 0.4;
+    const windup = charging ? Math.min(1, (t - v.windupAt) / windupTime) : 0;
+    const bob = m.aware ? Math.abs(Math.sin(t * 14 + i)) * 0.06 : Math.sin(t * 2 + i) * 0.02;
+    model.body.scale.set(1 + windup * 0.2, 1 - windup * 0.1 + bob, 1 + windup * 0.2);
+
+    const flash = t < v.flashUntil;
+    for (const mt of model.materials) {
+      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? 0x333333 : 0x000000);
+      mt.emissiveIntensity = flash ? 0.8 : windup > 0 ? windup : 1;
+    }
+
+    // Per-type touches.
+    switch (m.type) {
+      case 'mimic': {
+        const lid = model.extra as THREE.Object3D;
+        const tongue = lid.userData.tongue as THREE.Object3D;
+        const open = m.mode !== 'dormant';
+        lid.rotation.x = open ? -0.5 - Math.abs(Math.sin(t * 9)) * 0.5 : 0;
+        tongue.visible = open;
+        break;
+      }
+      case 'bomb_beetle': {
+        const spark = model.extra as THREE.Mesh;
+        spark.visible = m.mode === 'fuse' ? Math.floor(t * 20) % 2 === 0 : Math.floor(t * 6) % 3 !== 0;
+        break;
+      }
+      case 'shaman':
+      case 'fire_imp':
+        (model.extra as THREE.Object3D).scale.setScalar(1 + Math.sin(t * 6 + i) * 0.15);
+        break;
+      case 'troll':
+        (model.extra as THREE.Object3D).rotation.x = m.mode === 'windup' ? 0.9 - windup * 1.6 : 0.9;
+        break;
+      default:
+        break;
+    }
+
+    // HP bar above wounded monsters.
+    v.hpBar.visible = m.hp < m.maxHp;
+    if (v.hpBar.visible) {
+      v.hpBar.position.set(mx, model.height + 0.25, my);
+      v.hpBar.quaternion.copy(this.camera.quaternion);
+      v.hpFill.scale.x = Math.max(0.001, m.hp / m.maxHp);
+    }
+
+    v.zzz.visible = m.asleep && !m.aware;
+    if (v.zzz.visible) v.zzz.position.set(mx + 0.25, model.height + 0.3 + Math.sin(t * 2 + i) * 0.08, my);
+
+    // Fire imps show where their fireball will land.
+    if (def.behaviour.kind === 'lobber') {
+      if (!v.telegraph) {
+        v.telegraph = new THREE.Mesh(
+          new THREE.RingGeometry(def.behaviour.blastRadius * 0.85, def.behaviour.blastRadius, 32),
+          new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        v.telegraph.rotation.x = -Math.PI / 2;
+        this.scene.add(v.telegraph);
+      }
+      const show = m.mode === 'windup' || this.sim.projectiles.some((p) => p.kind === 'fireball' && p.tx === m.aimX && p.ty === m.aimY);
+      v.telegraph.visible = show;
+      if (show) {
+        v.telegraph.position.set(m.aimX, 0.03, m.aimY);
+        (v.telegraph.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.abs(Math.sin(t * 10)) * 0.4;
+      }
     }
   }
 
-  private updateCoins(t: number, dt: number): void {
-    const h = this.hero.root.position;
-    this.coins = this.coins.filter((c) => {
-      const age = t - c.born;
-      if (age < 0.45) {
-        c.vy -= 12 * dt;
-        c.mesh.position.x += c.vx * dt;
-        c.mesh.position.y = Math.max(0.05, c.mesh.position.y + c.vy * dt);
-        c.mesh.position.z += c.vz * dt;
-      } else {
-        // Fly to the hero: gold is collected automatically.
-        c.mesh.position.lerp(new THREE.Vector3(h.x, 0.8, h.z), Math.min(1, dt * 10));
+  private renderTrap(tr: TrapState, v: TrapView, dt: number): void {
+    const t = this.time;
+    const sim = this.sim;
+    const model = v.model;
+    const b = TRAPS[tr.type].behaviour;
+    if (tr.mode === 'gone') {
+      const k = v.goneAt >= 0 ? Math.min(1, (t - v.goneAt) / 0.25) : 1;
+      model.root.scale.setScalar(Math.max(0.001, 1 - k));
+      if (k >= 1) model.root.visible = false;
+      return;
+    }
+    switch (b.kind) {
+      case 'spikes': {
+        const period = ticks(b.upTime) + ticks(b.downTime);
+        const up = (sim.tick + tr.phase) % period < ticks(b.upTime);
+        const soon = !up && (sim.tick + 5 + tr.phase) % period < ticks(b.upTime);
+        const target = up ? 0 : soon ? -0.32 : -0.5;
+        const spikes = model.part as THREE.Object3D;
+        spikes.position.y += (target - spikes.position.y) * Math.min(1, dt * (up ? 30 : 12));
+        break;
       }
-      c.mesh.rotation.y += dt * 10;
-      if (age > 0.9) {
-        this.scene.remove(c.mesh);
+      case 'flamethrower': {
+        const period = ticks(b.onTime) + ticks(b.offTime);
+        const phase = (sim.tick + tr.phase) % period;
+        const on = phase < ticks(b.onTime);
+        const warming = !on && phase > period - ticks(0.4);
+        const flame = model.part as THREE.Mesh;
+        flame.visible = on || warming;
+        const len = Math.max(0.3, tr.flameTiles.length);
+        const flick = 1 + Math.sin(t * 40) * 0.08;
+        flame.scale.set(warming ? 0.3 : flick, warming ? 0.6 : len + 0.2, warming ? 0.3 : flick);
+        break;
+      }
+      case 'slime': {
+        const bubbles = model.part as THREE.Object3D;
+        bubbles.children.forEach((c, i) => (c.position.y = 0.04 + Math.abs(Math.sin(t * 2 + i * 1.3)) * 0.06));
+        break;
+      }
+      case 'barricade': {
+        const group = model.part as THREE.Object3D;
+        group.position.x = t - v.hitAt < 0.15 ? Math.sin(t * 80) * 0.05 : 0;
+        group.rotation.z = (1 - tr.hp / b.hp) * 0.25;
+        break;
+      }
+      case 'wheel': {
+        const holder = model.part as THREE.Object3D;
+        const wheel = model.part2 as THREE.Object3D;
+        const sign = tr.dirX + tr.dirY;
+        holder.position.z = tr.wheelPos * sign;
+        wheel.rotation.set(0, Math.PI / 2, -tr.wheelPos * 2 * sign);
+        break;
+      }
+      case 'arrow': {
+        const k = Math.min(1, (t - v.firedAt) / 0.2);
+        (model.part as THREE.Object3D).position.z = -(1 - k) * 0.12;
+        break;
+      }
+      case 'beartrap': {
+        const closed = tr.mode === 'cooldown';
+        for (const jaw of (model.part as THREE.Object3D).children) {
+          const side = jaw.userData.side as number;
+          const target = closed ? -side * 1.3 : 0;
+          jaw.rotation.x += (target - jaw.rotation.x) * Math.min(1, dt * (closed ? 40 : 4));
+        }
+        break;
+      }
+      case 'barrel': {
+        const fuse = tr.mode === 'fuse';
+        (model.part2 as THREE.Object3D).visible = fuse && Math.floor(t * 20) % 2 === 0;
+        (model.part as THREE.Object3D).position.x = fuse ? Math.sin(t * 60) * 0.03 : 0;
+        break;
+      }
+    }
+  }
+
+  private renderProjectiles(alpha: number): void {
+    const alive = new Set<number>();
+    for (const p of this.sim.projectiles) {
+      alive.add(p.id);
+      let obj = this.projectiles.get(p.id);
+      if (!obj) {
+        obj = createProjectile(p.kind);
+        this.scene.add(obj);
+        this.projectiles.set(p.id, obj);
+      }
+      const prev = this.prevProjectiles.get(p.id) ?? { x: p.x, y: p.y };
+      const x = prev.x + (p.x - prev.x) * alpha;
+      const y = prev.y + (p.y - prev.y) * alpha;
+      // Fireballs arc down onto their target; arrows fly flat at chest height.
+      const height = p.kind === 'fireball' ? 0.4 + Math.min(1.8, Math.hypot(p.tx - x, p.ty - y) * 0.4) : 0.8;
+      obj.position.set(x, height, y);
+      obj.rotation.y = Math.atan2(p.vx, p.vy);
+    }
+    for (const [id, obj] of this.projectiles) {
+      if (!alive.has(id)) {
+        this.scene.remove(obj);
+        this.projectiles.delete(id);
+      }
+    }
+  }
+
+  // ----------------------------------------------------------- effects
+
+  private addEffect(obj: THREE.Object3D, life: number, update: (k: number) => void): void {
+    this.scene.add(obj);
+    this.effects.push({ obj, born: this.time, life, update });
+  }
+
+  private updateEffects(t: number): void {
+    this.effects = this.effects.filter((e) => {
+      const k = (t - e.born) / e.life;
+      if (k >= 1) {
+        this.scene.remove(e.obj);
         return false;
       }
+      e.update(k);
       return true;
     });
+  }
+
+  private spawnExplosion(x: number, y: number, radius: number): void {
+    const material = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, depthWrite: false });
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), material);
+    ball.position.set(x, 0.4, y);
+    this.addEffect(ball, 0.45, (k) => {
+      ball.scale.setScalar(radius * (0.3 + k * 0.9));
+      material.opacity = 0.85 * (1 - k);
+      material.color.setHSL(0.09 - k * 0.07, 1, 0.6 - k * 0.3);
+    });
+    this.spawnRing(x, y, 0xffc070, radius, 0.4);
+    this.flash.position.set(x, 1.5, y);
+    this.flashUntil = this.time + 0.2;
+  }
+
+  private spawnRing(x: number, y: number, color: number, radius: number, life: number): void {
+    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), material);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.05, y);
+    this.addEffect(ring, life, (k) => {
+      ring.scale.setScalar(radius * (0.4 + k * 0.8));
+      material.opacity = 0.8 * (1 - k);
+    });
+  }
+
+  private spawnDebris(x: number, y: number): void {
+    for (let i = 0; i < 6; i++) {
+      const piece = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.08), mat(0x8a5a2b));
+      const a = i * 1.05;
+      const vx = Math.cos(a) * 2;
+      const vz = Math.sin(a) * 2;
+      this.addEffect(piece, 0.6, (k) => {
+        piece.position.set(x + vx * k, 0.5 + 2.5 * k - 5 * k * k, y + vz * k);
+        piece.rotation.set(k * 8, k * 5, 0);
+      });
+    }
+  }
+
+  private spawnCoins(x: number, y: number, count: number): void {
+    for (let i = 0; i < count + 2; i++) {
+      const coin = createCoin();
+      const a = (i / (count + 2)) * Math.PI * 2;
+      const vx = Math.cos(a) * 1.2;
+      const vz = Math.sin(a) * 1.2;
+      coin.position.set(x, 0.4, y);
+      this.addEffect(coin, 0.9, (k) => {
+        if (k < 0.5) {
+          const s = k * 0.9;
+          coin.position.set(x + vx * s, 0.4 + 3 * s - 6 * s * s, y + vz * s);
+        } else {
+          // Fly to the hero: gold is collected automatically.
+          const hp = this.hero.root.position;
+          coin.position.lerp(new THREE.Vector3(hp.x, 0.8, hp.z), 0.25);
+        }
+        coin.rotation.y = k * 20;
+      });
+    }
   }
 
   private spawnGhost(): void {
     const ghost = this.hero.root.clone(true);
+    const ghostMat = new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.45, depthWrite: false });
     ghost.traverse((o) => {
       if (o instanceof THREE.Mesh) {
-        o.material = new THREE.MeshBasicMaterial({ color: 0x9cc8ff, transparent: true, opacity: 0.45, depthWrite: false });
+        o.material = ghostMat;
         o.castShadow = false;
       }
     });
-    this.scene.add(ghost);
-    this.ghosts.push({ mesh: ghost, born: this.time });
+    this.addEffect(ghost, 0.3, (k) => (ghostMat.opacity = 0.45 * (1 - k)));
   }
 
-  private updateGhosts(t: number): void {
-    this.ghosts = this.ghosts.filter((g) => {
-      const age = t - g.born;
-      g.mesh.traverse((o) => {
-        if (o instanceof THREE.Mesh) (o.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.45 - age * 1.5);
-      });
-      if (age > 0.3) {
-        this.scene.remove(g.mesh);
-        return false;
-      }
-      return true;
-    });
-  }
+  // ------------------------------------------------------------- utils
 
   /** Screen point → world tile position on the floor, or null. */
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null {
@@ -410,13 +705,17 @@ export class RaidRenderer {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Frees GPU memory for this raid's scene (the WebGL context is kept). */
+  /** Frees GPU memory for this raid's scene (the WebGL context and shared geometries are kept). */
   dispose(): void {
     this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh || o instanceof THREE.InstancedMesh) {
-        o.geometry.dispose();
+      if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
+        // Sprites share one built-in geometry, so only meshes free theirs.
+        if (o instanceof THREE.Mesh && !isSharedGeometry(o.geometry)) o.geometry.dispose();
         const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) m.dispose();
+        for (const m of mats) {
+          (m as THREE.MeshBasicMaterial).map?.dispose();
+          m.dispose();
+        }
       }
     });
     this.scene.clear();
