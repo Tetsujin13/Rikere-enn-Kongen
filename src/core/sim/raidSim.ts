@@ -4,19 +4,21 @@
 // state, the server can replay it, and the bot/AI validation can run it headless.
 
 import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } from '../castleMap';
-import { CLASSES, ELITE, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, POTIONS, TRAPS } from '../content';
+import { ELITE, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, TRAPS } from '../content';
+import { defaultLoadout, type Loadout } from '../hero/hero';
 import { createRng, hashString, type Rng } from '../rng';
 import { computeStars, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
 import type { Castle, ClassId, ProfileType } from '../types';
 import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
 import { stepHero } from './heroLogic';
+import { stepStrikes } from './abilityLogic';
 import type { TickInput } from './input';
 import { stepMonsters } from './monsterLogic';
 import { stepProjectiles } from './projectileLogic';
-import type { HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+import type { GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 import { initTrap, stepTraps } from './trapLogic';
 
-export type { HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+export type { GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 
 export interface RaidOptions {
   seed: number;
@@ -26,6 +28,8 @@ export interface RaidOptions {
   startRoom?: number;
   /** Override the time limit (the owner's validation run gets more time). */
   timeLimitSeconds?: number;
+  /** The hero's loadouts (second = dual spec). Without it: the class's plain loadout. */
+  loadouts?: Loadout[];
 }
 
 export interface RaidOutcome extends StarResult {
@@ -35,6 +39,12 @@ export interface RaidOutcome extends StarResult {
   targetTimeMs: number;
   timeLimitMs: number;
   classId: ClassId;
+  /** For XP: build points of everything killed, the boss, chests opened. */
+  killedBp: number;
+  bossKilled: boolean;
+  chestsOpened: number;
+  /** Specs used (dual spec swaps). */
+  specsUsed: number[];
 }
 
 const FLOW_REFRESH_TICKS = 5;
@@ -53,6 +63,9 @@ export class RaidSim {
   status: RaidStatus = 'running';
   deaths = 0;
   roomGold = 0;
+  chestsOpened = 0;
+  private specsUsed = new Set<number>([0]);
+  strikes: GroundStrike[] = [];
   hero: HeroState;
   monsters: MonsterState[];
   traps: TrapState[];
@@ -80,21 +93,30 @@ export class RaidSim {
     this.grid = { width, height, walk: this.baseWalk.slice(), sight: sightMask(this.map.tiles) };
     this.blockerAt = new Int16Array(width * height);
 
-    const cls = CLASSES[options.classId ?? 'knight'];
+    const loadouts = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? 'knight')];
+    const lo = loadouts[0] as Loadout;
     const start = options.startRoom !== undefined ? this.roomStart(options.startRoom) : this.map.heroStart;
     this.hero = {
-      classId: cls.id,
+      classId: lo.classId,
       x: start.x,
       y: start.y,
       fx: 0,
       fy: -1,
-      hp: cls.maxHp,
-      maxHp: cls.maxHp,
+      hp: lo.stats.maxHp,
+      maxHp: lo.stats.maxHp,
       attackCooldown: 0,
       swingTicks: 0,
-      skillCooldown: 0,
       whirlTicks: 0,
       whirlHitsDone: 0,
+      whirl: null,
+      charge: null,
+      loadouts,
+      spec: 0,
+      kraft: lo.stats.kraftMax,
+      abilityCooldowns: lo.actives.map(() => 0),
+      buffs: [],
+      swapTicks: 0,
+      lastHurtTick: -1000,
       dashCooldown: 0,
       dashTicks: 0,
       dashX: 0,
@@ -105,7 +127,7 @@ export class RaidSim {
       room: this.roomAt(start.x, start.y),
       checkpointX: start.x,
       checkpointY: start.y,
-      potions: POTIONS.perRaid,
+      potions: lo.stats.potions,
       potionCooldown: 0,
       slowTicks: 0,
       rootTicks: 0,
@@ -191,6 +213,8 @@ export class RaidSim {
     this.separateBodies();
     stepTraps(this, events);
     stepProjectiles(this, events);
+    stepStrikes(this, events);
+    for (const e of events) if (e.type === 'chestOpened') this.chestsOpened++;
     this.checkEnd(events);
     return events;
   }
@@ -205,6 +229,10 @@ export class RaidSim {
       targetTimeMs: this.targetTimeMs,
       timeLimitMs: this.timeLimitMs,
       classId: this.hero.classId,
+      killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === 'dead' && !m.reserve ? MONSTERS[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
+      bossKilled: this.monsters.some((m) => m.boss && m.mode === 'dead'),
+      chestsOpened: this.chestsOpened,
+      specsUsed: [...this.specsUsed].sort(),
     };
   }
 
@@ -212,7 +240,7 @@ export class RaidSim {
   stateHash(): number {
     const h = this.hero;
     const parts: (number | string | boolean)[] = [this.tick, this.status, this.deaths, this.roomGold, this.rng.state()];
-    parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.skillCooldown, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+    parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.abilityCooldowns.join(','), h.kraft, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
     for (const m of this.monsters) {
       parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','));
     }
@@ -303,6 +331,13 @@ export class RaidSim {
   damageHero(amount: number, source: 'monster' | 'trap' | 'blast', events: SimEvent[]): boolean {
     const h = this.hero;
     if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
+    const armor = this.heroArmor();
+    if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
+    h.lastHurtTick = this.tick;
+    if (h.swapTicks > 0) {
+      h.swapTicks = 0;
+      events.push({ type: 'swapInterrupted' });
+    }
     h.hp = Math.max(0, h.hp - amount);
     h.invulnerableTicks = ticks(HURT_INVULNERABLE);
     events.push({ type: 'heroHit', amount, source });
@@ -311,7 +346,10 @@ export class RaidSim {
       h.respawnTicks = ticks(RULES.respawnDelaySeconds);
       h.dashTicks = 0;
       h.whirlTicks = 0;
+      h.whirl = null;
+      h.charge = null;
       h.rootTicks = 0;
+      h.buffs = [];
       this.deaths++;
       events.push({ type: 'heroDied' });
     }
@@ -353,7 +391,7 @@ export class RaidSim {
     if (m.hp === 0) {
       m.mode = 'dead';
       m.chargeTicks = 0;
-      const gold = def.goldDrop * (m.elite ? ELITE.goldFactor : 1);
+      const gold = Math.floor(def.goldDrop * (m.elite ? ELITE.goldFactor : 1) * this.loadout.stats.goldFind);
       this.roomGold += gold;
       events.push({ type: 'monsterDied', id: m.id, gold });
       if (m.boss && !this.sealed) events.push({ type: 'vaultOpened' });
@@ -367,6 +405,58 @@ export class RaidSim {
     m.asleep = false;
     this.alert(m, events);
     return dealt;
+  }
+
+  // ---------------------------------------------------------- hero numbers
+
+  get loadout(): Loadout {
+    return this.hero.loadouts[this.hero.spec] as Loadout;
+  }
+
+  /** Sum of a stat over active buffs. */
+  buffSum(key: 'damage' | 'attackSpeed' | 'speed' | 'armor'): number {
+    let s = 0;
+    for (const b of this.hero.buffs) s += b.mods[key] ?? 0;
+    return s;
+  }
+
+  heroArmor(): number {
+    return Math.min(0.75, this.loadout.stats.armor + this.buffSum('armor'));
+  }
+
+  heroSpeed(): number {
+    return this.loadout.stats.speed * (1 + this.buffSum('speed'));
+  }
+
+  heroAttackSpeed(): number {
+    return this.loadout.stats.attackSpeedMult + this.buffSum('attackSpeed');
+  }
+
+  /** Damage for a hero blow: power, buffs and maybe a critical hit. */
+  heroPower(base: number, spell: boolean): { amount: number; crit: boolean } {
+    const st = this.loadout.stats;
+    const mult = spell ? st.spellPower + this.buffSum('damage') : st.damageMult + this.buffSum('damage');
+    let amount = base * mult;
+    let crit = false;
+    if (st.crit > 0 && this.rng.next() < st.crit) {
+      amount *= st.critMult;
+      crit = true;
+    }
+    return { amount: Math.round(amount * 10) / 10, crit };
+  }
+
+  /** A hero blow landing (final amount): lifesteal and crit marks. */
+  heroDamageMonster(m: MonsterState, amount: number, fromX: number, fromY: number, events: SimEvent[], crit = false, ignoreShield = false): number {
+    const dealt = this.damageMonster(m, amount, fromX, fromY, events, ignoreShield);
+    if (crit && dealt > 0) events.push({ type: 'crit', id: m.id });
+    const ls = this.loadout.stats.lifesteal;
+    const h = this.hero;
+    if (ls > 0 && dealt > 0 && !h.dead && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + dealt * ls);
+    return dealt;
+  }
+
+  markSpecUsed(spec: number): void {
+    this.specsUsed.add(spec);
   }
 
   revealMimic(m: MonsterState, events: SimEvent[]): void {

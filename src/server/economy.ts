@@ -16,6 +16,7 @@ import {
   type UnlockId,
 } from '../core/economy';
 import type { RaidOutcome } from '../core/sim/raidSim';
+import { DUAL_SPEC_COST, TALENT_RESET_COST, xpForLevel } from '../core/hero/hero';
 import type { Castle } from '../core/types';
 
 export interface EconomyRow {
@@ -26,6 +27,8 @@ export interface EconomyRow {
   mineCollectedAt: number;
   shieldUntil: number | null;
   imported: boolean;
+  xp: number;
+  dualSpec: boolean;
 }
 
 export interface EconomyPatch {
@@ -36,6 +39,8 @@ export interface EconomyPatch {
   mineCollectedAt?: number;
   shieldUntil?: number;
   imported?: boolean;
+  xpDelta?: number;
+  dualSpec?: boolean;
 }
 
 export interface EconomyDb {
@@ -61,10 +66,12 @@ export type EconomyRequest =
   | { playerId: string; action: 'collect' }
   | { playerId: string; action: 'upgrade-heart' }
   | { playerId: string; action: 'unlock'; id: UnlockId }
-  | { playerId: string; action: 'import'; gold: number; heartLevel: number; castle: Castle };
+  | { playerId: string; action: 'buy-dual-spec' }
+  | { playerId: string; action: 'reset-talents' }
+  | { playerId: string; action: 'import'; gold: number; heartLevel: number; castle: Castle; xp?: number };
 
 /** Offline progress may be brought along once, within reason. */
-export const IMPORT_LIMITS = { gold: 5000, heartLevel: 3 };
+export const IMPORT_LIMITS = { gold: 5000, heartLevel: 3, xp: xpForLevel(8) };
 
 export async function economyAction(db: EconomyDb, accountId: string, req: EconomyRequest, now: number): Promise<EconomyRow> {
   if ((await db.playerAccount(req.playerId)) !== accountId) throw new EconomyError('forbidden', 'Ikke din spiller.');
@@ -94,11 +101,21 @@ export async function economyAction(db: EconomyDb, accountId: string, req: Econo
       if (problem === 'gold') throw new EconomyError('not-enough', `Du trenger ${UNLOCKS[req.id].gold} gull.`);
       return db.applyEconomy(req.playerId, { goldDelta: -UNLOCKS[req.id].gold, addUnlock: req.id });
     }
+    case 'buy-dual-spec': {
+      if (eco.dualSpec) return eco;
+      if (eco.gold < DUAL_SPEC_COST) throw new EconomyError('not-enough', `Du trenger ${DUAL_SPEC_COST} gull.`);
+      return db.applyEconomy(req.playerId, { goldDelta: -DUAL_SPEC_COST, dualSpec: true });
+    }
+    case 'reset-talents': {
+      if (eco.gold < TALENT_RESET_COST) throw new EconomyError('not-enough', `Du trenger ${TALENT_RESET_COST} gull.`);
+      return db.applyEconomy(req.playerId, { goldDelta: -TALENT_RESET_COST });
+    }
     case 'import': {
       if (eco.imported) return eco;
       const gold = Math.max(0, Math.min(IMPORT_LIMITS.gold, Math.floor(req.gold)));
       const heart = Math.max(eco.heartLevel, Math.min(IMPORT_LIMITS.heartLevel, MAX_HEART_LEVEL, Math.floor(req.heartLevel)));
-      let row = await db.applyEconomy(req.playerId, { goldDelta: gold, heartLevel: heart, imported: true });
+      const xp = Math.max(0, Math.min(IMPORT_LIMITS.xp, Math.floor(req.xp ?? 0)));
+      let row = await db.applyEconomy(req.playerId, { goldDelta: gold, heartLevel: heart, imported: true, xpDelta: xp });
       for (const id of grandfatheredUnlocks(req.castle)) {
         if (!row.unlocks.includes(id) && UNLOCKS[id].heart <= heart) row = await db.applyEconomy(req.playerId, { addUnlock: id });
       }

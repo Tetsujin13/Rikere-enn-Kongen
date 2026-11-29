@@ -114,12 +114,20 @@ do $$ begin
     raise exception 'heart update should fail';
   exception when insufficient_privilege then null; end;
   begin
+    update players set xp = 99999;
+    raise exception 'xp update should fail';
+  exception when insufficient_privilege then null; end;
+  begin
     perform apply_economy((select id from players where name = 'Anna'), 1000);
     raise exception 'client apply_economy should fail';
   exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 select gold from apply_economy((select id from players where name = 'Anna'), 500, 3, 2, 'troll');
+select xp from apply_economy((select id from players where name = 'Anna'), xp_delta => 120, set_dual_spec => true);
+do $$ begin
+  if (select xp from players where name = 'Anna') <> 120 or not (select dual_spec from players where name = 'Anna') then raise exception 'xp/dual spec not applied'; end if;
+end $$;
 do $$ begin
   begin
     perform apply_economy((select id from players where name = 'Anna'), -501);

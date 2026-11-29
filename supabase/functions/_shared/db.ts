@@ -31,6 +31,7 @@ const raid = (r: Row) => ({
   classId: r.class_id,
   status: r.status,
   startedAt: Date.parse(r.started_at),
+  loadouts: r.loadouts ?? null,
 });
 
 const eco = (r: Row) => ({
@@ -41,6 +42,8 @@ const eco = (r: Row) => ({
   mineCollectedAt: Date.parse(r.mine_collected_at),
   shieldUntil: r.shield_until ? Date.parse(r.shield_until) : null,
   imported: r.imported,
+  xp: Number(r.xp ?? 0),
+  dualSpec: !!r.dual_spec,
 });
 
 export class SupabaseRaidDb {
@@ -75,6 +78,7 @@ export class SupabaseRaidDb {
         seed: row.seed,
         profile_type: row.profileType,
         class_id: row.classId,
+        loadouts: row.loadouts ?? null,
       })
       .select('*')
       .single();
@@ -129,6 +133,8 @@ export class SupabaseRaidDb {
       mine_at: p.mineCollectedAt ? new Date(p.mineCollectedAt).toISOString() : null,
       shield: p.shieldUntil ? new Date(p.shieldUntil).toISOString() : null,
       mark_imported: p.imported ?? null,
+      xp_delta: p.xpDelta ?? 0,
+      set_dual_spec: p.dualSpec ?? null,
     });
     if (error) throw Object.assign(new Error('Ikke nok gull.'), { code: 'not-enough' });
     return eco(data as Row);

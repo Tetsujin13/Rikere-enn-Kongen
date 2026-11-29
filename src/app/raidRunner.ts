@@ -1,6 +1,7 @@
 // Runs one raid in the shared canvas: fixed-step simulation, renderer, HUD
 // and controls. The React UI starts it and gets the outcome back.
 
+import { CLASS_IDS } from '../core/types';
 import type * as THREE from 'three';
 import { Bot } from '../core/bot';
 import { TICK_SECONDS } from '../core/rules';
@@ -116,7 +117,7 @@ export class PreviewRunner {
   }
 
   private startRun(): void {
-    const sim = new RaidSim(this.castle(), { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId: Math.random() < 0.5 ? 'knight' : 'hunter' });
+    const sim = new RaidSim(this.castle(), { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId: CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)] ?? 'knight' });
     const view = new RaidRenderer(this.gl, sim);
     const bot = new Bot(sim);
     this.view = view;

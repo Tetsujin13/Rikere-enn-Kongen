@@ -48,7 +48,7 @@ export class Bot {
     if (dodge) return makeInput(dodge.x, dodge.y, 0, 0, { potion, dash: dodge.dash });
 
     // Fight the nearest awake monster that is close enough to matter.
-    let target: { x: number; y: number; dist: number; reach: number } | null = null;
+    let target: { x: number; y: number; dist: number; reach: number; boss?: boolean } | null = null;
     let near = 0;
     for (const m of sim.monsters) {
       if (m.mode === 'dead' || m.mode === 'dormant' || !m.aware) continue;
@@ -75,13 +75,24 @@ export class Bot {
     if (!target && boss && (boss.aware || h.room === boss.homeRoom)) {
       const dist = Math.hypot(boss.x - h.x, boss.y - h.y);
       const reach = ranged ? (pushing ? 2.5 : 6) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[boss.type].radius;
-      target = { x: boss.x, y: boss.y, dist, reach };
+      target = { x: boss.x, y: boss.y, dist, reach, boss: true };
     }
     if (target) {
       const ax = target.x - h.x;
       const ay = target.y - h.y;
       const inReach = target.dist <= target.reach * 0.9;
-      const skill = cls.skill.kind === 'whirl' ? near >= 2 : inReach;
+      // Abilities: area moves when crowded, the rest when in reach; heal when low.
+      const actives = sim.loadout.actives;
+      let ability = 0;
+      for (let i = 0; i < actives.length && ability === 0; i++) {
+        const a = actives[i]!;
+        if ((h.abilityCooldowns[i] ?? 0) > 0 || h.kraft < a.cost) continue;
+        const k = a.effect.kind;
+        const want =
+          k === 'whirl' || k === 'nova' ? near >= 2 || (target.boss && target.dist < 2.2) : k === 'heal' ? h.hp < h.maxHp * 0.5 : k === 'blink' ? false : k === 'buff' ? inReach : inReach;
+        if (want) ability = i + 1;
+      }
+      const skill = false;
       // Hunters back off when monsters get close; knights close in.
       const tooClose = ranged && !pushing && target.dist < 2.5;
       let mx = tooClose ? -ax : inReach ? 0 : ax;
@@ -103,7 +114,7 @@ export class Bot {
           my = step.y - h.y;
         }
       }
-      return makeInput(mx, my, ax, ay, { attack: inReach && clearShot && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y), skill, potion });
+      return makeInput(mx, my, ax, ay, { attack: inReach && clearShot && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y), skill, ability, potion });
     }
 
     // Walk towards the vault: around blockers if possible, through them if not.

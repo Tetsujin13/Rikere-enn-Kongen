@@ -5,6 +5,7 @@
 
 import { starterCastle } from '../core/building';
 import { grandfatheredUnlocks, STARTER_UNLOCKS } from '../core/economy';
+import { newHero, specClass, type HeroData } from '../core/hero/hero';
 import type { Castle, ClassId, ProfileType } from '../core/types';
 
 export interface RaidRecord {
@@ -33,6 +34,14 @@ export interface Profile {
   shieldUntil: number | null;
   /** Onboarding steps done. */
   tutorial: string[];
+  /** Level, equipment, abilities, talents, specs (M7). */
+  hero: HeroData;
+}
+
+/** The class follows the weapon in the active spec. */
+export function activeClass(p: Profile): Profile['classId'] {
+  const spec = p.hero.specs[p.hero.activeSpec] ?? p.hero.specs[0];
+  return spec ? specClass(p.hero, spec) : p.classId;
 }
 
 /** Fills in fields added after a profile was saved. */
@@ -46,6 +55,7 @@ function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'typ
     mineCollectedAt: Date.now(),
     shieldUntil: null,
     tutorial: [],
+    hero: newHero(p.classId ?? 'knight'),
     ...p,
   } as Profile;
 }
@@ -120,6 +130,7 @@ class Store {
       mineCollectedAt: Date.now(),
       shieldUntil: null,
       tutorial: [],
+      hero: newHero('knight'),
     };
     this.data = { ...this.data, profiles: [...this.data.profiles, profile], activeId: id };
     this.persist();
@@ -132,7 +143,15 @@ class Store {
   }
 
   update(id: string, change: (p: Profile) => Profile): void {
-    this.data = { ...this.data, profiles: this.data.profiles.map((p) => (p.id === id ? change(p) : p)) };
+    this.data = {
+      ...this.data,
+      profiles: this.data.profiles.map((p) => {
+        if (p.id !== id) return p;
+        const next = change(p);
+        // Keep classId in step with the weapon.
+        return { ...next, classId: activeClass(next) };
+      }),
+    };
     this.persist();
   }
 

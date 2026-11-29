@@ -7,6 +7,7 @@ import type { RaidOutcome } from '../core/sim/raidSim';
 import type { Castle, Validation } from '../core/types';
 import type { EconomyRow, RaidSettlement } from '../server/economy';
 import type { UnlockId } from '../core/economy';
+import type { HeroData, Loadout } from '../core/hero/hero';
 import { store, type Profile } from '../meta/store';
 
 export interface OnlineConfig {
@@ -67,6 +68,8 @@ export interface Ticket {
   seed: number;
   castle: Castle;
   timeLimitSeconds: number | null;
+  /** The server's build of your hero for this raid (it replays with these). */
+  loadouts?: Loadout[];
 }
 
 export interface FinishResult {
@@ -85,7 +88,7 @@ export interface LeaderRow {
   isMe: boolean;
 }
 
-export type EconomyCall = { action: 'state' } | { action: 'collect' } | { action: 'upgrade-heart' } | { action: 'unlock'; id: UnlockId };
+export type EconomyCall = { action: 'state' } | { action: 'collect' } | { action: 'upgrade-heart' } | { action: 'unlock'; id: UnlockId } | { action: 'buy-dual-spec' } | { action: 'reset-talents' };
 
 /** Copies the server's wallet into the local save. */
 export function mirrorEconomy(profileId: string, row: EconomyRow): void {
@@ -97,6 +100,8 @@ export function mirrorEconomy(profileId: string, row: EconomyRow): void {
     mineCollectedAt: row.mineCollectedAt,
     shieldUntil: row.shieldUntil,
     castle: { ...p.castle, heartLevel: row.heartLevel },
+    // The server keeps the real XP.
+    hero: { ...p.hero, xp: Math.max(p.hero.xp, row.xp ?? 0) },
   }));
 }
 
@@ -205,7 +210,7 @@ class Online {
     store.update(profile.id, (p) => ({ ...p, remoteId: data.id, friendCode: data.friend_code }));
     await this.pushCastle({ ...profile, remoteId: data.id });
     // Bring offline progress along (once, capped by the server).
-    const row = await this.invoke<EconomyRow>('economy', { playerId: data.id, action: 'import', gold: profile.gold, heartLevel: profile.castle.heartLevel, castle: profile.castle });
+    const row = await this.invoke<EconomyRow>('economy', { playerId: data.id, action: 'import', gold: profile.gold, heartLevel: profile.castle.heartLevel, castle: profile.castle, xp: profile.hero.xp });
     mirrorEconomy(profile.id, row);
     return data.id as string;
   }
@@ -277,7 +282,7 @@ class Online {
     return data as T;
   }
 
-  startRaid(body: { playerId: string; ownerId?: string; aiKey?: string; validate?: boolean }): Promise<Ticket> {
+  startRaid(body: { playerId: string; ownerId?: string; aiKey?: string; validate?: boolean; hero?: HeroData }): Promise<Ticket> {
     return this.invoke<Ticket>('start-raid', body);
   }
 

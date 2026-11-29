@@ -1,6 +1,7 @@
 // DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
-import { CLASSES, DASH, ELITE, MONSTERS } from '../core/content';
+import { CLASSES, ELITE, MONSTERS } from '../core/content';
+import { swapBlocked } from '../core/sim/abilityLogic';
 import { TICK_RATE } from '../core/rules';
 import type { RaidSim, SimEvent } from '../core/sim/raidSim';
 
@@ -35,13 +36,16 @@ export class Hud {
   private limitTarget = $('.limit-target');
   private banner = $('.banner');
   private dashCd = $('#btn-dash .cd');
-  private skillCd = $('#btn-skill .cd');
-  private skillLabel = $('#btn-skill .label');
   private potionCount = $('#btn-potion .count');
   private potionBtn = $<HTMLButtonElement>('#btn-potion');
-  private skillName = $('.skill-name');
-  private skillState = $('.skill-state');
   private dashState = $('.dash-state');
+  private kraftFill = $('.kraft-fill');
+  private kraftText = $('.kraft-text');
+  private abilityBar = $('.ability-bar');
+  private swapCast = $('.swap-cast');
+  private swapFill = $('.swap-fill');
+  private abilityButtons: { el: HTMLElement; cd: HTMLElement; slot: number }[] = [];
+  private swapButton: HTMLElement | null = null;
   private floaters = $('#floaters');
   private bossBar = $('.boss-bar');
   private bossName = $('.boss-name');
@@ -57,9 +61,45 @@ export class Hud {
     this.limitTarget.style.left = `${(sim.targetTimeMs / sim.timeLimitMs) * 100}%`;
     this.banner.classList.add('hidden');
     this.floaters.innerHTML = '';
-    const skill = CLASSES[sim.hero.classId].skill.name;
-    this.skillLabel.textContent = skill;
-    this.skillName.textContent = skill;
+    this.buildAbilityBar();
+  }
+
+  /** One button per active ability (keys 1–5), plus the spec swap with dual spec. */
+  private buildAbilityBar(): void {
+    const sim = this.sim;
+    this.abilityBar.innerHTML = '';
+    this.abilityButtons = [];
+    sim.loadout.actives.forEach((a, i) => {
+      const el = document.createElement('button');
+      el.className = `ability ${a.kind}`;
+      el.dataset.slot = String(i + 1);
+      el.title = a.name;
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = a.name;
+      const key = document.createElement('span');
+      key.className = 'key';
+      key.textContent = String(i + 1);
+      const cost = document.createElement('span');
+      cost.className = 'cost';
+      cost.textContent = a.cost > 0 ? String(a.cost) : '';
+      const cd = document.createElement('span');
+      cd.className = 'cd';
+      el.append(label, key, cost, cd);
+      this.abilityBar.append(el);
+      this.abilityButtons.push({ el, cd, slot: i });
+    });
+    this.swapButton = null;
+    if (sim.hero.loadouts.length > 1) {
+      const other = sim.hero.loadouts[sim.hero.spec === 0 ? 1 : 0]!;
+      const el = document.createElement('button');
+      el.className = 'ability swap';
+      el.dataset.swap = '';
+      el.title = 'Bytt spesialisering (X)';
+      el.innerHTML = `<span class="label">⇄ ${CLASSES[other.classId].name}</span><span class="key">X</span>`;
+      this.abilityBar.append(el);
+      this.swapButton = el;
+    }
   }
 
   handleEvents(events: SimEvent[]): void {
@@ -72,7 +112,7 @@ export class Hud {
           break;
         case 'monsterHit': {
           const m = sim.monsters[e.id];
-          if (m) this.float(m.x, m.y, e.blocked ? `${e.amount} blokkert` : `${e.amount}`, e.blocked ? 'blocked' : '');
+          if (m) this.float(m.x, m.y, e.blocked ? `${Math.round(e.amount)} blokkert` : `${Math.round(e.amount)}`, e.blocked ? 'blocked' : '');
           break;
         }
         case 'monsterDied': {
@@ -114,6 +154,24 @@ export class Hud {
         case 'vaultOpened':
           this.float(sim.map.vault.x, sim.map.vault.y, 'Seglet er brutt!', 'gold');
           break;
+        case 'heroHeal':
+          this.float(h.x, h.y, `+${e.amount}`, 'heal');
+          break;
+        case 'crit': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 0.6, 'Kritisk!', 'boss');
+          break;
+        }
+        case 'noKraft':
+          this.float(h.x, h.y - 0.5, 'Ikke nok Kraft', 'blocked');
+          break;
+        case 'swapped':
+          this.float(h.x, h.y - 0.6, CLASSES[e.classId].name, 'gold');
+          this.buildAbilityBar();
+          break;
+        case 'swapInterrupted':
+          this.float(h.x, h.y - 0.6, 'Byttet ble avbrutt', 'hurt');
+          break;
         default:
           break;
       }
@@ -123,9 +181,13 @@ export class Hud {
   update(): void {
     const sim = this.sim;
     const h = sim.hero;
-    const cls = CLASSES[h.classId];
+    const lo = sim.loadout;
     this.hpFill.style.width = `${(h.hp / h.maxHp) * 100}%`;
-    this.hpText.textContent = `${h.hp} / ${h.maxHp}`;
+    this.hpText.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
+    const usesKraft = lo.actives.some((a) => a.cost > 0);
+    this.kraftFill.parentElement?.classList.toggle('hidden', !usesKraft);
+    this.kraftFill.style.width = `${(h.kraft / lo.stats.kraftMax) * 100}%`;
+    this.kraftText.textContent = `${Math.floor(h.kraft)} Kraft`;
     this.gold.textContent = String(sim.roomGold);
     this.deaths.textContent = String(sim.deaths);
     this.potions.textContent = String(h.potions);
@@ -138,12 +200,19 @@ export class Hud {
     this.timer.classList.toggle('danger', sim.timeLimitMs - ms < 10_000);
     this.limitFill.style.width = `${Math.min(100, (ms / sim.timeLimitMs) * 100)}%`;
 
-    const dashTotal = DASH.cooldown * TICK_RATE;
-    const skillTotal = cls.skill.cooldown * TICK_RATE;
+    const dashTotal = lo.stats.dashCooldown * TICK_RATE;
     this.dashCd.style.height = `${(h.dashCooldown / dashTotal) * 100}%`;
-    this.skillCd.style.height = `${(h.skillCooldown / skillTotal) * 100}%`;
-    this.setState(this.skillState, h.skillCooldown);
     this.setState(this.dashState, h.dashCooldown);
+    for (const b of this.abilityButtons) {
+      const a = lo.actives[b.slot];
+      if (!a) continue;
+      const cd = h.abilityCooldowns[b.slot] ?? 0;
+      b.cd.style.height = `${(cd / (a.cooldown * TICK_RATE)) * 100}%`;
+      b.el.classList.toggle('no-kraft', h.kraft < a.cost);
+    }
+    if (this.swapButton) this.swapButton.classList.toggle('blocked', swapBlocked(sim) !== null);
+    this.swapCast.classList.toggle('hidden', h.swapTicks === 0);
+    if (h.swapTicks > 0) this.swapFill.style.width = `${(1 - h.swapTicks / (3 * TICK_RATE)) * 100}%`;
 
     this.updateBossBar();
 
