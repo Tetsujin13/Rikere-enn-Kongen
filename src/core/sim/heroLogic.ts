@@ -152,6 +152,7 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
   // Room change sets the respawn checkpoint.
   const room = sim.roomAt(h.x, h.y);
   if (room >= 0 && room !== h.room) {
+    sim.noteRoomChange(h.room);
     h.room = room;
     h.checkpointX = h.x;
     h.checkpointY = h.y;

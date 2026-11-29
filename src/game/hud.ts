@@ -182,6 +182,11 @@ export class Hud {
           if (m && lines) this.float(m.x, m.y - 1, lines[Math.floor(Math.random() * lines.length)]!, 'boss');
           break;
         }
+        case 'monsterReset': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x, m.y - 1, 'Full helse igjen!', 'boss');
+          break;
+        }
         case 'merchantMet':
           if (sim.merchant) this.float(sim.merchant.x, sim.merchant.y - 0.8, 'Gubben Gnom: «Psst! Kom innom etter raidet.»', 'gold');
           break;

@@ -1467,7 +1467,60 @@ var Bot = class {
 		tiles[vy * map.width + vx] = Tile.Floor;
 		this.toVault = floodDistances(walkMask(tiles), map.width, map.height, vx, vy);
 	}
+	/**
+	* Plays fair in guarded rooms: once inside a boss's or elite's room in a
+	* fight, it doesn't step back out (that would reset the fight anyway).
+	*/
 	input() {
+		this.dodging = false;
+		const raw = this.decide();
+		const sim = this.sim;
+		const h = sim.hero;
+		if (this.dodging || raw.moveX === 0 && raw.moveY === 0) return raw;
+		if (!sim.monsters.find((m) => (m.boss || m.elite) && m.mode !== "dead" && m.aware && m.homeRoom === h.room)) return raw;
+		const len = Math.hypot(raw.moveX, raw.moveY);
+		const look = .8;
+		if (sim.roomAt(h.x + raw.moveX / len * look, h.y + raw.moveY / len * look) === h.room) return raw;
+		const c = this.roomCentre(h.room);
+		return {
+			...raw,
+			...this.towards(c.x - h.x, c.y - h.y)
+		};
+	}
+	dodging = false;
+	centres = /* @__PURE__ */ new Map();
+	roomCentre(room) {
+		let c = this.centres.get(room);
+		if (!c) {
+			const { roomOf, width } = this.sim.map;
+			let sx = 0;
+			let sy = 0;
+			let n = 0;
+			for (let i = 0; i < roomOf.length; i++) {
+				if (roomOf[i] !== room) continue;
+				sx += i % width + .5;
+				sy += Math.floor(i / width) + .5;
+				n++;
+			}
+			c = n > 0 ? {
+				x: sx / n,
+				y: sy / n
+			} : {
+				x: this.sim.hero.x,
+				y: this.sim.hero.y
+			};
+			this.centres.set(room, c);
+		}
+		return c;
+	}
+	towards(dx, dy) {
+		const i = makeInput(dx, dy, 0, 0);
+		return {
+			moveX: i.moveX,
+			moveY: i.moveY
+		};
+	}
+	decide() {
 		const sim = this.sim;
 		const h = sim.hero;
 		if (h.dead || sim.status !== "running") return NO_INPUT;
@@ -1477,10 +1530,13 @@ var Bot = class {
 		const ranged = cls.attack.kind === "shot";
 		const potion = h.hp < h.maxHp * .35 && h.potions > 0;
 		const dodge = this.dodge();
-		if (dodge) return makeInput(dodge.x, dodge.y, 0, 0, {
-			potion,
-			dash: dodge.dash
-		});
+		if (dodge) {
+			this.dodging = true;
+			return makeInput(dodge.x, dodge.y, 0, 0, {
+				potion,
+				dash: dodge.dash
+			});
+		}
 		let target = null;
 		let near = 0;
 		for (const m of sim.monsters) {
@@ -1527,7 +1583,8 @@ var Bot = class {
 		if (target) {
 			const ax = target.x - h.x;
 			const ay = target.y - h.y;
-			const inReach = target.dist <= target.reach * .9;
+			const guard = sim.monsters.find((m) => (m.boss || m.elite) && m.mode !== "dead" && Math.abs(m.x - target.x) < 1e-9 && Math.abs(m.y - target.y) < 1e-9);
+			const inReach = !(!!guard && h.room !== guard.homeRoom) && target.dist <= target.reach * .9;
 			const actives = sim.loadout.actives;
 			let ability = 0;
 			for (let i = 0; i < actives.length && ability === 0; i++) {
@@ -4733,6 +4790,7 @@ function stepHero(sim, input, events) {
 	}
 	const room = sim.roomAt(h.x, h.y);
 	if (room >= 0 && room !== h.room) {
+		sim.noteRoomChange(h.room);
 		h.room = room;
 		h.checkpointX = h.x;
 		h.checkpointY = h.y;
@@ -4982,7 +5040,6 @@ function strike(sim, m, def, p, events) {
 		}
 	}
 }
-// src/core/sim/monsterLogic.ts
 function stepMonsters(sim, events) {
 	const h = sim.hero;
 	for (const m of sim.monsters) {
@@ -5004,10 +5061,26 @@ function stepMonsters(sim, events) {
 			if (m.boss && !h.dead && h.room === m.homeRoom || !h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) sim.alert(m, events);
 			continue;
 		}
-		if ((m.elite || m.boss) && h.room !== m.homeRoom && m.mode !== "windup" && m.mode !== "fuse" && m.chargeTicks === 0) {
+		const guarding = m.elite || m.boss;
+		const away = guarding && h.room !== m.homeRoom && sim.tick - sim.heroLeftRoomTick(m.homeRoom) >= ticks(2);
+		if (guarding && h.room !== m.homeRoom && m.mode !== "windup" && m.mode !== "fuse" && m.chargeTicks === 0) {
 			if (m.mode === "recover") m.mode = "chase";
 			if (Math.sqrt((m.spawnX - m.x) * (m.spawnX - m.x) + (m.spawnY - m.y) * (m.spawnY - m.y)) > .2) stepTo(sim, m, def, m.spawnX, m.spawnY, speedOf(m, def) * TICK_SECONDS);
 			if (m.attackCooldown > 0) m.attackCooldown--;
+			if (away && m.hp < m.maxHp) {
+				if (m.hp > 0 && !m.resetting) events.push({
+					type: "monsterReset",
+					id: m.id
+				});
+				m.resetting = true;
+				m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 10 * TICK_SECONDS);
+			}
+			if (m.hp >= m.maxHp && m.resetting) {
+				m.resetting = false;
+				m.enraged = false;
+				m.cooldowns = m.cooldowns.map(() => 0);
+				m.pattern = -1;
+			}
 			continue;
 		}
 		if (!h.dead && dist > 1e-4 && m.mode !== "windup" && m.chargeTicks === 0) turnTowards(m, dx / dist, dy / dist, b.kind === "guard" ? b.turnRate : 1);
@@ -5562,6 +5635,7 @@ var RaidSim = class {
 	roomGold = 0;
 	chestsOpened = 0;
 	specsUsed = /* @__PURE__ */ new Set([0]);
+	leftRoomAt = /* @__PURE__ */ new Map();
 	strikes = [];
 	/** The wandering merchant, if he's visiting this castle. */
 	merchant = null;
@@ -5669,7 +5743,8 @@ var RaidSim = class {
 				chargeX: 0,
 				chargeY: 0,
 				chargeHit: false,
-				reserve: false
+				reserve: false,
+				resetting: false
 			};
 		};
 		this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
@@ -5974,6 +6049,14 @@ var RaidSim = class {
 		const h = this.hero;
 		if (ls > 0 && dealt > 0 && !h.dead && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + dealt * ls);
 		return dealt;
+	}
+	/** Tick the hero last left this room (or never was in it: 0 counts as long ago). */
+	heroLeftRoomTick(room) {
+		return this.leftRoomAt.get(room) ?? -1e5;
+	}
+	/** Called by the hero logic on every room change. */
+	noteRoomChange(from) {
+		this.leftRoomAt.set(from, this.tick);
 	}
 	markSpecUsed(spec) {
 		this.specsUsed.add(spec);
