@@ -1,6 +1,6 @@
 // Home: your castle, your hero, and the castles you can raid.
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { castleBuildPoints, heartLimits, validationState } from '../core/building';
 import { demoCastleWithBoss } from '../core/castles/demo';
 import { CLASSES, MONSTERS } from '../core/content';
@@ -8,6 +8,7 @@ import { BOSS_IDS, type BossId, type Castle, type ClassId } from '../core/types'
 import { formatClock } from '../game/hud';
 import { store, type Profile } from '../meta/store';
 import { sfx } from '../game/sound';
+import { cachedDailyAi, dailyAiCastles, personalityOf, type DailyAi } from '../meta/aiCastles';
 import type { RaidPlan } from './App';
 
 interface Target {
@@ -15,6 +16,19 @@ interface Target {
   castle: Castle;
   owner: string;
   note: string;
+  tag?: string;
+}
+
+function Stars({ n }: { n: number }) {
+  return (
+    <span className="mini-stars">
+      {[1, 2, 3].map((i) => (
+        <span key={i} className={n >= i ? 'on' : 'off'}>
+          ★
+        </span>
+      ))}
+    </span>
+  );
 }
 
 export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: Profile; onEdit: () => void; onRaid: (p: RaidPlan) => void; onProfiles: () => void }) {
@@ -28,12 +42,33 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
   const state = validationState(castle);
   const limits = heartLimits(castle.heartLevel);
 
+  const aiLevel = Math.max(1, castle.heartLevel);
+  const [ai, setAi] = useState<DailyAi[] | null>(() => cachedDailyAi(aiLevel));
+  const [aiError, setAiError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    dailyAiCastles(aiLevel).then(
+      (list) => live && setAi(list),
+      () => live && setAiError(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, [aiLevel]);
   const targets: Target[] = [];
   for (const p of save.profiles) {
     if (p.id === profile.id) continue;
     if (validationState(p.castle).kind === 'needs-validation') continue;
-    targets.push({ key: p.id, castle: p.castle, owner: p.name, note: `Mål ${formatClock(p.castle.validation?.targetTimeMs ?? 60_000)}` });
+    targets.push({ key: `castle:${p.castle.id}`, castle: p.castle, owner: p.name, note: `Mål ${formatClock(p.castle.validation?.targetTimeMs ?? 60_000)}`, tag: 'Familie' });
   }
+  const aiTargets: Target[] = (ai ?? []).map((a) => ({
+    key: a.key,
+    castle: a.castle,
+    owner: a.owner,
+    note: `${personalityOf(a).title} · nivå ${a.level} · mål ${formatClock(a.castle.validation?.targetTimeMs ?? 60_000)}`,
+    tag: personalityOf(a).tagline,
+  }));
+  const record = (key: string) => profile.records?.[key];
 
   const setClass = (classId: ClassId) => store.update(profile.id, (p) => ({ ...p, classId }));
 
@@ -98,10 +133,13 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
 
         <section className="panel wide">
           <h2>Raid</h2>
+          <p className="dim small">Dagens AI-slott byttes ut ved midnatt. Alle på samme nivå får de samme slottene.</p>
           <div className="target-list">
             <div className="target">
               <div>
-                <b>Prøveborgen</b>
+                <b>
+                  Prøveborgen {record(`demo:${demoBoss}`) && <Stars n={record(`demo:${demoBoss}`)!.stars} />}
+                </b>
                 <small>Øvingsslott med alle monstre og feller</small>
                 <div className="boss-pick">
                   {BOSS_IDS.map((id) => (
@@ -115,25 +153,33 @@ export function HomeScreen({ profile, onEdit, onRaid, onProfiles }: { profile: P
                 className="go"
                 onClick={() => {
                   const c = demoCastleWithBoss(demoBoss);
-                  onRaid({ mode: 'raid', castle: c, title: `${c.name} · ${MONSTERS[demoBoss].name}`, returnTo: 'home' });
+                  onRaid({ mode: 'raid', castle: c, title: `${c.name} · ${MONSTERS[demoBoss].name}`, returnTo: 'home', recordKey: `demo:${demoBoss}` });
                 }}
               >
                 Raid
               </button>
             </div>
-            {targets.map((t) => (
-              <div className="target" key={t.key}>
-                <div>
-                  <b>{t.castle.name}</b>
-                  <small>
-                    {t.owner} · {t.note}
-                  </small>
+            {[...targets, ...aiTargets].map((t) => {
+              const rec = record(t.key);
+              return (
+                <div className="target" key={t.key}>
+                  <div>
+                    <b>
+                      {t.castle.name} {rec && <Stars n={rec.stars} />}
+                    </b>
+                    <small>
+                      {t.owner} · {t.note}
+                    </small>
+                    {t.tag && <small className="tag">{t.tag}</small>}
+                  </div>
+                  <button className="go" onClick={() => onRaid({ mode: 'raid', castle: t.castle, title: `${t.castle.name} (${t.owner})`, returnTo: 'home', recordKey: t.key })}>
+                    Raid
+                  </button>
                 </div>
-                <button className="go" onClick={() => onRaid({ mode: 'raid', castle: t.castle, title: `${t.castle.name} (${t.owner})`, returnTo: 'home' })}>
-                  Raid
-                </button>
-              </div>
-            ))}
+              );
+            })}
+            {!ai && !aiError && <p className="dim small">Dagens AI-slott bygges …</p>}
+            {aiError && <p className="dim small">AI-slottene kunne ikke bygges i dag.</p>}
             {targets.length === 0 && <p className="dim small">Flere spillere på samme enhet? Legg dem til under «bytt» – slottene deres dukker opp her når de er validert.</p>}
           </div>
         </section>

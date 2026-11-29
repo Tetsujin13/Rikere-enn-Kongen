@@ -4,13 +4,24 @@
 // (v2) to measure target times for AI castles.
 
 import { floodDistances, Tile, walkMask } from './castleMap';
-import { CLASSES, MONSTERS } from './content';
-import { hasLineOfSight, hasWalkLine } from './sim/geometry';
+import { CLASSES, HERO_RADIUS, MONSTERS, TRAPS } from './content';
+import { hasClearPath, hasLineOfSight } from './sim/geometry';
 import { makeInput, NO_INPUT, type TickInput } from './sim/input';
-import type { RaidSim } from './sim/raidSim';
+import type { MonsterState, RaidSim } from './sim/raidSim';
 
 export class Bot {
   private toVault: Int32Array;
+  /** Distances to the vault around current blockers (refreshed now and then). */
+  private live: Int32Array | null = null;
+  private liveTick = -999;
+  /** Livelock guard: when nothing gets hurt and the vault gets no closer, push in. */
+  private progressTick = 0;
+  private lastMonsterHp = -1;
+  private bestVaultDist = Number.MAX_SAFE_INTEGER;
+  private pushUntil = -1;
+  /** The monster we're fighting: chased for a while even out of sight, so we don't dither at corners. */
+  private engaged: MonsterState | null = null;
+  private engagedUntil = -1;
 
   constructor(private sim: RaidSim) {
     const { map } = sim;
@@ -27,6 +38,8 @@ export class Bot {
     const h = sim.hero;
     if (h.dead || sim.status !== 'running') return NO_INPUT;
     const cls = CLASSES[h.classId];
+    this.trackProgress();
+    const pushing = sim.tick < this.pushUntil;
     const ranged = cls.attack.kind === 'shot';
     const potion = h.hp < h.maxHp * 0.35 && h.potions > 0;
 
@@ -45,14 +58,23 @@ export class Bot {
       if (dist < 2.2) near++;
       const lookout = ranged ? 7 : 4;
       if (dist > lookout || !hasLineOfSight(sim.grid, h.x, h.y, m.x, m.y)) continue;
-      const reach = ranged ? 7 : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[m.type].radius;
+      const reach = ranged ? (pushing ? 2.2 : 7) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[m.type].radius;
       if (!target || dist < target.dist) target = { x: m.x, y: m.y, dist, reach };
+    }
+    if (target) {
+      const picked = sim.monsters.find((m) => m.x === target!.x && m.y === target!.y) ?? null;
+      this.engaged = picked;
+      this.engagedUntil = sim.tick + 40;
+    } else if (this.engaged && sim.tick < this.engagedUntil && this.engaged.mode !== 'dead' && this.engaged.mode !== 'dormant') {
+      const m = this.engaged;
+      const dist = Math.hypot(m.x - h.x, m.y - h.y);
+      if (dist < 10) target = { x: m.x, y: m.y, dist, reach: ranged ? (pushing ? 2.2 : 7) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[m.type].radius };
     }
     // The vault is sealed: go after the final boss wherever it is in its room.
     const boss = sim.boss;
     if (!target && boss && (boss.aware || h.room === boss.homeRoom)) {
       const dist = Math.hypot(boss.x - h.x, boss.y - h.y);
-      const reach = ranged ? 6 : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[boss.type].radius;
+      const reach = ranged ? (pushing ? 2.5 : 6) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[boss.type].radius;
       target = { x: boss.x, y: boss.y, dist, reach };
     }
     if (target) {
@@ -61,25 +83,36 @@ export class Bot {
       const inReach = target.dist <= target.reach * 0.9;
       const skill = cls.skill.kind === 'whirl' ? near >= 2 : inReach;
       // Hunters back off when monsters get close; knights close in.
-      const tooClose = ranged && target.dist < 2.5;
+      const tooClose = ranged && !pushing && target.dist < 2.5;
       let mx = tooClose ? -ax : inReach ? 0 : ax;
       let my = tooClose ? -ay : inReach ? 0 : ay;
       // Pillar or wall in the way: walk around it along the floor instead.
-      if (!tooClose && !inReach && !hasWalkLine(sim.grid, h.x, h.y, target.x, target.y)) {
+      if (!tooClose && !inReach && !hasClearPath(sim.grid, h.x, h.y, target.x, target.y, HERO_RADIUS)) {
         const step = this.stepTowards(target.x, target.y);
         if (step) {
           mx = step.x - h.x;
           my = step.y - h.y;
         }
       }
-      return makeInput(mx, my, ax, ay, { attack: inReach && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y), skill, potion });
+      // Shots need a clean line; otherwise step to a better angle.
+      const clearShot = !ranged || hasClearPath(sim.grid, h.x, h.y, target.x, target.y, 0.15);
+      if (ranged && inReach && !clearShot) {
+        const step = this.stepTowards(target.x, target.y);
+        if (step) {
+          mx = step.x - h.x;
+          my = step.y - h.y;
+        }
+      }
+      return makeInput(mx, my, ax, ay, { attack: inReach && clearShot && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y), skill, potion });
     }
 
-    // Walk towards the vault along the distance field.
+    // Walk towards the vault: around blockers if possible, through them if not.
     const w = sim.map.width;
     const cx = Math.floor(h.x);
     const cy = Math.floor(h.y);
-    const here = this.toVault[cy * w + cx] ?? -1;
+    const live = this.liveField();
+    const field = (live[cy * w + cx] ?? -1) >= 0 ? live : this.toVault;
+    const here = field[cy * w + cx] ?? -1;
     let bx = sim.map.vault.x;
     let by = sim.map.vault.y;
     let best = here;
@@ -90,7 +123,7 @@ export class Bot {
       [cx, cy + 1],
       [cx - 1, cy],
     ] as const) {
-      const d = this.toVault[ny * w + nx] ?? -1;
+      const d = field[ny * w + nx] ?? -1;
       if (d >= 0 && d < best) {
         best = d;
         bx = nx + 0.5;
@@ -98,19 +131,52 @@ export class Bot {
         nextTile = { x: nx, y: ny };
       }
     }
-    // A barricade or barrel in the way: break it from a distance if possible.
-    if (nextTile) {
-      for (let k = 0; k < 3; k++) {
+    // A barricade or barrel in the way: walk up and break it (shoot it from range).
+    if (nextTile && field === this.toVault) {
+      for (let k = 0; k < 4; k++) {
         const blocker = sim.blockerTrap(cx + (nextTile.x - cx) * (k + 1), cy + (nextTile.y - cy) * (k + 1));
         if (blocker && (blocker.type === 'barricade' || blocker.type === 'powder_barrel')) {
           const ax = blocker.tx + 0.5 - h.x;
           const ay = blocker.ty + 0.5 - h.y;
-          const backOff = blocker.type === 'powder_barrel' && !ranged;
-          return makeInput(backOff ? -ax : 0, backOff ? -ay : 0, ax, ay, { attack: !backOff || Math.sqrt(ax * ax + ay * ay) < 1.6, potion });
+          const d = Math.sqrt(ax * ax + ay * ay);
+          const reach = ranged ? 6 : 1.3;
+          const close = d <= reach;
+          return makeInput(close ? 0 : ax, close ? 0 : ay, ax, ay, { attack: close, potion });
         }
       }
     }
     return makeInput(bx - h.x, by - h.y, 0, 0, { potion });
+  }
+
+  private trackProgress(): void {
+    const sim = this.sim;
+    let hp = 0;
+    for (const m of sim.monsters) if (m.mode !== 'dead' && !m.reserve) hp += m.hp;
+    const w = sim.map.width;
+    const d = this.toVault[Math.floor(sim.hero.y) * w + Math.floor(sim.hero.x)] ?? -1;
+    if (hp !== this.lastMonsterHp || (d >= 0 && d < this.bestVaultDist) || sim.hero.dead) {
+      this.lastMonsterHp = hp;
+      if (d >= 0 && d < this.bestVaultDist) this.bestVaultDist = d;
+      this.progressTick = sim.tick;
+    }
+    if (sim.tick - this.progressTick > 120 && sim.tick >= this.pushUntil) {
+      this.pushUntil = sim.tick + 100;
+      this.progressTick = sim.tick;
+    }
+  }
+
+  private liveField(): Int32Array {
+    const sim = this.sim;
+    if (!this.live || sim.tick - this.liveTick >= 10) {
+      const { map } = sim;
+      const walk = sim.grid.walk.slice();
+      const vx = Math.floor(map.vault.x);
+      const vy = Math.floor(map.vault.y);
+      walk[vy * map.width + vx] = 1;
+      this.live = floodDistances(walk, map.width, map.height, vx, vy);
+      this.liveTick = sim.tick;
+    }
+    return this.live;
   }
 
   /** Centre of the next tile on the shortest walk to (x, y), or null. */
@@ -151,6 +217,15 @@ export class Bot {
       const d = Math.hypot(dx, dy) || 1;
       if (p && (p.kind === 'quake' || p.kind === 'slam') && d < p.radius + 1.2) return { x: dx / d, y: dy / d, dash: d < p.radius && boss.modeTicks < 6 };
       if (p && p.kind === 'charge') return { x: -boss.chargeY, y: boss.chargeX, dash: boss.modeTicks < 5 };
+    }
+    for (const t of sim.traps) {
+      if (t.mode !== 'fuse') continue;
+      const b = TRAPS[t.type].behaviour;
+      const blast = b.kind === 'barrel' ? b.blastRadius : 2;
+      const dx = h.x - (t.tx + 0.5);
+      const dy = h.y - (t.ty + 0.5);
+      const d = Math.hypot(dx, dy);
+      if (d < blast + 0.8) return d > 1e-3 ? { x: dx / d, y: dy / d, dash: d < blast } : { x: 1, y: 0, dash: true };
     }
     for (const p of sim.projectiles) {
       if (p.kind !== 'fireball') continue;

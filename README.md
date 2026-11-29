@@ -42,11 +42,12 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
     bossLogic.ts     final bosses: attack patterns, telegraphs, enrage, summons
     projectileLogic.ts
   building.ts      build points, heart levels, placement rules, soft/full change, validation
-  bot.ts           autopilot (tests now, AI-castle target times later)
+  bot.ts           autopilot: tests, demo mode, AI-castle target times
+  ai/              AI castle generator + personalities (Snørrklanen, Skyttergildet, …)
   castles/demo.ts  the M1 test castle
 src/game/          Three.js renderer, controls, HUD, sound (browser only)
 src/app/           raid runner (fixed-step loop around sim + renderer)
-src/meta/          local save: several player profiles on one device
+src/meta/          local save (several player profiles per device), daily AI castles (web worker)
 src/ui/            React screens: profiles, home, castle editor, result
 tests/             Vitest
 ```
@@ -70,3 +71,10 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   list, "Test fra rommet", validation by beating your own castle (your time becomes the target,
   monsters you skipped sleep), soft vs. full changes, share/import as text, and family
   castles on the same device show up as raid targets. Synthesised sound effects.
+- **M4 – AI castles:** done. A seeded generator lays out a path of rooms from the entrance to
+  the treasure plus side branches, fills them from one of five personalities' encounter lists
+  within the level's build points (elite + bonus chest in a side branch from level 2), and lets
+  the autopilot raid it as knight and hunter to set the target time. Four new castles a day,
+  the same for everyone on a level, built in a web worker. Best stars per castle are kept.
+  Tested on 1000 seeds. The autopilot got smarter (paths around blockers, breaks barricades
+  and barrels, no dithering at pillars) and bodies slide round doorway corners.

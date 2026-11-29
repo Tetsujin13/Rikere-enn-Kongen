@@ -56,8 +56,27 @@ export function moveBody(g: Grid, body: Body, dx: number, dy: number, r: number)
   const sx = dx / steps;
   const sy = dy / steps;
   for (let i = 0; i < steps; i++) {
-    if (sx !== 0 && !circleHitsWall(g, body.x + sx, body.y, r)) body.x += sx;
-    if (sy !== 0 && !circleHitsWall(g, body.x, body.y + sy, r)) body.y += sy;
+    let movedX = sx === 0;
+    let movedY = sy === 0;
+    if (sx !== 0 && !circleHitsWall(g, body.x + sx, body.y, r)) {
+      body.x += sx;
+      movedX = true;
+    }
+    if (sy !== 0 && !circleHitsWall(g, body.x, body.y + sy, r)) {
+      body.y += sy;
+      movedY = true;
+    }
+    // Corner snag (e.g. the edge of a doorway): slide towards the middle of
+    // the current tile so a body heading straight on slips through.
+    if (!movedY && Math.abs(sy) > Math.abs(sx)) {
+      const c = Math.floor(body.x) + 0.5;
+      const nudge = Math.sign(c - body.x) * Math.min(Math.abs(c - body.x), Math.abs(sy));
+      if (nudge !== 0 && !circleHitsWall(g, body.x + nudge, body.y, r)) body.x += nudge;
+    } else if (!movedX && Math.abs(sx) > Math.abs(sy)) {
+      const c = Math.floor(body.y) + 0.5;
+      const nudge = Math.sign(c - body.y) * Math.min(Math.abs(c - body.y), Math.abs(sx));
+      if (nudge !== 0 && !circleHitsWall(g, body.x, body.y + nudge, r)) body.y += nudge;
+    }
   }
 }
 
@@ -83,6 +102,19 @@ export function hasWalkLine(g: Grid, ax: number, ay: number, bx: number, by: num
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     if (!walkable(g, Math.floor(ax + dx * t), Math.floor(ay + dy * t))) return false;
+  }
+  return true;
+}
+
+/** Can a circle of radius r slide straight from a to b without touching a wall? */
+export function hasClearPath(g: Grid, ax: number, ay: number, bx: number, by: number, r: number): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  const steps = Math.max(1, Math.ceil(len / 0.2));
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (circleHitsWall(g, ax + dx * t, ay + dy * t, r)) return false;
   }
   return true;
 }

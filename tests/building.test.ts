@@ -119,6 +119,24 @@ describe('building rules', () => {
     expect(roomFits(c, { ...long, rotation: 90 })).toBe(true);
   });
 
+  it('notices unbreakable traps walling off the treasure', () => {
+    const c = starterCastle('p1', 'Testborg');
+    const wall: Castle = {
+      ...c,
+      rooms: c.rooms.map((r) =>
+        r.template === 'corridor'
+          ? { ...r, placements: [5, 6, 7].map((x) => ({ id: `a${x}`, kind: 'trap' as const, type: 'arrow_trap' as const, tile: { x, y: 2 } })) }
+          : r,
+      ),
+    };
+    expect(castleProblems(wall).some((p) => p.includes('sperrer veien'))).toBe(true);
+    const barricades: Castle = {
+      ...c,
+      rooms: c.rooms.map((r) => (r.template === 'corridor' ? { ...r, placements: [5, 6, 7].map((x) => ({ id: `b${x}`, kind: 'trap' as const, type: 'barricade' as const, tile: { x, y: 2 } })) } : r)),
+    };
+    expect(castleProblems(barricades)).toEqual([]);
+  });
+
   it('reports a castle without a treasure room', () => {
     const c = starterCastle('p1', 'Testborg');
     const broken: Castle = { ...c, rooms: c.rooms.filter((r) => r.template !== 'treasure') };

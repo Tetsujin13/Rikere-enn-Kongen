@@ -2,7 +2,7 @@
 // server: build points, room limits, placement rules, and whether a castle
 // still counts as validated after a change ("soft" vs "full" change).
 
-import { buildCastleMap, rotatedCells, rotateLocal, CASTLE_CELLS } from './castleMap';
+import { buildCastleMap, floodDistances, rotatedCells, rotateLocal, walkMask, CASTLE_CELLS, type CastleMap } from './castleMap';
 import { ELITE, MONSTERS, TRAPS } from './content';
 import { hashString } from './rng';
 import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES } from './rooms';
@@ -81,7 +81,9 @@ export function makeValidation(c: Castle, timeMs: number, killedPlacementIds: Se
 
 /** Everything wrong with a castle for its owner's heart level, in plain Norwegian. */
 export function castleProblems(c: Castle): string[] {
-  const problems = [...buildCastleMap(c).errors];
+  const map = buildCastleMap(c);
+  const problems = [...map.errors];
+  if (problems.length === 0 && trapsBlockVault(map)) problems.push('Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.');
   const limits = heartLimits(c.heartLevel);
   if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertnivå ${c.heartLevel}.`);
   const bp = castleBuildPoints(c);
@@ -91,6 +93,24 @@ export function castleProblems(c: Castle): string[] {
     if (why) problems.push(`${placementName(p)} i ${ROOM_TEMPLATES[r.template].name.toLowerCase()}: ${why}`);
   }
   return problems;
+}
+
+/** True if unbreakable blockers wall off the vault (barricades and barrels can be broken). */
+export function trapsBlockVault(map: CastleMap): boolean {
+  const walk = walkMask(map.tiles);
+  for (const t of map.traps) {
+    const b = TRAPS[t.type];
+    if (b.blocks && b.behaviour.kind !== 'barricade' && b.behaviour.kind !== 'barrel') walk[t.tile.y * map.width + t.tile.x] = 0;
+  }
+  const dist = floodDistances(walk, map.width, map.height, Math.floor(map.heroStart.x), Math.floor(map.heroStart.y));
+  const gx = Math.floor(map.vault.x);
+  const gy = Math.floor(map.vault.y);
+  return ![
+    [gx + 1, gy],
+    [gx - 1, gy],
+    [gx, gy + 1],
+    [gx, gy - 1],
+  ].some(([x, y]) => (dist[(y as number) * map.width + (x as number)] ?? -1) >= 0);
 }
 
 export function placementName(p: Placement): string {

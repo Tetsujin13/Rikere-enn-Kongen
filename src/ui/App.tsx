@@ -25,6 +25,8 @@ export interface RaidPlan {
   startRoom?: number;
   /** Where "back" goes after the raid. */
   returnTo: 'home' | 'editor';
+  /** Remember the best result under this key. */
+  recordKey?: string;
 }
 
 type Screen =
@@ -90,6 +92,10 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
             store.update(profile.id, (p) => ({ ...p, castle: { ...p.castle, validation } }));
             validated = true;
           }
+        }
+        if (plan.mode === 'raid' && plan.recordKey) {
+          const o = result.outcome;
+          store.recordRaid(profile.id, plan.recordKey, o.stars, o.timeMs, o.reachedTreasure);
         }
         runner.current = null;
         setScreen({ kind: 'result', plan, result, validated });
