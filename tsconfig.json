@@ -11,6 +11,7 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "jsx": "react-jsx",
     "types": ["vite/client"]
   },
   "include": ["src", "tests", "vite.config.ts"]

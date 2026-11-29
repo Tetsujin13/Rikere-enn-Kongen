@@ -22,6 +22,10 @@ export interface RaidOptions {
   seed: number;
   profile: ProfileType;
   classId?: ClassId;
+  /** Practice from this room (index in castle.rooms) instead of the entrance. */
+  startRoom?: number;
+  /** Override the time limit (the owner's validation run gets more time). */
+  timeLimitSeconds?: number;
 }
 
 export interface RaidOutcome extends StarResult {
@@ -69,7 +73,7 @@ export class RaidSim {
     this.seed = options.seed;
     this.rng = createRng(options.seed);
     this.targetTimeMs = castle.validation?.targetTimeMs ?? 60_000;
-    this.timeLimitTicks = ticks(timeLimitSeconds(this.targetTimeMs, options.profile));
+    this.timeLimitTicks = ticks(options.timeLimitSeconds ?? timeLimitSeconds(this.targetTimeMs, options.profile));
 
     const { width, height } = this.map;
     this.baseWalk = walkMask(this.map.tiles);
@@ -77,7 +81,7 @@ export class RaidSim {
     this.blockerAt = new Int16Array(width * height);
 
     const cls = CLASSES[options.classId ?? 'knight'];
-    const start = this.map.heroStart;
+    const start = options.startRoom !== undefined ? this.roomStart(options.startRoom) : this.map.heroStart;
     this.hero = {
       classId: cls.id,
       x: start.x,
@@ -255,6 +259,39 @@ export class RaidSim {
       m.x = ox;
       m.y = oy;
     }
+  }
+
+  /** The walkable tile closest to the middle of a room. */
+  private roomStart(room: number): { x: number; y: number } {
+    const { width, height, roomOf } = this.map;
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    for (let i = 0; i < roomOf.length; i++) {
+      if (roomOf[i] !== room) continue;
+      sx += i % width;
+      sy += Math.floor(i / width);
+      n++;
+    }
+    if (n === 0) return this.map.heroStart;
+    const occupied = new Set(this.map.traps.map((t) => t.tile.y * width + t.tile.x));
+    for (const m of this.map.monsters) occupied.add(Math.floor(m.pos.y) * width + Math.floor(m.pos.x));
+    const cx = sx / n;
+    const cy = sy / n;
+    let best = this.map.heroStart;
+    let bestD = Infinity;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        if (roomOf[i] !== room || this.grid.walk[i] !== 1 || occupied.has(i)) continue;
+        const d = (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = { x: x + 0.5, y: y + 0.5 };
+        }
+      }
+    }
+    return best;
   }
 
   roomAt(x: number, y: number): number {

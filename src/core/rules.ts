@@ -11,6 +11,8 @@ export const ticks = (seconds: number): number => Math.round(seconds * TICK_RATE
 
 export const RULES = {
   minTimeLimitSeconds: 60,
+  /** The owner proving their own castle can be beaten. */
+  validationTimeLimitSeconds: 300,
   /** Time limit = max(min, factor × target time). Factor follows the attacker's profile. */
   timeLimitFactor: { junior: 2.0, standard: 1.5 } as Record<ProfileType, number>,
   respawnDelaySeconds: 3,

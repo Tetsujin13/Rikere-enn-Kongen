@@ -41,9 +41,13 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
     trapLogic.ts     spikes, flamethrower, slime, barricade, wheel, arrows, bear trap, barrel
     bossLogic.ts     final bosses: attack patterns, telegraphs, enrage, summons
     projectileLogic.ts
+  building.ts      build points, heart levels, placement rules, soft/full change, validation
   bot.ts           autopilot (tests now, AI-castle target times later)
   castles/demo.ts  the M1 test castle
-src/game/          Three.js renderer, controls, HUD (browser only)
+src/game/          Three.js renderer, controls, HUD, sound (browser only)
+src/app/           raid runner (fixed-step loop around sim + renderer)
+src/meta/          local save: several player profiles on one device
+src/ui/            React screens: profiles, home, castle editor, result
 tests/             Vitest
 ```
 
@@ -60,3 +64,9 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
 - **Bosses:** the vault is sealed until the final boss in the treasure room is dead
   (Trollhøvdingen, Snørrkongen or Ildheksa, three attack patterns each, enraged below half HP).
   Any monster can be an elite mid-way boss that guards the bonus chests in its room.
+- **M3 – Castle editor:** done. Player profiles on the device (Junior/Standard), a starter
+  castle, an editor for rooms (place, move, rotate, delete) and contents (monsters, elites,
+  final boss, traps with direction), build points and room limits per heart level, a problem
+  list, "Test fra rommet", validation by beating your own castle (your time becomes the target,
+  monsters you skipped sleep), soft vs. full changes, share/import as text, and family
+  castles on the same device show up as raid targets. Synthesised sound effects.
