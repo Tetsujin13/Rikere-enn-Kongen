@@ -1,7 +1,7 @@
 // The castle editor: place rooms on the 6 × 6 grid, then fill each room with
 // monsters and traps. Shows build points, problems and validation status.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import {
   castleBuildPoints,
   castleProblems,
@@ -15,7 +15,7 @@ import {
   validationState,
 } from '../core/building';
 import { MONSTERS, TRAPS, ELITE } from '../core/content';
-import { CELL_TILES, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../core/rooms';
+import { CELL_TILES, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES, isBossRoom } from '../core/rooms';
 import { BOSS_IDS, isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type RoomTemplateId, type Rotation, type TrapId } from '../core/types';
 import { DIRECTIONAL, drawCastle, drawRoom, MONSTER_STYLE, placementLabel, TRAP_STYLE } from './editorDraw';
 import { sfx } from '../game/sound';
@@ -158,10 +158,23 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
     if (cx < 0 || cy < 0 || cx > 5 || cy > 5) return;
     const hit = roomAtCell(cx, cy);
     if (tool.kind === 'room' && !hit) {
+      const oldBoss = isBossRoom(tool.template) ? castle.rooms.find((r) => isBossRoom(r.template)) : undefined;
+      if (oldBoss) {
+        // Swapping the boss room: the boss moves along, the rest of the old room's contents go.
+        const boss = oldBoss.placements.find((p) => p.kind === 'monster' && isBossId(p.type));
+        const at = ROOM_TEMPLATES[tool.template].boss!.bossAt;
+        const swapped: RoomInstance = { id: oldBoss.id, template: tool.template, cell: { x: cx, y: cy }, rotation: tool.rotation, placements: boss ? [{ ...boss, tile: { ...at } }] : [] };
+        const without = { ...castle, rooms: castle.rooms.filter((r) => r.id !== oldBoss.id) };
+        if (!roomFits(without, swapped)) return setMessage('Bossrommet får ikke plass der.');
+        change({ ...without, rooms: [...without.rooms, swapped] });
+        setRoomId(swapped.id);
+        setMessage(`Bossrommet er nå ${ROOM_TEMPLATES[tool.template].name.toLowerCase()}. Bossen ble med, resten må plasseres på nytt.`);
+        sfx.click();
+        return;
+      }
       if (castle.rooms.length >= limits.maxRooms) return setMessage(`Maks ${limits.maxRooms} rom på hjertenivå ${castle.heartLevel}.`);
       const newRoom: RoomInstance = { id: newId('r'), template: tool.template, cell: { x: cx, y: cy }, rotation: tool.rotation, placements: [] };
       if (!roomFits(castle, newRoom)) return setMessage('Rommet får ikke plass der.');
-      if (tool.template === 'treasure' && castle.rooms.some((r) => r.template === 'treasure')) return setMessage('Slottet har allerede et skattkammer.');
       if (tool.template === 'entrance' && castle.rooms.some((r) => r.template === 'entrance')) return setMessage('Slottet har allerede en inngang.');
       change({ ...castle, rooms: [...castle.rooms, newRoom] });
       setRoomId(newRoom.id);
@@ -170,7 +183,7 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
       return;
     }
     if (tool.kind === 'erase' && hit) {
-      if (hit.template === 'entrance' || hit.template === 'treasure') return setMessage('Inngang og skattkammer kan flyttes, men ikke slettes.');
+      if (hit.template === 'entrance' || isBossRoom(hit.template)) return setMessage('Inngang og bossrom kan flyttes, men ikke slettes.');
       change({ ...castle, rooms: castle.rooms.filter((r) => r.id !== hit.id) });
       setRoomId(null);
       return;
@@ -207,7 +220,7 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
     if (tool.kind === 'monster' && tool.elite && isLocked('elite')) return setMessage('Eliter er ikke låst opp ennå.');
     // Final boss: replaces the current one.
     if (tool.kind === 'monster' && isBossId(tool.type)) {
-      if (room.template !== 'treasure') return setMessage('Sluttbossen må stå i skattkammeret.');
+      if (!isBossRoom(room.template)) return setMessage('Sluttbossen må stå i bossrommet.');
       const why = placementProblem({ ...room, placements: room.placements.filter((p) => !(p.kind === 'monster' && isBossId(p.type))) }, local, { kind: 'monster', type: tool.type });
       if (why) return setMessage(`Kan ikke stå der: ${why}.`);
       updateRoom(room.id, (r) => ({
@@ -397,17 +410,20 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
           {tab === 'rooms' && (
             <div className="items">
               <p className="hint">Velg et rom og trykk på en tom rute i rutenettet. Trykk på et rom for å flytte, rotere eller fylle det.</p>
-              {ROOM_TEMPLATE_LIST.map((t) => (
+              {ROOM_TEMPLATE_LIST.map((t, i) => (
+                <Fragment key={t.id}>
+                {t.boss && !ROOM_TEMPLATE_LIST[i - 1]?.boss && <p className="hint">Bossrom: ett per slott. Velg et annet for å bytte. Bossen våkner først når helten er langt inne, og da låses porten.</p>}
                 <button
-                  key={t.id}
                   className={`item ${tool.kind === 'room' && tool.template === t.id ? 'on' : ''}`}
                   onClick={() => setTool({ kind: 'room', template: t.id, rotation: tool.kind === 'room' ? tool.rotation : 0 })}
                 >
                   <b>{t.name}</b>
                   <small>
-                    {t.cellsW} × {t.cellsH} · {t.description}
+                    {t.cellsW} × {t.cellsH}
+                    {t.boss ? ` · ${t.boss.size} bossrom` : ''} · {t.description}
                   </small>
                 </button>
+                </Fragment>
               ))}
               {tool.kind === 'room' && (
                 <button className="item" onClick={() => setTool({ ...tool, rotation: rotateBy(tool.rotation) })}>

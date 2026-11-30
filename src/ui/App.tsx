@@ -6,13 +6,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type * as THREE from 'three';
 import { makeValidation } from '../core/building';
-import { RULES } from '../core/rules';
+import { aiMonsterLevel, RULES } from '../core/rules';
 import { encodeInputs } from '../core/sim/input';
 import type { RaidSim } from '../core/sim/raidSim';
 import type { Castle } from '../core/types';
 import { DEMO_CASTLE } from '../core/castles/demo';
 import { PreviewRunner, RaidRunner, type RaidResult } from '../app/raidRunner';
-import { store } from '../meta/store';
+import { store, type Profile } from '../meta/store';
 import { online, type Ticket } from '../net/online';
 import { markTutorial, settleLocally, unlock, type Reward } from '../meta/wallet';
 import { applyHeroRaid } from '../meta/heroActions';
@@ -45,6 +45,16 @@ export interface RaidPlan {
   recordKey?: string;
   /** Play it through the server when online. */
   online?: { ownerId?: string; aiKey?: string; validate?: boolean };
+}
+
+/** Offline: AI castles follow your level, family castles their owner's, the rest yours. */
+function localMonsterLevel(plan: RaidPlan, profile: Profile): number {
+  const mine = heroLevel(profile.hero);
+  const key = plan.recordKey ?? '';
+  if (key.startsWith('ai:')) return aiMonsterLevel(mine, Number(key.split(':')[3] ?? 0));
+  const owner = plan.castle.ownerId ? store.snapshot.profiles.find((p) => p.id === plan.castle.ownerId) : undefined;
+  if (owner && owner.id !== profile.id) return heroLevel(owner.hero);
+  return mine;
 }
 
 type Screen =
@@ -142,6 +152,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       profile: profile.type,
       classId: profile.classId,
       loadouts: ticket?.loadouts ?? raidLoadouts(profile.hero),
+      monsterLevel: plan.castle.monsterLevel ?? localMonsterLevel(plan, profile),
       ...(plan.startRoom !== undefined ? { startRoom: plan.startRoom } : {}),
       ...(plan.mode === 'validate' ? { timeLimitSeconds: RULES.validationTimeLimitSeconds } : {}),
       bot: BOT_MODE,

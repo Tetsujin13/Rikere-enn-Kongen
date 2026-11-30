@@ -22,7 +22,7 @@ function put(g, points, ch) {
 function toRows(g) {
 	return g.map((r) => r.join(""));
 }
-function template(id, name, description, cellsW, cellsH, doors, draw) {
+function template(id, name, description, cellsW, cellsH, doors, draw, boss) {
 	const g = blank(cellsW, cellsH);
 	draw(g);
 	return {
@@ -32,8 +32,12 @@ function template(id, name, description, cellsW, cellsH, doors, draw) {
 		cellsW,
 		cellsH,
 		rows: toRows(g),
-		doors
+		doors,
+		...boss ? { boss } : {}
 	};
+}
+function circle(g, cx, cy, r, ch) {
+	for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) put(g, [[x, y]], ch);
 }
 var d = (side, seg = 0) => ({
 	side,
@@ -50,7 +54,7 @@ var LIST = [
 		], "o");
 		put(g, [[6, 7]], "S");
 	}),
-	template("treasure", "Skattkammer", "Målet. Hvelvet står mot bakveggen.", 1, 1, [d("S")], (g) => {
+	template("treasure", "Skattkammer", "Lite og trangt. Bossen våkner når du er halvveis inne.", 1, 1, [d("S")], (g) => {
 		fill(g, 1, 1, 11, 11, ".");
 		put(g, [
 			[2, 2],
@@ -59,6 +63,118 @@ var LIST = [
 			[10, 10]
 		], "o");
 		put(g, [[6, 2]], "T");
+	}, {
+		bossAt: {
+			x: 6,
+			y: 4
+		},
+		aggroDepth: 4,
+		size: "liten"
+	}),
+	template("throne", "Tronsal", "En lang sal med søyler på rad. Tronen står helt innerst.", 1, 2, [d("S")], (g) => {
+		fill(g, 1, 1, 11, 24, ".");
+		for (let y = 4; y <= 22; y += 4) put(g, [[3, y], [9, y]], "o");
+		put(g, [[6, 2]], "T");
+	}, {
+		bossAt: {
+			x: 6,
+			y: 5
+		},
+		aggroDepth: 9,
+		size: "middels"
+	}),
+	template("crypt", "Krypten", "En smal gang med graver på sidene, og et gravkammer innerst.", 1, 2, [d("S")], (g) => {
+		fill(g, 4, 13, 8, 24, ".");
+		for (let y = 15; y <= 23; y += 4) {
+			fill(g, 2, y, 3, y + 1, ".");
+			fill(g, 9, y, 10, y + 1, ".");
+		}
+		fill(g, 1, 1, 11, 12, ".");
+		put(g, [
+			[3, 4],
+			[9, 4],
+			[3, 9],
+			[9, 9]
+		], "o");
+		put(g, [[6, 2]], "T");
+	}, {
+		bossAt: {
+			x: 6,
+			y: 6
+		},
+		aggroDepth: 11,
+		size: "middels"
+	}),
+	template("lava_court", "Glødende gård", "Bred gård med lavagroper. Hvelvet står i det fjerneste hjørnet.", 2, 1, [d("S", 0)], (g) => {
+		fill(g, 1, 1, 24, 11, ".");
+		fill(g, 9, 3, 11, 5, "~");
+		fill(g, 9, 8, 11, 9, "~");
+		fill(g, 15, 2, 16, 4, "~");
+		fill(g, 15, 7, 17, 9, "~");
+		put(g, [[22, 6]], "T");
+	}, {
+		bossAt: {
+			x: 19,
+			y: 6
+		},
+		aggroDepth: 9,
+		size: "middels"
+	}),
+	template("great_hall", "Stor slottsal", "Enorm sal med en ring av søyler. God plass til å løpe, og til å bli jaget.", 2, 2, [d("S", 0)], (g) => {
+		fill(g, 1, 1, 24, 24, ".");
+		for (let i = 0; i < 12; i++) {
+			const a = i / 12 * Math.PI * 2;
+			put(g, [[Math.round(13 + Math.cos(a) * 7), Math.round(12 + Math.sin(a) * 7)]], "o");
+		}
+		fill(g, 2, 2, 3, 3, "t");
+		fill(g, 22, 2, 23, 3, "t");
+		put(g, [[13, 2]], "T");
+	}, {
+		bossAt: {
+			x: 13,
+			y: 8
+		},
+		aggroDepth: 9,
+		size: "stor"
+	}),
+	template("pit_arena", "Kampgropa", "En rund plattform omgitt av et stup, med fire broer inn. Bossen venter i midten.", 2, 2, [d("S", 0)], (g) => {
+		fill(g, 1, 1, 24, 24, ".");
+		circle(g, 12.5, 12.5, 9.5, "~");
+		circle(g, 12.5, 12.5, 6.5, ".");
+		fill(g, 12, 3, 13, 22, ".");
+		fill(g, 3, 12, 22, 13, ".");
+		put(g, [
+			[2, 2],
+			[23, 2],
+			[2, 23],
+			[23, 23]
+		], "o");
+		put(g, [[12, 2]], "T");
+	}, {
+		bossAt: {
+			x: 12,
+			y: 12
+		},
+		aggroDepth: 10,
+		size: "stor"
+	}),
+	template("cathedral", "Katedralen", "Et høyt kirkeskip formet som et kors. Lang vei til alteret.", 2, 2, [d("S", 0)], (g) => {
+		fill(g, 4, 1, 21, 24, ".");
+		fill(g, 1, 6, 24, 12, ".");
+		for (let y = 15; y <= 22; y += 3) put(g, [[7, y], [18, y]], "o");
+		put(g, [[6, 13], [19, 13]], "o");
+		fill(g, 9, 16, 11, 17, "t");
+		fill(g, 14, 16, 16, 17, "t");
+		fill(g, 9, 20, 11, 21, "t");
+		fill(g, 14, 20, 16, 21, "t");
+		put(g, [[12, 2]], "T");
+	}, {
+		bossAt: {
+			x: 12,
+			y: 6
+		},
+		aggroDepth: 12,
+		size: "stor"
 	}),
 	template("corridor", "Korridor", "Smal inn og ut, litt bredere på midten.", 1, 1, [d("N"), d("S")], (g) => {
 		fill(g, 5, 1, 7, 11, ".");
@@ -156,6 +272,10 @@ var LIST = [
 		], "o");
 	})
 ];
+LIST.filter((t) => t.boss).map((t) => t.id);
+function isBossRoom(id) {
+	return !!ROOM_TEMPLATES[id]?.boss;
+}
 var ROOM_TEMPLATES = Object.fromEntries(LIST.map((t) => [t.id, t]));
 // src/core/types.ts
 var BOSS_IDS = [
@@ -319,6 +439,7 @@ function buildCastleMap(castle) {
 	const validRoom = [];
 	const doors = [];
 	const doorAt = /* @__PURE__ */ new Map();
+	const bossGate = [];
 	castle.rooms.forEach((room, r) => {
 		const t = ROOM_TEMPLATES[room.template];
 		if (!t) {
@@ -399,6 +520,7 @@ function buildCastleMap(castle) {
 		if (other.room === door.room || other.side !== OPPOSITE$1[door.side]) continue;
 		if (door.room < other.room) links.push([door.room, other.room]);
 		for (const p of door.tiles) tiles[idx(p.x, p.y)] = 0;
+		if (ROOM_TEMPLATES[castle.rooms[door.room].template]?.boss) bossGate.push(...door.tiles);
 	}
 	castle.rooms.forEach((room, r) => {
 		if (!validRoom[r]) return;
@@ -414,7 +536,7 @@ function buildCastleMap(castle) {
 				continue;
 			}
 			if (pl.kind === "monster") {
-				if (isBossId(pl.type) && room.template !== "treasure") errors.push(`Sluttbossen ${pl.id} må stå i skattkammeret.`);
+				if (isBossId(pl.type) && !ROOM_TEMPLATES[room.template]?.boss) errors.push(`Sluttbossen ${pl.id} må stå i bossrommet.`);
 				if (isBossId(pl.type) && pl.elite) errors.push(`Sluttbossen ${pl.id} kan ikke være elite.`);
 				monsters.push({
 					placementId: pl.id,
@@ -492,6 +614,9 @@ function buildCastleMap(castle) {
 		monsters,
 		traps,
 		links,
+		bossRoom: castle.rooms.findIndex((rm, i) => validRoom[i] && !!ROOM_TEMPLATES[rm.template]?.boss),
+		bossGate,
+		bossAggroDepth: ROOM_TEMPLATES[castle.rooms.find((rm) => !!ROOM_TEMPLATES[rm.template]?.boss)?.template ?? "treasure"]?.boss?.aggroDepth ?? 4,
 		errors
 	};
 }
@@ -1303,7 +1428,7 @@ function doorLaneTiles(room) {
 function placementProblem(room, tile, p) {
 	const ch = templateChar(room, tile);
 	if (ch !== ".") return ch === "S" ? "helten starter her" : "ikke gulv";
-	if (p.kind === "monster" && isBossId(p.type) && room.template !== "treasure") return "sluttbossen må stå i skattkammeret";
+	if (p.kind === "monster" && isBossId(p.type) && !isBossRoom(room.template)) return "sluttbossen må stå i bossrommet";
 	if (!(p.kind === "trap" && p.type === "barricade") && doorLaneTiles(room).has(`${tile.x},${tile.y}`)) return "døråpningen må være fri (bare barrikader)";
 	if (room.placements.find((q) => q.id !== p.id && q.tile.x === tile.x && q.tile.y === tile.y)) return "ruten er opptatt";
 	return null;
@@ -1350,6 +1475,16 @@ function computeStars(reachedTreasure, timeMs, targetTimeMs, deaths) {
 		noDeaths,
 		stars: (reachedTreasure ? 1 : 0) + (beatTarget ? 1 : 0) + (noDeaths ? 1 : 0)
 	};
+}
+/** AI castles follow the raider's level: the day's four castles go from a little easier to harder. */
+var AI_LEVEL_OFFSETS = [
+	-1,
+	0,
+	1,
+	3
+];
+function aiMonsterLevel(heroLevel, index) {
+	return Math.max(1, Math.min(100, heroLevel + (AI_LEVEL_OFFSETS[index] ?? 0)));
 }
 // src/core/sim/geometry.ts
 function walkable(g, tx, ty) {
@@ -2684,7 +2819,7 @@ var Bot = class {
 			};
 		}
 		const boss = sim.boss;
-		if (!target && boss && (boss.aware || h.room === boss.homeRoom)) {
+		if (!target && boss && (boss.aware || h.room === boss.homeRoom && (sim.bossPulled || sim.map.bossRoom < 0))) {
 			const dist = Math.hypot(boss.x - h.x, boss.y - h.y);
 			const reach = ranged ? pushing ? 2.5 : 6 : meleeReach + MONSTERS[boss.type].radius;
 			target = {
@@ -15340,7 +15475,8 @@ var BOSSES = [
 ];
 function raidXp(f, xpBonus, practice) {
 	const base = f.killedBp * 4 + f.stars * 25 + (f.bossKilled ? 40 : 0) + f.chestsOpened * 10;
-	return Math.round(base * xpBonus * (practice ? .25 : 1));
+	const levelFactor = 1 + (Math.max(1, f.monsterLevel ?? 1) - 1) * .06;
+	return Math.round(base * xpBonus * levelFactor * (practice ? .25 : 1));
 }
 /** Loot: deterministic from the raid seed, so the server rolls the same items. */
 function rollDrops(seed, f, level) {
@@ -15728,6 +15864,7 @@ function stepMonsters(sim, events) {
 			continue;
 		}
 		if (!m.aware) {
+			if (m.boss && sim.map.bossRoom >= 0) continue;
 			const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
 			if (m.boss && !h.dead && h.room === m.homeRoom || !h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) sim.alert(m, events);
 			continue;
@@ -16107,7 +16244,7 @@ function initTrap(sim, spawn, id) {
 			}
 			break;
 		case "barricade":
-			t.hp = b.hp;
+			t.hp = b.hp * sim.dangerScale;
 			break;
 		case "barrel":
 			t.hp = 1;
@@ -16289,6 +16426,16 @@ var RaidSim = class {
 	baseWalk;
 	tick = 0;
 	status = "running";
+	endReason = "timeout";
+	/** Monster level and the health/damage factor it gives. */
+	monsterLevel;
+	dangerScale;
+	/** The final boss has been pulled: the gate is shut until it dies. */
+	bossPulled = false;
+	notReadyTick = -1e3;
+	/** Time is up but the boss lives: you may still beat it (no treasure). */
+	overtime = false;
+	overtimeTicks;
 	deaths = 0;
 	roomGold = 0;
 	chestsOpened = 0;
@@ -16320,6 +16467,9 @@ var RaidSim = class {
 		this.rng = createRng(options.seed);
 		this.targetTimeMs = castle.validation?.targetTimeMs ?? 6e4;
 		this.timeLimitTicks = ticks(options.timeLimitSeconds ?? timeLimitSeconds(this.targetTimeMs, options.profile));
+		this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * .5));
+		this.monsterLevel = Math.max(1, Math.min(100, Math.round(options.monsterLevel ?? castle.monsterLevel ?? 1)));
+		this.dangerScale = levelScale(this.monsterLevel);
 		const { width, height } = this.map;
 		this.baseWalk = walkMask(this.map.tiles);
 		this.grid = {
@@ -16380,7 +16530,7 @@ var RaidSim = class {
 		const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
 		const newMonster = (id, placementId, type, x, y, elite, room) => {
 			const def = MONSTERS[type];
-			const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1);
+			const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale;
 			return {
 				id,
 				placementId,
@@ -16438,7 +16588,7 @@ var RaidSim = class {
 		const rooms = castle.rooms.map((r, i) => ({
 			r,
 			i
-		})).filter((x) => x.r.template !== "entrance" && x.r.template !== "treasure");
+		})).filter((x) => x.r.template !== "entrance" && !isBossRoom(x.r.template));
 		if (rooms.length > 0 && mrng.next() < .12) {
 			const pick = rooms[Math.floor(mrng.next() * rooms.length)];
 			const at = this.roomStart(pick.i);
@@ -16482,8 +16632,11 @@ var RaidSim = class {
 		return events;
 	}
 	outcome() {
+		const won = this.status === "won";
 		return {
-			...computeStars(this.status === "won", this.elapsedMs, this.targetTimeMs, this.deaths),
+			endReason: this.endReason,
+			monsterLevel: this.monsterLevel,
+			...computeStars(won, this.elapsedMs, this.targetTimeMs, this.deaths),
 			timeMs: this.elapsedMs,
 			deaths: this.deaths,
 			roomGold: this.roomGold,
@@ -16594,6 +16747,7 @@ var RaidSim = class {
 	damageHero(amount, source, events) {
 		const h = this.hero;
 		if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
+		amount = Math.round(amount * this.dangerScale);
 		const armor = this.heroArmor();
 		if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
 		h.lastHurtTick = this.tick;
@@ -16647,6 +16801,13 @@ var RaidSim = class {
 	* Blasts ignore shields. Returns the damage dealt.
 	*/
 	damageMonster(m, amount, fromX, fromY, events, ignoreShield = false) {
+		if (m.boss && !this.bossPulled && this.map.bossRoom >= 0) {
+			if (this.tick - this.notReadyTick >= ticks(1)) {
+				this.notReadyTick = this.tick;
+				events.push({ type: "bossNotReady" });
+			}
+			return 0;
+		}
 		if (m.mode === "dead" || amount <= 0) return 0;
 		const def = MONSTERS[m.type];
 		let dealt = amount;
@@ -16771,6 +16932,7 @@ var RaidSim = class {
 	/** A monster notices the hero and calls nearby friends that can see it. */
 	alert(m, events) {
 		if (m.aware || m.mode === "dead" || m.mode === "dormant") return;
+		if (m.boss && !this.bossPulled && this.map.bossRoom >= 0) return;
 		m.aware = true;
 		m.asleep = false;
 		if (m.mode === "idle") m.mode = "chase";
@@ -16788,6 +16950,7 @@ var RaidSim = class {
 	}
 	heal(m, amount, events) {
 		if (m.mode === "dead" || m.hp >= m.maxHp) return;
+		amount *= this.dangerScale;
 		const healed = Math.min(amount, m.maxHp - m.hp);
 		m.hp += healed;
 		events.push({
@@ -16851,11 +17014,11 @@ var RaidSim = class {
 		}
 		for (const m of this.monsters) {
 			if (m.mode === "dead") continue;
-			if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(MONSTERS[m.type].radius)) this.damageMonster(m, damage, x, y, events, true);
+			if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(MONSTERS[m.type].radius)) this.damageMonster(m, damage * this.dangerScale, x, y, events, true);
 		}
 		for (const t of this.traps) {
 			if (t.mode === "gone") continue;
-			if ((t.tx + .5 - x) ** 2 + (t.ty + .5 - y) ** 2 <= reach(.45)) this.damageTrap(t, damage, events);
+			if ((t.tx + .5 - x) ** 2 + (t.ty + .5 - y) ** 2 <= reach(.45)) this.damageTrap(t, damage * this.dangerScale, events);
 		}
 	}
 	spawnProjectile(p) {
@@ -16936,13 +17099,20 @@ var RaidSim = class {
 	}
 	checkEnd(events) {
 		const h = this.hero;
-		if (!h.dead) {
+		const boss = this.boss;
+		if (boss && !this.bossPulled && !h.dead && this.map.bossRoom >= 0 && h.room === this.map.bossRoom && this.depthInBossRoom() >= this.map.bossAggroDepth) this.pullBoss(events);
+		if (h.dead && this.bossPulled && boss) {
+			this.finish("lost", "wipe", events);
+			events.push({ type: "bossWipe" });
+			return;
+		}
+		if (this.bossPulled && !boss && this.gateShut) this.openGate(events);
+		if (!h.dead && !this.overtime) {
 			const dx = h.x - this.map.vault.x;
 			const dy = h.y - this.map.vault.y;
 			if (dx * dx + dy * dy <= RULES.treasureReach * RULES.treasureReach) {
-				const boss = this.boss;
 				if (!boss) {
-					this.status = "won";
+					this.finish("won", "treasure", events);
 					events.push({ type: "won" });
 					return;
 				}
@@ -16953,13 +17123,82 @@ var RaidSim = class {
 						boss: boss.id
 					});
 				}
-				this.alert(boss, events);
+				if (this.map.bossRoom < 0) this.alert(boss, events);
 			}
 		}
-		if (this.tick >= this.timeLimitTicks) {
-			this.status = "lost";
+		if (this.overtime && !boss) {
+			this.finish("bossOnly", "bossOnly", events);
+			events.push({ type: "bossOnly" });
+			return;
+		}
+		if (this.tick >= this.timeLimitTicks && !this.overtime) {
+			if (boss) {
+				this.overtime = true;
+				events.push({
+					type: "overtime",
+					seconds: Math.round(this.overtimeTicks / 20)
+				});
+			} else if (this.monsters.some((m) => m.boss)) {
+				this.finish("bossOnly", "bossOnly", events);
+				events.push({ type: "bossOnly" });
+				return;
+			} else {
+				this.finish("lost", "timeout", events);
+				events.push({ type: "lost" });
+				return;
+			}
+		}
+		if (this.tick >= this.timeLimitTicks + this.overtimeTicks) {
+			this.finish("lost", "timeout", events);
 			events.push({ type: "lost" });
 		}
+	}
+	finish(status, reason, events) {
+		this.status = status;
+		this.endReason = reason;
+	}
+	/** How far (tiles) the hero is from the boss room's doorway. */
+	depthInBossRoom() {
+		const h = this.hero;
+		let best = 1e400;
+		for (const t of this.map.bossGate) best = Math.min(best, Math.sqrt((t.x + .5 - h.x) ** 2 + (t.y + .5 - h.y) ** 2));
+		return best === 1e400 ? 0 : best;
+	}
+	/** Is the boss room's gate shut right now? */
+	gateShut = false;
+	pullBoss(events) {
+		const boss = this.boss;
+		if (!boss || this.bossPulled) return;
+		this.bossPulled = true;
+		this.gateShut = true;
+		for (const t of this.map.bossGate) {
+			const i = t.y * this.map.width + t.x;
+			this.grid.walk[i] = 0;
+			this.grid.sight[i] = 0;
+		}
+		this.flowTick = -5;
+		for (const m of this.monsters) {
+			if (m.mode === "dead") continue;
+			if (circleHitsWall(this.grid, m.x, m.y, MONSTERS[m.type].radius * .5)) this.nudgeIntoBossRoom(m);
+		}
+		for (const a of this.allies) if (circleHitsWall(this.grid, a.x, a.y, .2)) this.nudgeIntoBossRoom(a);
+		events.push({ type: "bossGateClosed" });
+		this.alert(boss, events);
+	}
+	nudgeIntoBossRoom(body) {
+		const h = this.hero;
+		body.x = h.x;
+		body.y = h.y;
+	}
+	openGate(events) {
+		this.gateShut = false;
+		for (const t of this.map.bossGate) {
+			const i = t.y * this.map.width + t.x;
+			this.grid.walk[i] = this.baseWalk[i];
+			this.grid.sight[i] = 1;
+		}
+		this.flowTick = -5;
+		events.push({ type: "bossGateOpened" });
 	}
 	/** True if the hero's circle overlaps a wall: should never happen. */
 	heroInsideWall() {
@@ -17407,11 +17646,43 @@ function pickWeighted(rng, items, weight) {
 	}
 	return items[items.length - 1] ?? null;
 }
-function layout(rng, mainRooms, branches, personality) {
+/** How much a castle level likes each size of boss room. */
+var BOSS_ROOM_WEIGHT = {
+	1: {
+		liten: 3,
+		middels: 1,
+		stor: 0
+	},
+	2: {
+		liten: 2,
+		middels: 2,
+		stor: .5
+	},
+	3: {
+		liten: 1,
+		middels: 2,
+		stor: 1.5
+	},
+	4: {
+		liten: .5,
+		middels: 2,
+		stor: 2.5
+	},
+	5: {
+		liten: .3,
+		middels: 1.5,
+		stor: 3
+	}
+};
+function layout(rng, mainRooms, branches, personality, level = 3) {
 	const taken = /* @__PURE__ */ new Set();
 	const placed = [];
-	const weightOf = (t) => personality.roomWeights[t] ?? 1;
-	const middle = (t) => t !== "entrance" && t !== "treasure";
+	const bossWeights = BOSS_ROOM_WEIGHT[level] ?? BOSS_ROOM_WEIGHT[3];
+	const weightOf = (t) => {
+		const boss = ROOM_TEMPLATES[t].boss;
+		return boss ? bossWeights[boss.size] ?? 1 : personality.roomWeights[t] ?? 1;
+	};
+	const middle = (t) => t !== "entrance" && !isBossRoom(t);
 	const entranceShape = SHAPES.find((s) => s.template === "entrance" && s.rotation === 0);
 	const entranceAnchor = {
 		x: 1 + Math.floor(rng.next() * 4),
@@ -17436,7 +17707,7 @@ function layout(rng, mainRooms, branches, personality) {
 		const last = i === mainRooms - 1;
 		const target = beyond(exitAnchor, exit);
 		if (!inGrid(target) || taken.has(cellKey(target.x, target.y))) return null;
-		const pick = pickWeighted(rng, candidates(target, OPPOSITE[exit.side], taken, last ? (t) => t === "treasure" : middle).filter((o) => {
+		const pick = pickWeighted(rng, candidates(target, OPPOSITE[exit.side], taken, last ? (t) => isBossRoom(t) && weightOf(t) > 0 : middle).filter((o) => {
 			if (last) return true;
 			const nextTaken = new Set(taken);
 			for (const c of shapeCells(o.shape, o.anchor)) nextTaken.add(cellKey(c.x, c.y));
@@ -17466,7 +17737,7 @@ function layout(rng, mainRooms, branches, personality) {
 	for (let b = 0; b < branches; b++) {
 		const spots = [];
 		for (const p of placed) {
-			if (!p.main || p.room.template === "entrance" || p.room.template === "treasure") continue;
+			if (!p.main || p.room.template === "entrance" || isBossRoom(p.room.template)) continue;
 			for (const port of p.shape.ports) {
 				if (port.door === p.entry) continue;
 				const c = beyond(p.room.cell, port);
@@ -17628,6 +17899,16 @@ function placeEncounter(rng, p, e, nextId) {
 	return added;
 }
 function placeBoss(p, boss, id) {
+	const at = ROOM_TEMPLATES[p.room.template].boss?.bossAt;
+	if (at && !placementProblem(p.room, at, {
+		kind: "monster",
+		type: boss
+	})) return {
+		id,
+		kind: "monster",
+		type: boss,
+		tile: { ...at }
+	};
 	const tiles = floorByDepth(p);
 	const centreX = ROOM_TEMPLATES[p.room.template].cellsW * 13 / 2;
 	const sorted = tiles.slice(Math.floor(tiles.length * .4)).sort((a, b) => Math.abs(a.x + .5 - centreX) - Math.abs(b.x + .5 - centreX));
@@ -17681,17 +17962,17 @@ function generateLayout(opts, attemptSeed = 0) {
 	const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);
 	for (let attempt = 0; attempt < 60; attempt++) {
 		const rng = createRng(hashString(`ai-layout:${opts.seed}:${level}:${attemptSeed}:${attempt}`));
-		const placed = layout(rng, mainRooms, branches, personality);
+		const placed = layout(rng, mainRooms, branches, personality, level);
 		if (!placed) continue;
 		let counter = 0;
 		const nextId = () => `a${(counter++).toString(36)}`;
 		const budget = Math.floor(limits.buildPoints * (.82 + rng.next() * .15));
 		let spent = 0;
-		const treasure = placed.find((p) => p.room.template === "treasure");
+		const treasure = placed.find((p) => isBossRoom(p.room.template));
 		const boss = personality.bosses[Math.floor(rng.next() * personality.bosses.length)];
 		treasure.room.placements.push(placeBoss(treasure, boss, "boss"));
 		if (level >= 2) {
-			const branch = placed.find((p) => !p.main) ?? placed.filter((p) => p.main && p.room.template !== "entrance" && p.room.template !== "treasure").at(-1);
+			const branch = placed.find((p) => !p.main) ?? placed.filter((p) => p.main && p.room.template !== "entrance" && !isBossRoom(p.room.template)).at(-1);
 			const elites = personality.elites.filter((e) => encounterCost(e) <= budget * .45);
 			const e = elites[Math.floor(rng.next() * elites.length)];
 			if (branch && e) {
@@ -17708,7 +17989,7 @@ function generateLayout(opts, attemptSeed = 0) {
 			const share = left === 1 ? budget - spent : Math.floor((budget - spent) / left * (.8 + i / fillOrder.length * .5));
 			let roomSpent = 0;
 			for (let tries = 0; tries < 8; tries++) {
-				const affordable = (p.room.template === "treasure" ? personality.guards : personality.encounters).filter((e) => spent + encounterCost(e) <= budget);
+				const affordable = (isBossRoom(p.room.template) ? personality.guards : personality.encounters).filter((e) => spent + encounterCost(e) <= budget);
 				const fitting = affordable.filter((e) => encounterCost(e) <= share - roomSpent + 2);
 				const e = (roomSpent === 0 && fitting.length === 0 ? affordable.reduce((a, b) => !a || encounterCost(b) < encounterCost(a) ? b : a, null) : null) ?? pickWeighted(rng, fitting, (x) => x.weight ?? 1);
 				if (!e) break;
@@ -17718,7 +17999,7 @@ function generateLayout(opts, attemptSeed = 0) {
 				const cost = added.reduce((s, pl) => s + placementCost(pl), 0);
 				roomSpent += cost;
 				spent += cost;
-				if (p.room.template === "treasure") break;
+				if (isBossRoom(p.room.template)) break;
 			}
 		});
 		for (const p of placed.filter((x) => x.room.template !== "entrance")) {
@@ -18194,6 +18475,7 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		if (locked.length > 0) throw new RaidError("invalid", `Slottet bruker ting du ikke har låst opp: ${locked.join(", ")}.`);
 		mode = "validate";
 		ownerId = me.id;
+		castle.monsterLevel = levelForXp(eco?.xp ?? 0);
 	} else if (req.ownerId) {
 		if (req.ownerId === me.id) throw new RaidError("invalid", "Bruk validering for ditt eget slott.");
 		if (!await db.mayRaid(me.id, req.ownerId)) throw new RaidError("forbidden", "Dere er ikke venner.");
@@ -18204,7 +18486,8 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 			...target.data,
 			version: target.version,
 			validation: target.validation,
-			heartLevel: ownerEco?.heartLevel ?? 1
+			heartLevel: ownerEco?.heartLevel ?? 1,
+			monsterLevel: levelForXp(ownerEco?.xp ?? 0)
 		};
 		if (validationState(castle).kind === "needs-validation" || castleProblems(castle).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
 		if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError("shielded", "Slottet har skjold etter et raid. Prøv igjen senere.");
@@ -18216,7 +18499,11 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		if (!(age > -1296e5 && age < 1296e5)) throw new RaidError("invalid", "Det AI-slottet er ikke tilgjengelig lenger.");
 		const ai = aiCastleFromKey(req.aiKey);
 		if (!ai) throw new RaidError("not-found", "Ukjent AI-slott.");
-		castle = ai.castle;
+		const myEco = await db.economy(me.id);
+		castle = {
+			...ai.castle,
+			monsterLevel: aiMonsterLevel(levelForXp(myEco?.xp ?? 0), Number(req.aiKey.split(":")[3] ?? 0))
+		};
 		aiKey = req.aiKey;
 	} else throw new RaidError("invalid", "Mangler mål for raidet.");
 	let loadouts = [defaultLoadout(toClassId(me.classId))];

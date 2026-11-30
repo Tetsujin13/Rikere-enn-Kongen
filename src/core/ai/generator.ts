@@ -7,7 +7,7 @@ import { castleProblems, doorLaneTiles, heartLimits, makeValidation, placementCo
 import { Bot } from '../bot';
 import { CASTLE_CELLS, rotatedCells, rotateLocal, rotateSide, SIDE_STEP } from '../castleMap';
 import { createRng, hashString, type Rng } from '../rng';
-import { CELL_TILES, ROOM_TEMPLATES, type DoorDef, type Side } from '../rooms';
+import { CELL_TILES, ROOM_TEMPLATES, type DoorDef, type Side, isBossRoom } from '../rooms';
 import { RaidSim } from '../sim/raidSim';
 import type { BossId, Castle, MonsterId, Placement, RoomInstance, RoomTemplateId, Rotation, TilePos, TrapId } from '../types';
 import { PERSONALITIES, type Encounter, type EncounterItem, type Personality, type PersonalityId } from './personalities';
@@ -119,11 +119,24 @@ function pickWeighted<T>(rng: Rng, items: T[], weight: (t: T) => number): T | nu
   return items[items.length - 1] ?? null;
 }
 
-function layout(rng: Rng, mainRooms: number, branches: number, personality: Personality): Placed[] | null {
+/** How much a castle level likes each size of boss room. */
+const BOSS_ROOM_WEIGHT: Record<number, Record<string, number>> = {
+  1: { liten: 3, middels: 1, stor: 0 },
+  2: { liten: 2, middels: 2, stor: 0.5 },
+  3: { liten: 1, middels: 2, stor: 1.5 },
+  4: { liten: 0.5, middels: 2, stor: 2.5 },
+  5: { liten: 0.3, middels: 1.5, stor: 3 },
+};
+
+function layout(rng: Rng, mainRooms: number, branches: number, personality: Personality, level = 3): Placed[] | null {
   const taken = new Set<string>();
   const placed: Placed[] = [];
-  const weightOf = (t: RoomTemplateId) => personality.roomWeights[t] ?? 1;
-  const middle = (t: RoomTemplateId) => t !== 'entrance' && t !== 'treasure';
+  const bossWeights = BOSS_ROOM_WEIGHT[level] ?? BOSS_ROOM_WEIGHT[3]!;
+  const weightOf = (t: RoomTemplateId) => {
+    const boss = ROOM_TEMPLATES[t].boss;
+    return boss ? (bossWeights[boss.size] ?? 1) : (personality.roomWeights[t] ?? 1);
+  };
+  const middle = (t: RoomTemplateId) => t !== 'entrance' && !isBossRoom(t);
 
   // Entrance on the bottom row, door facing north.
   const entranceShape = SHAPES.find((s) => s.template === 'entrance' && s.rotation === 0) as Shape;
@@ -139,7 +152,7 @@ function layout(rng: Rng, mainRooms: number, branches: number, personality: Pers
     const target = beyond(exitAnchor, exit);
     if (!inGrid(target) || taken.has(cellKey(target.x, target.y))) return null;
     const entrySide = OPPOSITE[exit.side];
-    const options = candidates(target, entrySide, taken, last ? (t) => t === 'treasure' : middle).filter((o) => {
+    const options = candidates(target, entrySide, taken, last ? (t) => isBossRoom(t) && weightOf(t) > 0 : middle).filter((o) => {
       if (last) return true;
       // Needs a way on: another port leading to a free cell.
       const nextTaken = new Set(taken);
@@ -164,7 +177,7 @@ function layout(rng: Rng, mainRooms: number, branches: number, personality: Pers
   for (let b = 0; b < branches; b++) {
     const spots: { from: Placed; port: Port }[] = [];
     for (const p of placed) {
-      if (!p.main || p.room.template === 'entrance' || p.room.template === 'treasure') continue;
+      if (!p.main || p.room.template === 'entrance' || isBossRoom(p.room.template)) continue;
       for (const port of p.shape.ports) {
         if (port.door === p.entry) continue;
         const c = beyond(p.room.cell, port);
@@ -270,6 +283,9 @@ function placeEncounter(rng: Rng, p: Placed, e: Encounter, nextId: () => string)
 }
 
 function placeBoss(p: Placed, boss: BossId, id: string): Placement {
+  // The room says where its boss waits.
+  const at = ROOM_TEMPLATES[p.room.template].boss?.bossAt;
+  if (at && !placementProblem(p.room, at, { kind: 'monster', type: boss })) return { id, kind: 'monster', type: boss, tile: { ...at } };
   const tiles = floorByDepth(p);
   // Deep in the room, in front of the vault, close to the middle line.
   const centreX = (ROOM_TEMPLATES[p.room.template].cellsW * CELL_TILES) / 2;
@@ -303,7 +319,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
 
   for (let attempt = 0; attempt < 60; attempt++) {
     const rng = createRng(hashString(`ai-layout:${opts.seed}:${level}:${attemptSeed}:${attempt}`));
-    const placed = layout(rng, mainRooms, branches, personality);
+    const placed = layout(rng, mainRooms, branches, personality, level);
     if (!placed) continue;
     let counter = 0;
     const nextId = () => `a${(counter++).toString(36)}`;
@@ -311,13 +327,13 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
     // Budget: most of the level's build points, ramping up towards the treasure.
     const budget = Math.floor(limits.buildPoints * (0.82 + rng.next() * 0.15));
     let spent = 0;
-    const treasure = placed.find((p) => p.room.template === 'treasure') as Placed;
+    const treasure = placed.find((p) => isBossRoom(p.room.template)) as Placed;
     const boss = personality.bosses[Math.floor(rng.next() * personality.bosses.length)] as BossId;
     treasure.room.placements.push(placeBoss(treasure, boss, 'boss'));
 
     // Elite guard + bonus chest: in a side branch if there is one, else a main room.
     if (level >= 2) {
-      const branch = placed.find((p) => !p.main) ?? placed.filter((p) => p.main && p.room.template !== 'entrance' && p.room.template !== 'treasure').at(-1);
+      const branch = placed.find((p) => !p.main) ?? placed.filter((p) => p.main && p.room.template !== 'entrance' && !isBossRoom(p.room.template)).at(-1);
       const elites = personality.elites.filter((e) => encounterCost(e) <= budget * 0.45);
       const e = elites[Math.floor(rng.next() * elites.length)];
       if (branch && e) {
@@ -336,7 +352,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
       const share = left === 1 ? budget - spent : Math.floor(((budget - spent) / left) * (0.8 + (i / fillOrder.length) * 0.5));
       let roomSpent = 0;
       for (let tries = 0; tries < 8; tries++) {
-        const room = p.room.template === 'treasure' ? personality.guards : personality.encounters;
+        const room = isBossRoom(p.room.template) ? personality.guards : personality.encounters;
         const affordable = room.filter((e) => spent + encounterCost(e) <= budget);
         const fitting = affordable.filter((e) => encounterCost(e) <= share - roomSpent + 2);
         // An empty room is dull: if nothing fits the share, take the cheapest affordable encounter.
@@ -349,7 +365,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
         const cost = added.reduce((s, pl) => s + placementCost(pl), 0);
         roomSpent += cost;
         spent += cost;
-        if (p.room.template === 'treasure') break;
+        if (isBossRoom(p.room.template)) break;
       }
     });
     // Leftover points: spikes and snotlings where they fit, so no castle feels empty.

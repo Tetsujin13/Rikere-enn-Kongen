@@ -7,7 +7,8 @@ import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } f
 import { ELITE, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, TRAPS } from '../content';
 import { defaultLoadout, type Loadout } from '../hero/hero';
 import { createRng, hashString, type Rng } from '../rng';
-import { computeStars, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
+import { computeStars, MAX_LEVEL, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
+import { levelScale } from '../hero/stats';
 import type { Castle, ClassId, MonsterId, ProfileType } from '../types';
 import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
 import { stepHero } from './heroLogic';
@@ -15,10 +16,11 @@ import { absorbDamage, newResources, onHeroHurt, stepAllies, stepDots, stepStrik
 import type { TickInput } from './input';
 import { stepMonsters } from './monsterLogic';
 import { stepProjectiles } from './projectileLogic';
-import type { AllyState, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+import type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 import { initTrap, stepTraps } from './trapLogic';
+import { isBossRoom } from '../rooms';
 
-export type { AllyState, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+export type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 
 export interface RaidOptions {
   seed: number;
@@ -30,6 +32,8 @@ export interface RaidOptions {
   timeLimitSeconds?: number;
   /** The hero's loadouts (second = dual spec). Without it: the class's plain loadout. */
   loadouts?: Loadout[];
+  /** Monster level: health and damage of everything in the castle grow 4 % per level. */
+  monsterLevel?: number;
 }
 
 export interface RaidOutcome extends StarResult {
@@ -47,6 +51,9 @@ export interface RaidOutcome extends StarResult {
   specsUsed: number[];
   /** Kills by monster type (for materials). */
   killedTypes: Partial<Record<MonsterId, number>>;
+  /** Why it ended, and the castle's monster level (for XP). */
+  endReason: EndReason;
+  monsterLevel: number;
   /** Met the wandering merchant in this raid. */
   merchantMet: boolean;
 }
@@ -68,6 +75,16 @@ export class RaidSim {
 
   tick = 0;
   status: RaidStatus = 'running';
+  endReason: EndReason = 'timeout';
+  /** Monster level and the health/damage factor it gives. */
+  readonly monsterLevel: number;
+  readonly dangerScale: number;
+  /** The final boss has been pulled: the gate is shut until it dies. */
+  bossPulled = false;
+  private notReadyTick = -1000;
+  /** Time is up but the boss lives: you may still beat it (no treasure). */
+  overtime = false;
+  readonly overtimeTicks: number;
   deaths = 0;
   roomGold = 0;
   chestsOpened = 0;
@@ -100,6 +117,9 @@ export class RaidSim {
     this.rng = createRng(options.seed);
     this.targetTimeMs = castle.validation?.targetTimeMs ?? 60_000;
     this.timeLimitTicks = ticks(options.timeLimitSeconds ?? timeLimitSeconds(this.targetTimeMs, options.profile));
+    this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * 0.5));
+    this.monsterLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(options.monsterLevel ?? castle.monsterLevel ?? 1)));
+    this.dangerScale = levelScale(this.monsterLevel);
 
     const { width, height } = this.map;
     this.baseWalk = walkMask(this.map.tiles);
@@ -158,7 +178,7 @@ export class RaidSim {
     const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
     const newMonster = (id: number, placementId: string, type: MonsterState['type'], x: number, y: number, elite: boolean, room: number): MonsterState => {
       const def = MONSTERS[type];
-      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1);
+      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale;
       return {
         id,
         placementId,
@@ -216,7 +236,7 @@ export class RaidSim {
 
     // The wandering merchant: his own random stream, so nothing else shifts.
     const mrng = createRng(hashString(`merchant:${options.seed}`));
-    const rooms = castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && x.r.template !== 'treasure');
+    const rooms = castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && !isBossRoom(x.r.template));
     if (rooms.length > 0 && mrng.next() < MERCHANT_CHANCE) {
       const pick = rooms[Math.floor(mrng.next() * rooms.length)]!;
       const at = this.roomStart(pick.i);
@@ -263,6 +283,8 @@ export class RaidSim {
   outcome(): RaidOutcome {
     const won = this.status === 'won';
     return {
+      endReason: this.endReason,
+      monsterLevel: this.monsterLevel,
       ...computeStars(won, this.elapsedMs, this.targetTimeMs, this.deaths),
       timeMs: this.elapsedMs,
       deaths: this.deaths,
@@ -380,6 +402,7 @@ export class RaidSim {
   damageHero(amount: number, source: 'monster' | 'trap' | 'blast', events: SimEvent[]): boolean {
     const h = this.hero;
     if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
+    amount = Math.round(amount * this.dangerScale);
     const armor = this.heroArmor();
     if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
     h.lastHurtTick = this.tick;
@@ -431,6 +454,14 @@ export class RaidSim {
    * Blasts ignore shields. Returns the damage dealt.
    */
   damageMonster(m: MonsterState, amount: number, fromX: number, fromY: number, events: SimEvent[], ignoreShield = false): number {
+    // The final boss can't be hurt before the fight starts (no shooting it from the doorway).
+    if (m.boss && !this.bossPulled && this.map.bossRoom >= 0) {
+      if (this.tick - this.notReadyTick >= ticks(1)) {
+        this.notReadyTick = this.tick;
+        events.push({ type: 'bossNotReady' });
+      }
+      return 0;
+    }
     if (m.mode === 'dead' || amount <= 0) return 0;
     const def = MONSTERS[m.type];
     let dealt = amount;
@@ -550,6 +581,7 @@ export class RaidSim {
   /** A monster notices the hero and calls nearby friends that can see it. */
   alert(m: MonsterState, events: SimEvent[]): void {
     if (m.aware || m.mode === 'dead' || m.mode === 'dormant') return;
+    if (m.boss && !this.bossPulled && this.map.bossRoom >= 0) return;
     m.aware = true;
     m.asleep = false;
     if (m.mode === 'idle') m.mode = 'chase';
@@ -565,6 +597,7 @@ export class RaidSim {
 
   heal(m: MonsterState, amount: number, events: SimEvent[]): void {
     if (m.mode === 'dead' || m.hp >= m.maxHp) return;
+    amount *= this.dangerScale;
     const healed = Math.min(amount, m.maxHp - m.hp);
     m.hp += healed;
     events.push({ type: 'monsterHealed', id: m.id, amount: healed });
@@ -615,11 +648,11 @@ export class RaidSim {
     }
     for (const m of this.monsters) {
       if (m.mode === 'dead') continue;
-      if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(MONSTERS[m.type].radius)) this.damageMonster(m, damage, x, y, events, true);
+      if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(MONSTERS[m.type].radius)) this.damageMonster(m, damage * this.dangerScale, x, y, events, true);
     }
     for (const t of this.traps) {
       if (t.mode === 'gone') continue;
-      if ((t.tx + 0.5 - x) ** 2 + (t.ty + 0.5 - y) ** 2 <= reach(0.45)) this.damageTrap(t, damage, events);
+      if ((t.tx + 0.5 - x) ** 2 + (t.ty + 0.5 - y) ** 2 <= reach(0.45)) this.damageTrap(t, damage * this.dangerScale, events);
     }
   }
 
@@ -703,28 +736,112 @@ export class RaidSim {
 
   private checkEnd(events: SimEvent[]): void {
     const h = this.hero;
-    if (!h.dead) {
+    const boss = this.boss;
+    // The boss wakes when the hero is well inside its room; the gate slams shut.
+    if (boss && !this.bossPulled && !h.dead && this.map.bossRoom >= 0 && h.room === this.map.bossRoom && this.depthInBossRoom() >= this.map.bossAggroDepth) this.pullBoss(events);
+    // Dying in the boss fight ends the raid: start again from the beginning.
+    if (h.dead && this.bossPulled && boss) {
+      this.finish('lost', 'wipe', events);
+      events.push({ type: 'bossWipe' });
+      return;
+    }
+    if (this.bossPulled && !boss && this.gateShut) this.openGate(events);
+    if (!h.dead && !this.overtime) {
       const dx = h.x - this.map.vault.x;
       const dy = h.y - this.map.vault.y;
       if (dx * dx + dy * dy <= RULES.treasureReach * RULES.treasureReach) {
-        const boss = this.boss;
         if (!boss) {
-          this.status = 'won';
+          this.finish('won', 'treasure', events);
           events.push({ type: 'won' });
           return;
         }
-        // Touching the sealed vault: remind the player, at most once a second, and wake the boss.
+        // Touching the sealed vault: remind the player, at most once a second.
         if (this.tick - this.sealNoticeTick >= ticks(1)) {
           this.sealNoticeTick = this.tick;
           events.push({ type: 'vaultSealed', boss: boss.id });
         }
-        this.alert(boss, events);
+        if (this.map.bossRoom < 0) this.alert(boss, events);
       }
     }
-    if (this.tick >= this.timeLimitTicks) {
-      this.status = 'lost';
+    if (this.overtime && !boss) {
+      // Beaten in overtime: boss loot, but the treasure stays locked.
+      this.finish('bossOnly', 'bossOnly', events);
+      events.push({ type: 'bossOnly' });
+      return;
+    }
+    if (this.tick >= this.timeLimitTicks && !this.overtime) {
+      if (boss) {
+        this.overtime = true;
+        events.push({ type: 'overtime', seconds: Math.round(this.overtimeTicks / TICK_RATE) });
+      } else if (this.monsters.some((m) => m.boss)) {
+        this.finish('bossOnly', 'bossOnly', events);
+        events.push({ type: 'bossOnly' });
+        return;
+      } else {
+        this.finish('lost', 'timeout', events);
+        events.push({ type: 'lost' });
+        return;
+      }
+    }
+    if (this.tick >= this.timeLimitTicks + this.overtimeTicks) {
+      this.finish('lost', 'timeout', events);
       events.push({ type: 'lost' });
     }
+  }
+
+  private finish(status: RaidStatus, reason: EndReason, events: SimEvent[]): void {
+    void events;
+    this.status = status;
+    this.endReason = reason;
+  }
+
+  /** How far (tiles) the hero is from the boss room's doorway. */
+  depthInBossRoom(): number {
+    const h = this.hero;
+    let best = Infinity;
+    for (const t of this.map.bossGate) best = Math.min(best, Math.sqrt((t.x + 0.5 - h.x) ** 2 + (t.y + 0.5 - h.y) ** 2));
+    return best === Infinity ? 0 : best;
+  }
+
+  /** Is the boss room's gate shut right now? */
+  gateShut = false;
+
+  private pullBoss(events: SimEvent[]): void {
+    const boss = this.boss;
+    if (!boss || this.bossPulled) return;
+    this.bossPulled = true;
+    this.gateShut = true;
+    for (const t of this.map.bossGate) {
+      const i = t.y * this.map.width + t.x;
+      this.grid.walk[i] = 0;
+      this.grid.sight[i] = 0;
+    }
+    this.flowTick = -FLOW_REFRESH_TICKS;
+    // Anything standing in the doorway is pushed into the room.
+    for (const m of this.monsters) {
+      if (m.mode === 'dead') continue;
+      if (circleHitsWall(this.grid, m.x, m.y, MONSTERS[m.type].radius * 0.5)) this.nudgeIntoBossRoom(m);
+    }
+    for (const a of this.allies) if (circleHitsWall(this.grid, a.x, a.y, 0.2)) this.nudgeIntoBossRoom(a);
+    events.push({ type: 'bossGateClosed' });
+    this.alert(boss, events);
+  }
+
+  private nudgeIntoBossRoom(body: { x: number; y: number }): void {
+    const h = this.hero;
+    body.x = h.x;
+    body.y = h.y;
+  }
+
+  private openGate(events: SimEvent[]): void {
+    this.gateShut = false;
+    for (const t of this.map.bossGate) {
+      const i = t.y * this.map.width + t.x;
+      this.grid.walk[i] = this.baseWalk[i] as number;
+      this.grid.sight[i] = 1;
+    }
+    this.flowTick = -FLOW_REFRESH_TICKS;
+    events.push({ type: 'bossGateOpened' });
   }
 
   /** True if the hero's circle overlaps a wall: should never happen. */

@@ -123,7 +123,7 @@ export function ResultCard({
     </li>
   );
 
-  let heading = won ? 'Skattkammeret er ditt!' : 'Tiden rant ut';
+  let heading = won ? 'Skattkammeret er ditt!' : o.endReason === 'wipe' ? 'Bossen vant denne gangen' : o.endReason === 'bossOnly' ? 'Bossen er slått, men skatten ble låst' : 'Tiden rant ut';
   if (plan.mode === 'validate') heading = validated ? 'Slottet er live!' : won ? 'Slottet ble endret underveis' : 'Ikke validert ennå';
   if (plan.mode === 'test') heading = won ? 'Testen gikk bra' : 'Testen ble for vanskelig';
 
@@ -133,7 +133,10 @@ export function ResultCard({
         <h2>{heading}</h2>
         <p>
           {CLASSES[o.classId].name} · {plan.title}
+          {o.monsterLevel > 1 ? ` · monsternivå ${o.monsterLevel}` : ''}
         </p>
+        {o.endReason === 'wipe' && <p className="dim">Du døde i bossrommet etter at porten ble låst. Raidet må startes på nytt fra inngangen.</p>}
+        {o.endReason === 'bossOnly' && <p className="dim">Tiden var ute, men du ga deg ikke! Du får bossens bytte, men ikke skatten.</p>}
         {plan.mode === 'raid' && (
           <>
             <div className="stars">

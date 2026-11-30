@@ -45,7 +45,7 @@ export function initTrap(sim: RaidSim, spawn: TrapSpawn, id: number): TrapState 
       }
       break;
     case 'barricade':
-      t.hp = b.hp;
+      t.hp = b.hp * sim.dangerScale;
       break;
     case 'barrel':
       t.hp = 1;

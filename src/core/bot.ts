@@ -154,7 +154,7 @@ export class Bot {
     }
     // The vault is sealed: go after the final boss wherever it is in its room.
     const boss = sim.boss;
-    if (!target && boss && (boss.aware || h.room === boss.homeRoom)) {
+    if (!target && boss && (boss.aware || (h.room === boss.homeRoom && (sim.bossPulled || sim.map.bossRoom < 0)))) {
       const dist = Math.hypot(boss.x - h.x, boss.y - h.y);
       const reach = ranged ? (pushing ? 2.5 : 6) : meleeReach + MONSTERS[boss.type].radius;
       target = { x: boss.x, y: boss.y, dist, reach, boss: true, id: boss.id };

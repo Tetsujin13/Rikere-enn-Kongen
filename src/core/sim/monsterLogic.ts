@@ -40,6 +40,8 @@ export function stepMonsters(sim: RaidSim, events: SimEvent[]): void {
     }
 
     if (!m.aware) {
+      // The final boss waits for the hero to come well inside its room (see RaidSim.checkEnd).
+      if (m.boss && sim.map.bossRoom >= 0) continue;
       const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
       // Bosses notice anyone who walks into their room.
       const intruder = m.boss && !h.dead && h.room === m.homeRoom;

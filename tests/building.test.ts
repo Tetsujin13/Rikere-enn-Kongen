@@ -105,7 +105,7 @@ describe('building rules', () => {
     expect(placementProblem(hall, laneTile, { kind: 'trap', type: 'spikes' })).toMatch(/døråpningen/);
     expect(placementProblem(hall, laneTile, { kind: 'trap', type: 'barricade' })).toBeNull();
     expect(placementProblem(hall, { x: 4, y: 5 }, { kind: 'trap', type: 'spikes' })).toBe('ruten er opptatt');
-    expect(placementProblem(hall, { x: 4, y: 5 }, { kind: 'monster', type: 'troll_chieftain' })).toMatch(/skattkammeret/);
+    expect(placementProblem(hall, { x: 4, y: 5 }, { kind: 'monster', type: 'troll_chieftain' })).toMatch(/bossrommet/);
   });
 
   it('does not let rooms overlap or leave the grid', () => {
