@@ -35,6 +35,7 @@ export const MAGE: ClassKit = {
   maxHp: 85,
   speed: 4.6,
   auto: { damage: 7, speed: 1.0, range: 8, ranged: true, look: 'bolt', school: 'arcane' },
+  power: 1.5,
   shield: false,
   description: 'Ild, is eller lilla greier. Skjør, men alt hun peker på, angrer.',
   spells: MAGE_SPELLS,

@@ -2811,7 +2811,9 @@ var Bot = class {
 		for (let i = 0; i < bar.length; i++) {
 			const s = bar[i];
 			if (spellBlocked(sim, i)) continue;
-			if (s.forms && !s.forms.includes(h.form)) continue;
+			const feral = sim.loadout.specTree === "druid_feral";
+			if (s.forms && !s.forms.includes(h.form) && !(feral && s.forms.includes("cat"))) continue;
+			if (feral && h.form === "cat" && s.forms?.includes("caster") && !(hpFrac < .35 && s.effects.some((f) => f.k === "heal"))) continue;
 			if (has("form", s) || has("blink", s)) continue;
 			if ((noCasts || this.danger()) && s.cast > 0) continue;
 			const selfOnly = s.range === "self";
@@ -2967,6 +2969,20 @@ function spells(classId, list) {
 		...s,
 		classId
 	}));
+}
+/** A talent. `requires` draws an arrow from that talent. */
+function talent(id, name, icon, row, col, ranks, effect, description, requires) {
+	return {
+		id,
+		name,
+		icon,
+		row,
+		col,
+		ranks,
+		effect,
+		description,
+		...requires ? { requires } : {}
+	};
 }
 var strike$1 = (weapon, extra = {}) => ({
 	k: "strike",
@@ -3325,6 +3341,42 @@ var ALLIES = {
 		}
 	}
 };
+function tree(id, name, icon, role, rows) {
+	return {
+		id,
+		name,
+		icon,
+		role,
+		talents: rows.map(([row, col, ranks, tid, tname, ticon, effect, description, requires]) => talent(tid, tname, ticon, row, col, ranks, effect, description, requires))
+	};
+}
+/** Stats per rank. */
+var stat = (mods) => ({ mods });
+/** A spell (or several) gets better per rank: damage/cooldown/cost/cast as fractions. */
+var boost = (ids, m) => ({ spellMods: Object.fromEntries((Array.isArray(ids) ? ids : [ids]).map((id) => [id, m])) });
+var grant = (spell) => ({ grants: spell });
+var proc = (on, chance, effect) => ({ proc: {
+	on,
+	chance,
+	effect
+} });
+/** Several effects in one talent. */
+var all = (...parts) => {
+	const out = {};
+	for (const p of parts) {
+		if (p.mods) out.mods = {
+			...out.mods ?? {},
+			...p.mods
+		};
+		if (p.spellMods) out.spellMods = {
+			...out.spellMods ?? {},
+			...p.spellMods
+		};
+		if (p.grants) out.grants = p.grants;
+		if (p.proc) out.proc = p.proc;
+	}
+	return out;
+};
 var DEATHKNIGHT = {
 	id: "deathknight",
 	name: "Dødsridder",
@@ -3610,6 +3662,7 @@ var DRUID = {
 			crit: .05
 		}
 	},
+	power: 1.35,
 	shield: false,
 	description: "Katt, bjørn eller trehugger med stjerner. Bestemmer seg underveis.",
 	spells: spells("druid", [
@@ -3908,6 +3961,7 @@ var HUNTER = {
 		look: "arrow",
 		school: "physical"
 	},
+	power: 1.1,
 	shield: false,
 	description: "Skyter på avstand mens ulven tar seg av det nære. Fokus kommer av seg selv.",
 	spells: spells("hunter", [
@@ -4179,6 +4233,7 @@ var MAGE = {
 		look: "bolt",
 		school: "arcane"
 	},
+	power: 1.5,
 	shield: false,
 	description: "Ild, is eller lilla greier. Skjør, men alt hun peker på, angrer.",
 	spells: spells("mage", [
@@ -4716,6 +4771,7 @@ var PRIEST = {
 		look: "bolt",
 		school: "holy"
 	},
+	power: 1.5,
 	shield: false,
 	description: "Lys eller skygge, du velger. Helbreder seg selv og ber pent før hun slår.",
 	spells: spells("priest", [
@@ -4990,6 +5046,7 @@ var ROGUE = {
 		ranged: false,
 		school: "physical"
 	},
+	power: 1.3,
 	shield: false,
 	description: "Bygger kombopoeng og bruker dem på én stor finale. Har aldri betalt for noe.",
 	spells: spells("rogue", [
@@ -5238,6 +5295,7 @@ var SHAMAN = {
 		ranged: false,
 		school: "physical"
 	},
+	power: 1.2,
 	shield: true,
 	description: "Lyn, lava og totemer. Snakker med elementene, og noen ganger svarer de.",
 	spells: spells("shaman", [
@@ -5498,6 +5556,7 @@ var WARLOCK = {
 			gain: { shards: 1 }
 		}
 	}],
+	power: 1.6,
 	shield: false,
 	description: "Plager, demoner og sjelesplinter. Leser i boka si på bussen.",
 	spells: spells("warlock", [
@@ -5758,288 +5817,7220 @@ var WARLOCK = {
 	]),
 	trees: []
 };
+var WARRIOR = {
+	id: "warrior",
+	name: "Kriger",
+	weapon: "Sverd",
+	resource: "rage",
+	gcd: 1,
+	maxHp: 110,
+	speed: 4.5,
+	auto: {
+		damage: 15,
+		speed: .9,
+		range: 1.25,
+		ranged: false,
+		school: "physical"
+	},
+	shield: true,
+	description: "Bygger raseri ved å slå og bli slått. Jo surere, jo farligere.",
+	spells: spells("warrior", [
+		{
+			id: "w_heroic",
+			name: "Heltehogg",
+			level: 1,
+			icon: "⚔️",
+			cost: { rage: 15 },
+			effects: [strike$1(1.5, { flat: 4 })],
+			description: "Et kraftig hogg. Gjør mer skade enn det ser ut som, og ser veldig farlig ut."
+		},
+		{
+			id: "w_charge",
+			name: "Stormløp",
+			level: 1,
+			icon: "🐂",
+			gain: { rage: 20 },
+			cooldown: 12,
+			offGcd: true,
+			range: 9,
+			effects: [{
+				k: "charge",
+				stun: 1
+			}],
+			description: "Løp rett på målet og lam det i et sekund. Gir 20 raseri. Dørstokker teller ikke."
+		},
+		{
+			id: "w_rend",
+			name: "Flenge",
+			level: 2,
+			icon: "🩸",
+			cost: { rage: 10 },
+			effects: [{
+				k: "dot",
+				id: "w_rend",
+				amount: 24,
+				seconds: 9,
+				every: 3,
+				school: "physical"
+			}],
+			description: "Et stygt kutt som blør i 9 sekunder."
+		},
+		{
+			id: "w_thunder",
+			name: "Tordenbrak",
+			level: 4,
+			icon: "⚡",
+			cost: { rage: 15 },
+			cooldown: 6,
+			range: "self",
+			effects: [aoe({
+				at: "self",
+				radius: 2.3,
+				amount: 8,
+				weapon: .4,
+				school: "physical",
+				slow: 3
+			})],
+			description: "Slå i bakken så alle rundt deg får skade og blir trege."
+		},
+		{
+			id: "w_victory",
+			name: "Seiersrus",
+			level: 6,
+			icon: "🏆",
+			cooldown: 20,
+			effects: [strike$1(1), heal(.18)],
+			description: "Et hogg som gir deg 18 % liv tilbake. Seieren smaker bedre enn drikken."
+		},
+		{
+			id: "w_shout",
+			name: "Kampbrøl",
+			level: 8,
+			icon: "📣",
+			cooldown: 30,
+			range: "self",
+			gain: { rage: 15 },
+			effects: [buff("w_shout", { damage: .1 }, 30)],
+			description: "+10 % skade i 30 sekunder og 15 raseri. Naboene klager."
+		},
+		{
+			id: "w_execute",
+			name: "Henrettelse",
+			level: 10,
+			icon: "🪓",
+			cost: { rage: 20 },
+			effects: [{
+				k: "execute",
+				below: .25,
+				mult: 3
+			}, strike$1(1.2)],
+			description: "Tredobbel skade på mål under 25 % liv."
+		},
+		{
+			id: "w_whirlwind",
+			name: "Virvelvind",
+			level: 14,
+			icon: "🌪️",
+			cost: { rage: 25 },
+			cooldown: 8,
+			range: "self",
+			effects: [aoe({
+				at: "self",
+				radius: 2.1,
+				weapon: 1.2,
+				school: "physical"
+			})],
+			description: "Snurr rundt og hogg alt i nærheten. Ikke spis rett før."
+		},
+		{
+			id: "w_block",
+			name: "Skjoldblokk",
+			level: 18,
+			icon: "🛡️",
+			cost: { rage: 10 },
+			cooldown: 14,
+			offGcd: true,
+			range: "self",
+			effects: [absorb(.15, 6)],
+			description: "Ta imot slagene med skjoldet: et skjold som tar 15 % av livet ditt i skade."
+		},
+		{
+			id: "w_hamstring",
+			name: "Haseneskutt",
+			level: 24,
+			icon: "🦵",
+			cost: { rage: 10 },
+			effects: [strike$1(.4), control({ slow: 6 })],
+			description: "Gjør målet tregt i 6 sekunder. Feigt, men effektivt."
+		},
+		{
+			id: "w_cleave",
+			name: "Kløyve",
+			level: 30,
+			icon: "🔪",
+			cost: { rage: 20 },
+			effects: [strike$1(1.3, { cleave: 2 })],
+			description: "Treffer målet og to til ved siden av."
+		},
+		{
+			id: "w_recklessness",
+			name: "Hensynsløshet",
+			level: 40,
+			icon: "😤",
+			cooldown: 90,
+			offGcd: true,
+			range: "self",
+			effects: [buff("w_reck", {
+				crit: .3,
+				damage: .1
+			}, 12)],
+			description: "+30 % kritisk sjanse i 12 sekunder. Mamma ser bort."
+		},
+		{
+			id: "w_intimidate",
+			name: "Skremmende brøl",
+			level: 50,
+			icon: "😱",
+			cost: { rage: 10 },
+			cooldown: 35,
+			range: "self",
+			effects: [aoe({
+				at: "self",
+				radius: 3,
+				school: "physical",
+				stun: 2.5
+			})],
+			description: "Brøl så høyt at fiendene rundt deg står stille i 2,5 sekunder."
+		},
+		{
+			id: "w_mortal",
+			name: "Dødelig slag",
+			level: 0,
+			tree: "warrior_arms",
+			icon: "💀",
+			cost: { rage: 25 },
+			cooldown: 6,
+			effects: [strike$1(2.4)],
+			description: "Et enormt slag med våpenet."
+		},
+		{
+			id: "w_bladestorm",
+			name: "Klingestorm",
+			level: 0,
+			tree: "warrior_arms",
+			icon: "🌀",
+			cooldown: 60,
+			range: "self",
+			cast: 4,
+			channel: 8,
+			mobile: true,
+			effects: [aoe({
+				at: "self",
+				radius: 2.3,
+				weapon: .9,
+				school: "physical"
+			})],
+			description: "Bli en storm av stål i 4 sekunder. Du kan gå mens du snurrer."
+		},
+		{
+			id: "w_bloodthirst",
+			name: "Blodtørst",
+			level: 0,
+			tree: "warrior_fury",
+			icon: "🧛",
+			cost: { rage: 20 },
+			cooldown: 4,
+			effects: [strike$1(1.5), heal(.03)],
+			description: "Et raskt slag som gir deg litt liv tilbake."
+		},
+		{
+			id: "w_rampage",
+			name: "Amok",
+			level: 0,
+			tree: "warrior_fury",
+			icon: "👹",
+			cooldown: 45,
+			offGcd: true,
+			range: "self",
+			effects: [buff("w_rampage", {
+				attackSpeed: .3,
+				damage: .15
+			}, 15), gain({ rage: 30 })],
+			description: "+30 % angrepsfart og +15 % skade i 15 sekunder."
+		},
+		{
+			id: "w_shield_slam",
+			name: "Skjoldsmell",
+			level: 0,
+			tree: "warrior_prot",
+			icon: "🔰",
+			cost: { rage: 15 },
+			cooldown: 6,
+			effects: [strike$1(1.8), control({ stun: .8 })],
+			description: "Smell skjoldet i fjeset på målet."
+		},
+		{
+			id: "w_last_stand",
+			name: "Siste skanse",
+			level: 0,
+			tree: "warrior_prot",
+			icon: "🏰",
+			cooldown: 120,
+			offGcd: true,
+			range: "self",
+			effects: [
+				heal(.3),
+				absorb(.2, 10),
+				buff("w_last", { armor: .15 }, 10)
+			],
+			description: "Få 30 % liv, et skjold og mindre skade i 10 sekunder."
+		}
+	]),
+	trees: []
+};
+// src/core/classes/talents/deathknight.ts
+var DEATHKNIGHT_TREES = [
+	tree("dk_blood", "Blod", "🩸", "Stjeler liv med hvert slag. Vanskelig å drepe, irriterende å møte.", [
+		[
+			1,
+			1,
+			5,
+			"db_butcher",
+			"Slakter",
+			"🔪",
+			proc("kill", .2, gain({ runic: 10 })),
+			"Når noe dør, kan du få runekraft."
+		],
+		[
+			1,
+			2,
+			5,
+			"db_subversion",
+			"Undergraving",
+			"🗡️",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"db_blade_barrier",
+			"Klingebarriere",
+			"🛡️",
+			stat({ armor: .015 }),
+			"Mindre skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"db_boil",
+			"Kokende blod",
+			"♨️",
+			boost("dk_blood_boil", { damage: .15 }),
+			"Blodkoking gjør mer skade."
+		],
+		[
+			2,
+			3,
+			3,
+			"db_bladed",
+			"Skarpe runer",
+			"🔤",
+			boost(["dk_plague", "dk_death_strike"], { damage: .06 }),
+			"Pestslag og Dødsslag treffer hardere."
+		],
+		[
+			3,
+			1,
+			5,
+			"db_vampiric",
+			"Vampyrblod",
+			"🧛",
+			stat({ lifesteal: .01 }),
+			"Stjel 1 % av skaden som liv, per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"db_veteran",
+			"Veteran",
+			"🎖️",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"db_death_strike",
+			"Bedre dødsslag",
+			"⚰️",
+			boost("dk_death_strike", { damage: .1 }),
+			"Dødsslag treffer hardere (og helbreder like godt).",
+			"db_vampiric"
+		],
+		[
+			4,
+			3,
+			2,
+			"db_ams",
+			"Tykt skall",
+			"🟢",
+			boost("dk_ams", { cooldown: .15 }),
+			"Antimagisk skall er klart oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"db_rune_tap",
+			"Runetapping",
+			"💉",
+			proc("hurt", .05, heal(.06)),
+			"Når du blir truffet, kan runene helbrede deg."
+		],
+		[
+			5,
+			2,
+			1,
+			"db_heart_strike",
+			"Hjerteslag",
+			"❤️‍🔥",
+			grant("dk_heart_strike"),
+			"Lærer deg Hjerteslag: treffer målet og to til."
+		],
+		[
+			5,
+			3,
+			3,
+			"db_bloodworms",
+			"Blodormer",
+			"🪱",
+			proc("auto", .04, heal(.03)),
+			"Vanlige slag kan gi deg litt liv."
+		],
+		[
+			6,
+			2,
+			3,
+			"db_imp_heart",
+			"Sterkere hjerte",
+			"💓",
+			boost("dk_heart_strike", { damage: .1 }),
+			"Hjerteslag treffer hardere.",
+			"db_heart_strike"
+		],
+		[
+			6,
+			4,
+			2,
+			"db_will",
+			"De dødes vilje",
+			"💀",
+			boost("dk_icebound", { cooldown: .15 }),
+			"Isbundet styrke er klar oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"db_spell_deflect",
+			"Avvisning",
+			"🔰",
+			stat({ armor: .01 }),
+			"Enda mindre skade."
+		],
+		[
+			7,
+			3,
+			2,
+			"db_mark",
+			"Blodmerket",
+			"🎯",
+			boost("dk_coil", { damage: .15 }),
+			"Dødsspiral gjør mer skade."
+		],
+		[
+			8,
+			2,
+			3,
+			"db_vendetta",
+			"Blodhevn",
+			"😈",
+			proc("kill", .5, heal(.06)),
+			"Når noe dør, kan du få liv tilbake."
+		],
+		[
+			8,
+			4,
+			2,
+			"db_rune_mastery",
+			"Runemester",
+			"🔣",
+			stat({ attackSpeed: .02 }),
+			"Runene kommer litt fortere tilbake."
+		],
+		[
+			9,
+			2,
+			3,
+			"db_dancing",
+			"Danselærer",
+			"💃",
+			boost("dk_rune_weapon", { cooldown: .1 }),
+			"Dansende runevåpen er klart oftere.",
+			"db_vendetta"
+		],
+		[
+			10,
+			2,
+			1,
+			"db_rune_weapon",
+			"Dansende runevåpen",
+			"🗡️",
+			grant("dk_rune_weapon"),
+			"Lærer deg Dansende runevåpen: et spøkelsessverd slåss ved siden av deg.",
+			"db_dancing"
+		]
+	]),
+	tree("dk_frost", "Frost", "❄️", "Iskalde, tunge slag. Fiendene fryser fast og faller i stykker.", [
+		[
+			1,
+			1,
+			5,
+			"df_icy_reach",
+			"Isete rekkevidde",
+			"🧊",
+			boost("dk_icy_touch", { damage: .05 }),
+			"Isberøring gjør mer skade."
+		],
+		[
+			1,
+			2,
+			5,
+			"df_runic_power",
+			"Runekraftmester",
+			"🔷",
+			proc("auto", .1, gain({ runic: 4 })),
+			"Vanlige slag kan gi runekraft."
+		],
+		[
+			2,
+			1,
+			3,
+			"df_toughness",
+			"Frosset skinn",
+			"🥶",
+			stat({ armor: .01 }),
+			"Mindre skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"df_chains",
+			"Tyngre lenker",
+			"⛓️",
+			boost("dk_chains", { cooldown: .15 }),
+			"Islenker er klare oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"df_black_ice",
+			"Svart is",
+			"⬛",
+			stat({ spellPower: .03 }),
+			"Frost og skygge gjør mer skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"df_annihilation",
+			"Utslettelse",
+			"💢",
+			boost("dk_obliterate", { damage: .05 }),
+			"Utslette treffer hardere."
+		],
+		[
+			3,
+			3,
+			3,
+			"df_killing_machine",
+			"Drapsmaskin",
+			"🤖",
+			proc("auto", .05, {
+				k: "buff",
+				id: "df_km",
+				mods: { crit: .5 },
+				seconds: 3
+			}),
+			"Vanlige slag kan gjøre neste angrep nesten sikkert kritisk."
+		],
+		[
+			4,
+			2,
+			3,
+			"df_merciless",
+			"Nådeløs",
+			"😶",
+			stat({ critDamage: .1 }),
+			"Kritiske treff gjør mer skade.",
+			"df_annihilation"
+		],
+		[
+			4,
+			3,
+			2,
+			"df_frigid",
+			"Iskald vilje",
+			"🥶",
+			boost("dk_coil", {
+				damage: .1,
+				cost: .1
+			}),
+			"Dødsspiral er billigere og sterkere."
+		],
+		[
+			5,
+			1,
+			2,
+			"df_lichborne",
+			"Likfødt",
+			"👻",
+			proc("hurt", .05, {
+				k: "absorb",
+				fraction: .1,
+				seconds: 6
+			}),
+			"Når du blir truffet, kan isen beskytte deg."
+		],
+		[
+			5,
+			2,
+			1,
+			"df_howling",
+			"Hylende storm",
+			"🌨️",
+			grant("dk_howling"),
+			"Lærer deg Hylende storm: en iskald storm rundt målet."
+		],
+		[
+			5,
+			3,
+			3,
+			"df_chill",
+			"Kjølig blod",
+			"🩵",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"df_imp_howl",
+			"Bedre storm",
+			"❄️",
+			boost("dk_howling", { damage: .12 }),
+			"Hylende storm gjør mer skade.",
+			"df_howling"
+		],
+		[
+			6,
+			4,
+			2,
+			"df_hungering",
+			"Sulten kulde",
+			"🍽️",
+			proc("crit", .1, gain({ runic: 10 })),
+			"Kritiske treff kan gi runekraft."
+		],
+		[
+			7,
+			1,
+			3,
+			"df_rime",
+			"Rim",
+			"🌫️",
+			proc("cast", .08, {
+				k: "reset",
+				spell: "dk_howling"
+			}),
+			"Trolldom kan gjøre Hylende storm klar med en gang."
+		],
+		[
+			7,
+			3,
+			2,
+			"df_icebound",
+			"Is i årene",
+			"🧊",
+			boost("dk_icebound", { cooldown: .15 }),
+			"Isbundet styrke er klar oftere."
+		],
+		[
+			8,
+			2,
+			3,
+			"df_might",
+			"Den frosne makt",
+			"💪",
+			stat({
+				damage: .02,
+				crit: .01
+			}),
+			"Mer skade og kritiske treff."
+		],
+		[
+			8,
+			4,
+			2,
+			"df_deathchill",
+			"Dødskulde",
+			"☠️",
+			proc("kill", .5, aoe({
+				at: "self",
+				radius: 3,
+				amount: 10,
+				school: "frost",
+				slow: 3
+			})),
+			"Når noe dør, kan kulden spre seg til de rundt."
+		],
+		[
+			9,
+			2,
+			3,
+			"df_winter",
+			"Evig vinter",
+			"🏔️",
+			boost("dk_pillar", { cooldown: .1 }),
+			"Frostpilaren er klar oftere.",
+			"df_might"
+		],
+		[
+			10,
+			2,
+			1,
+			"df_pillar",
+			"Frostpilaren",
+			"🏛️",
+			grant("dk_pillar"),
+			"Lærer deg Frostpilaren: +25 % skade i 15 sekunder.",
+			"df_winter"
+		]
+	]),
+	tree("dk_unholy", "Vanhellig", "🦠", "Sykdom og vandøde hjelpere. Ingen kommer på besøk, men mange blir igjen.", [
+		[
+			1,
+			1,
+			5,
+			"du_virulence",
+			"Virulens",
+			"🦠",
+			boost(["dk_plague", "dk_icy_touch"], { damage: .04 }),
+			"Sykdommene dine gjør mer skade."
+		],
+		[
+			1,
+			2,
+			5,
+			"du_vicious",
+			"Ondskapsfull",
+			"😈",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"du_morbidity",
+			"Sykelig",
+			"🤢",
+			boost("dk_decay", {
+				damage: .15,
+				cooldown: .05
+			}),
+			"Død og forråtnelse gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"du_ghoul",
+			"Trofast ghoul",
+			"🧟",
+			boost("dk_raise_dead", {
+				cooldown: .2,
+				damage: .15
+			}),
+			"Vekk de døde er klar oftere, og ghoulen slår hardere."
+		],
+		[
+			2,
+			3,
+			3,
+			"du_epidemic",
+			"Epidemi",
+			"🌫️",
+			boost("dk_blood_boil", { damage: .1 }),
+			"Blodkoking gjør mer skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"du_ravenous",
+			"Glupsk",
+			"🍖",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"du_outbreak",
+			"Utbrudd",
+			"💥",
+			proc("kill", .3, aoe({
+				at: "self",
+				radius: 3,
+				amount: 14,
+				school: "shadow"
+			})),
+			"Når noe dør, kan sykdommen sprekke ut til de rundt."
+		],
+		[
+			4,
+			2,
+			3,
+			"du_desecration",
+			"Vanhelligelse",
+			"⚱️",
+			proc("auto", .06, dot("du_desecration", 14, 6, "shadow")),
+			"Vanlige slag kan smitte målet.",
+			"du_ravenous"
+		],
+		[
+			4,
+			3,
+			2,
+			"du_coil",
+			"Mørk spiral",
+			"🌀",
+			boost("dk_coil", { damage: .15 }),
+			"Dødsspiral gjør mer skade."
+		],
+		[
+			5,
+			1,
+			2,
+			"du_anti_magic",
+			"Antimagisk sone",
+			"🟢",
+			boost("dk_ams", { cooldown: .15 }),
+			"Antimagisk skall er klart oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"du_scourge",
+			"Svøpeslag",
+			"🪦",
+			grant("dk_scourge"),
+			"Lærer deg Svøpeslag: våpen og skygge i samme slag."
+		],
+		[
+			5,
+			3,
+			3,
+			"du_unholy_blight",
+			"Vanhellig pest",
+			"🦟",
+			stat({ spellPower: .03 }),
+			"Skyggeskade blir sterkere."
+		],
+		[
+			6,
+			2,
+			3,
+			"du_imp_scourge",
+			"Bedre svøpe",
+			"🪦",
+			boost("dk_scourge", { damage: .12 }),
+			"Svøpeslag treffer hardere.",
+			"du_scourge"
+		],
+		[
+			6,
+			4,
+			2,
+			"du_reaping",
+			"Innhøsting",
+			"🌾",
+			proc("crit", .1, gain({ runic: 15 })),
+			"Kritiske treff kan gi mye runekraft."
+		],
+		[
+			7,
+			1,
+			3,
+			"du_army",
+			"Større hær",
+			"💀",
+			boost("dk_army", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"De dødes hær er klar oftere og slår hardere."
+		],
+		[
+			7,
+			3,
+			2,
+			"du_necrosis",
+			"Nekrose",
+			"☣️",
+			proc("auto", .1, strike$1(.4, { school: "shadow" })),
+			"Vanlige slag kan gjøre ekstra skyggeskade."
+		],
+		[
+			8,
+			2,
+			3,
+			"du_master",
+			"Sykdomsmester",
+			"🧪",
+			all(stat({ damage: .01 }), boost(["dk_plague", "dk_icy_touch"], { damage: .05 })),
+			"Sykdommene og alt annet gjør mer skade."
+		],
+		[
+			8,
+			4,
+			2,
+			"du_ebon",
+			"Ibenholtplage",
+			"🖤",
+			proc("cast", .05, control({ slow: 3 })),
+			"Trolldom kan gjøre målet tregt."
+		],
+		[
+			9,
+			2,
+			3,
+			"du_dark_transform",
+			"Mørk forvandling",
+			"🦇",
+			boost("dk_gargoyle", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Gargoylen kommer oftere og slår hardere.",
+			"du_master"
+		],
+		[
+			10,
+			2,
+			1,
+			"du_gargoyle",
+			"Kall på gargoyl",
+			"🦇",
+			grant("dk_gargoyle"),
+			"Lærer deg Kall på gargoyl: den skyter skyggekraft i 25 sekunder.",
+			"du_dark_transform"
+		]
+	])
+];
+// src/core/classes/talents/druid.ts
+var DRUID_TREES = [
+	tree("druid_balance", "Balanse", "🌙", "Måne og stjerner på avstand. Tålmodig, og så veldig mye på en gang.", [
+		[
+			1,
+			1,
+			5,
+			"dbl_starlight",
+			"Stjernelys",
+			"⭐",
+			boost(["d_wrath", "d_starfire"], { cast: .03 }),
+			"Naturvrede og Stjerneild går fortere."
+		],
+		[
+			1,
+			2,
+			5,
+			"dbl_moonfury",
+			"Månens raseri",
+			"🌕",
+			boost([
+				"d_wrath",
+				"d_starfire",
+				"d_moonfire"
+			], { damage: .02 }),
+			"Måne- og stjernetrolldom gjør mer skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"dbl_moonfire",
+			"Bedre måneild",
+			"🌙",
+			boost("d_moonfire", { damage: .1 }),
+			"Måneild brenner mer."
+		],
+		[
+			2,
+			2,
+			2,
+			"dbl_roots",
+			"Seige røtter",
+			"🌿",
+			boost("d_roots", {
+				cast: .25,
+				cooldown: .1
+			}),
+			"Slyngrøtter går fortere."
+		],
+		[
+			2,
+			3,
+			3,
+			"dbl_brambles",
+			"Torner",
+			"🌵",
+			proc("hurt", .1, {
+				k: "damage",
+				amount: 6,
+				school: "nature"
+			}),
+			"Når du blir truffet, kan torner skade angriperen."
+		],
+		[
+			3,
+			1,
+			5,
+			"dbl_vengeance",
+			"Hevn",
+			"😠",
+			stat({ critDamage: .08 }),
+			"Kritiske trolldommer gjør mer skade."
+		],
+		[
+			3,
+			3,
+			3,
+			"dbl_focus",
+			"Månefokus",
+			"🔆",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			4,
+			2,
+			3,
+			"dbl_eclipse",
+			"Formørkelse",
+			"🌘",
+			proc("crit", .3, {
+				k: "buff",
+				id: "dbl_eclipse",
+				mods: { spellPower: .15 },
+				seconds: 8
+			}),
+			"Kritiske treff kan gi +15 % trolldomskraft en stund.",
+			"dbl_vengeance"
+		],
+		[
+			4,
+			3,
+			2,
+			"dbl_nature_grasp",
+			"Naturens grep",
+			"✊",
+			stat({ armor: .02 }),
+			"Mindre skade."
+		],
+		[
+			5,
+			1,
+			2,
+			"dbl_dash",
+			"Rask hare",
+			"🐇",
+			boost("d_dash", { cooldown: .2 }),
+			"Spurt er klar oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"dbl_starfall",
+			"Stjernefall",
+			"🌠",
+			grant("d_starfall"),
+			"Lærer deg Stjernefall: stjerner regner ned rundt deg i 10 sekunder."
+		],
+		[
+			5,
+			3,
+			3,
+			"dbl_moonkin",
+			"Ugleånd",
+			"🦉",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"dbl_imp_starfall",
+			"Kometregn",
+			"☄️",
+			boost("d_starfall", {
+				damage: .12,
+				cooldown: .06
+			}),
+			"Stjernefall gjør mer skade og kommer oftere.",
+			"dbl_starfall"
+		],
+		[
+			6,
+			4,
+			2,
+			"dbl_hurricane",
+			"Stormvind",
+			"🌪️",
+			boost("d_hurricane", {
+				damage: .15,
+				cooldown: .1
+			}),
+			"Orkan gjør mer skade."
+		],
+		[
+			7,
+			1,
+			3,
+			"dbl_lunar",
+			"Månevakt",
+			"🛡️",
+			proc("hurt", .06, {
+				k: "absorb",
+				fraction: .1,
+				seconds: 5
+			}),
+			"Når du blir truffet, kan månelyset beskytte deg."
+		],
+		[
+			7,
+			3,
+			2,
+			"dbl_balance",
+			"Balansert kraft",
+			"☯️",
+			stat({ crit: .015 }),
+			"Flere kritiske treff."
+		],
+		[
+			8,
+			2,
+			3,
+			"dbl_wrath",
+			"Naturens vrede",
+			"🍃",
+			all(boost("d_wrath", { damage: .08 }), stat({ spellPower: .01 })),
+			"Naturvrede treffer hardere."
+		],
+		[
+			8,
+			4,
+			2,
+			"dbl_owlkin",
+			"Uglerefleks",
+			"🦉",
+			proc("cast", .06, {
+				k: "reset",
+				spell: "d_starfire"
+			}),
+			"Trolldom kan gjøre Stjerneild klar med en gang."
+		],
+		[
+			9,
+			2,
+			3,
+			"dbl_force",
+			"Naturens kraft",
+			"🌳",
+			boost("d_treants", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Trebukkene kommer oftere og slår hardere.",
+			"dbl_wrath"
+		],
+		[
+			10,
+			2,
+			1,
+			"dbl_treants",
+			"Trebukker",
+			"🌲",
+			grant("d_treants"),
+			"Lærer deg Naturens kraft: tre trebukker hjelper deg i 20 sekunder.",
+			"dbl_force"
+		]
+	]),
+	tree("druid_feral", "Villskap", "🐾", "Katt og bjørn. Klør, bitt og en bjørneklem du ikke vil ha.", [
+		[
+			1,
+			1,
+			5,
+			"dfe_ferocity",
+			"Villskap",
+			"😾",
+			boost([
+				"d_claw",
+				"d_maul",
+				"d_swipe"
+			], { cost: .04 }),
+			"Klo, Knuse og Feie koster mindre."
+		],
+		[
+			1,
+			2,
+			5,
+			"dfe_thick",
+			"Tykk pels",
+			"🧥",
+			stat({ armor: .01 }),
+			"Mindre skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"dfe_sharp",
+			"Skarpe klør",
+			"🐾",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"dfe_charge",
+			"Villt utfall",
+			"💨",
+			boost(["d_cat", "d_bear"], { cooldown: .5 }),
+			"Bytter ham litt raskere."
+		],
+		[
+			2,
+			3,
+			3,
+			"dfe_instinct",
+			"Rovdyrinstinkt",
+			"🐆",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"dfe_savage",
+			"Vill styrke",
+			"💪",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"dfe_brutal",
+			"Brutale slag",
+			"🐻",
+			boost(["d_maul", "d_swipe"], { damage: .1 }),
+			"Knuse og Feie gjør mer skade."
+		],
+		[
+			4,
+			2,
+			3,
+			"dfe_blood_frenzy",
+			"Blodrus",
+			"🩸",
+			proc("crit", .3, gain({
+				combo: 1,
+				rage: 5
+			})),
+			"Kritiske treff kan gi et kombopoeng (katt) eller raseri (bjørn).",
+			"dfe_savage"
+		],
+		[
+			4,
+			3,
+			2,
+			"dfe_rip",
+			"Dypere flerre",
+			"🩸",
+			boost("d_rip", { damage: .12 }),
+			"Flerre blør mer."
+		],
+		[
+			5,
+			1,
+			2,
+			"dfe_survival",
+			"Overlevelsesinstinkt",
+			"🧭",
+			stat({ health: .03 }),
+			"+3 % liv per poeng."
+		],
+		[
+			5,
+			2,
+			1,
+			"dfe_mangle",
+			"Lemleste",
+			"🦷",
+			grant("d_mangle"),
+			"Lærer deg Lemleste: et voldsomt bitt som gir et kombopoeng."
+		],
+		[
+			5,
+			3,
+			3,
+			"dfe_furor",
+			"Furor",
+			"😤",
+			proc("auto", .08, gain({
+				energy: 10,
+				rage: 4
+			})),
+			"Vanlige slag kan gi energi eller raseri."
+		],
+		[
+			6,
+			2,
+			3,
+			"dfe_imp_mangle",
+			"Skarpere tenner",
+			"🦷",
+			boost("d_mangle", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Lemleste treffer hardere og oftere.",
+			"dfe_mangle"
+		],
+		[
+			6,
+			4,
+			2,
+			"dfe_bark",
+			"Tykk bark",
+			"🌳",
+			boost("d_barkskin", { cooldown: .15 }),
+			"Barkhud er klar oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"dfe_predatory",
+			"Rovdyrslag",
+			"🐅",
+			stat({ attackSpeed: .02 }),
+			"+2 % angrepsfart per poeng."
+		],
+		[
+			7,
+			3,
+			2,
+			"dfe_infected",
+			"Infiserte sår",
+			"🦠",
+			proc("auto", .06, {
+				k: "dot",
+				id: "dfe_infected",
+				amount: 10,
+				seconds: 6,
+				every: 2,
+				school: "physical"
+			}),
+			"Vanlige slag kan gi blødende sår."
+		],
+		[
+			8,
+			2,
+			3,
+			"dfe_heart",
+			"Villmarkens hjerte",
+			"💚",
+			stat({
+				damage: .01,
+				health: .02
+			}),
+			"Mer skade og mer liv."
+		],
+		[
+			8,
+			4,
+			2,
+			"dfe_primal_fury",
+			"Urkraft",
+			"⚡",
+			proc("crit", .2, strike$1(.6)),
+			"Kritiske treff kan gi et ekstra klor."
+		],
+		[
+			9,
+			2,
+			3,
+			"dfe_king",
+			"Jungelens konge",
+			"👑",
+			boost("d_berserk", { cooldown: .1 }),
+			"Berserk er klar oftere.",
+			"dfe_heart"
+		],
+		[
+			10,
+			2,
+			1,
+			"dfe_berserk",
+			"Berserk",
+			"😾",
+			grant("d_berserk"),
+			"Lærer deg Berserk: full energi, mye raseri og +20 % skade og fart i 15 sekunder.",
+			"dfe_king"
+		]
+	]),
+	tree("druid_resto", "Gjenoppretting", "🌸", "Alt gror igjen, inkludert deg. Treg å drepe, rask å blomstre.", [
+		[
+			1,
+			1,
+			5,
+			"drs_furor",
+			"Naturens gave",
+			"🎁",
+			stat({ health: .01 }),
+			"+1 % liv per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"drs_naturalist",
+			"Naturalist",
+			"🌱",
+			boost(["d_healing_touch", "d_rejuv"], {
+				cast: .05,
+				cost: .02
+			}),
+			"Helbredelse går fortere og koster mindre."
+		],
+		[
+			2,
+			1,
+			3,
+			"drs_focus",
+			"Naturfokus",
+			"🎯",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			2,
+			2,
+			2,
+			"drs_omen",
+			"Klarhetens tegn",
+			"🔮",
+			proc("cast", .1, gain({ mana: .05 })),
+			"Trolldom kan gi mana tilbake."
+		],
+		[
+			2,
+			3,
+			3,
+			"drs_intensity",
+			"Intensitet",
+			"🔥",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			3,
+			1,
+			5,
+			"drs_subtlety",
+			"Finesse",
+			"🍃",
+			stat({ armor: .01 }),
+			"Mindre skade."
+		],
+		[
+			3,
+			3,
+			3,
+			"drs_gift",
+			"Livets gave",
+			"🌼",
+			boost("d_rejuv", {
+				cooldown: 0,
+				cost: .08
+			}),
+			"Foryngelse koster mindre."
+		],
+		[
+			4,
+			2,
+			3,
+			"drs_living",
+			"Levende ånd",
+			"🌿",
+			proc("hurt", .08, hot("drs_living", .08, 6)),
+			"Når du blir truffet, kan du gro igjen over tid.",
+			"drs_subtlety"
+		],
+		[
+			4,
+			3,
+			2,
+			"drs_tranquil",
+			"Rolig sinn",
+			"🧘",
+			stat({ cooldown: .03 }),
+			"Alle ventetider litt kortere."
+		],
+		[
+			5,
+			1,
+			2,
+			"drs_moonglow",
+			"Måneglød",
+			"🌙",
+			boost(["d_moonfire", "d_wrath"], { damage: .1 }),
+			"Litt mer skade, så du ikke bare helbreder."
+		],
+		[
+			5,
+			2,
+			1,
+			"drs_swiftmend",
+			"Rask leging",
+			"🌸",
+			grant("d_swiftmend"),
+			"Lærer deg Rask leging: øyeblikkelig stor helbredelse."
+		],
+		[
+			5,
+			3,
+			3,
+			"drs_empowered",
+			"Kraftig berøring",
+			"💚",
+			boost("d_healing_touch", { cast: .1 }),
+			"Helbredende berøring går fortere."
+		],
+		[
+			6,
+			2,
+			3,
+			"drs_imp_swift",
+			"Raskere leging",
+			"⏩",
+			boost("d_swiftmend", { cooldown: .1 }),
+			"Rask leging er klar oftere.",
+			"drs_swiftmend"
+		],
+		[
+			6,
+			4,
+			2,
+			"drs_barkskin",
+			"Seig bark",
+			"🌳",
+			boost("d_barkskin", { cooldown: .15 }),
+			"Barkhud er klar oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"drs_regrowth",
+			"Gjenvekst",
+			"🌱",
+			proc("cast", .06, heal(.05)),
+			"Trolldom kan helbrede deg litt."
+		],
+		[
+			7,
+			3,
+			2,
+			"drs_nature_bounty",
+			"Naturens overflod",
+			"🍎",
+			stat({ potionHeal: .05 }),
+			"Drikkene helbreder mer."
+		],
+		[
+			8,
+			2,
+			3,
+			"drs_tree",
+			"Livets tre",
+			"🌳",
+			stat({
+				health: .03,
+				armor: .01
+			}),
+			"Mer liv og mindre skade."
+		],
+		[
+			8,
+			4,
+			2,
+			"drs_wild_growth",
+			"Villvekst",
+			"🌾",
+			proc("kill", .5, hot("drs_wild", .1, 6)),
+			"Når noe dør, kan du gro igjen."
+		],
+		[
+			9,
+			2,
+			3,
+			"drs_serenity",
+			"Sinnsro",
+			"🕊️",
+			boost("d_tranquility", { cooldown: .1 }),
+			"Ro er klar oftere.",
+			"drs_tree"
+		],
+		[
+			10,
+			2,
+			1,
+			"drs_tranquility",
+			"Ro",
+			"☮️",
+			grant("d_tranquility"),
+			"Lærer deg Ro: helbreder deg mye og gjør fiendene trege.",
+			"drs_serenity"
+		]
+	])
+];
+// src/core/classes/talents/hunter.ts
+var HUNTER_TREES = [
+	tree("hunter_bm", "Dyremester", "🐺", "Ulven gjør jobben, du heier. Sterke kjæledyr og vill raseri.", [
+		[
+			1,
+			1,
+			5,
+			"hb_focus",
+			"Forbedret fokus",
+			"🎯",
+			proc("auto", .05, gain({ focus: 5 })),
+			"Vanlige skudd kan gi fokus."
+		],
+		[
+			1,
+			2,
+			5,
+			"hb_endurance",
+			"Utholdenhet",
+			"🐾",
+			stat({ health: .01 }),
+			"+1 % liv per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"hb_pet",
+			"Bedre ulv",
+			"🐺",
+			boost("h_pet", { damage: .1 }),
+			"Ulven biter 10 % hardere per poeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"hb_aspect",
+			"Haukens øye",
+			"🦅",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			3,
+			3,
+			"hb_thick",
+			"Tykk pels",
+			"🧥",
+			stat({ armor: .01 }),
+			"Mindre skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"hb_ferocity",
+			"Villskap",
+			"😾",
+			stat({
+				damage: .01,
+				attackSpeed: .01
+			}),
+			"Litt mer skade og fart."
+		],
+		[
+			3,
+			3,
+			3,
+			"hb_kill_command",
+			"Skarp ordre",
+			"🗯️",
+			boost("h_kill_command", {
+				damage: .1,
+				cost: .1
+			}),
+			"Drepeordre gjør mer skade og koster mindre."
+		],
+		[
+			4,
+			2,
+			3,
+			"hb_frenzy",
+			"Vanvidd",
+			"🌪️",
+			proc("crit", .15, {
+				k: "buff",
+				id: "hb_frenzy",
+				mods: { attackSpeed: .2 },
+				seconds: 5
+			}),
+			"Kritiske treff kan gjøre deg raskere en stund.",
+			"hb_ferocity"
+		],
+		[
+			4,
+			3,
+			2,
+			"hb_rapid",
+			"Rask ild",
+			"🔥",
+			boost("h_rapid", { cooldown: .15 }),
+			"Hurtigild er klar oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"hb_bond",
+			"Vennskap",
+			"🤝",
+			proc("hurt", .05, {
+				k: "heal",
+				fraction: .05
+			}),
+			"Når du blir truffet, kan ulven slikke såret."
+		],
+		[
+			5,
+			2,
+			1,
+			"hb_bestial",
+			"Dyrisk vrede",
+			"😡",
+			grant("h_bestial"),
+			"Lærer deg Dyrisk vrede: +25 % skade i 15 sekunder."
+		],
+		[
+			5,
+			3,
+			3,
+			"hb_cobra",
+			"Kobrarefleks",
+			"🐍",
+			boost("h_steady", {
+				damage: .08,
+				cast: .05
+			}),
+			"Rolig skudd treffer hardere og går fortere."
+		],
+		[
+			6,
+			2,
+			3,
+			"hb_imp_bestial",
+			"Villdyr",
+			"🦁",
+			boost("h_bestial", { cooldown: .1 }),
+			"Dyrisk vrede er klar oftere.",
+			"hb_bestial"
+		],
+		[
+			6,
+			4,
+			2,
+			"hb_go",
+			"Gå for strupen",
+			"🦷",
+			proc("crit", .2, gain({ focus: 10 })),
+			"Kritiske treff kan gi mye fokus."
+		],
+		[
+			7,
+			1,
+			3,
+			"hb_beast_within",
+			"Dyret i deg",
+			"👹",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			7,
+			3,
+			2,
+			"hb_pack",
+			"Flokkleder",
+			"🐕",
+			boost(["h_kill_command", "h_multi"], { cooldown: .08 }),
+			"Drepeordre og Flerskudd er klare oftere."
+		],
+		[
+			8,
+			2,
+			3,
+			"hb_kindred",
+			"Beslektede ånder",
+			"👻",
+			stat({
+				attackSpeed: .02,
+				speed: .02
+			}),
+			"Raskere i alt."
+		],
+		[
+			8,
+			4,
+			2,
+			"hb_cornered",
+			"Trengt opp i hjørnet",
+			"🦡",
+			proc("hurt", .05, strike$1(1)),
+			"Når du blir truffet, kan du skyte tilbake."
+		],
+		[
+			9,
+			2,
+			3,
+			"hb_spirit_bond",
+			"Åndebånd",
+			"🌟",
+			boost("h_spirit_beast", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Åndedyret kommer oftere og slår hardere.",
+			"hb_kindred"
+		],
+		[
+			10,
+			2,
+			1,
+			"hb_spirit_beast",
+			"Åndedyr",
+			"🦁",
+			grant("h_spirit_beast"),
+			"Lærer deg Åndedyr: et lysende dyr slåss for deg i 25 sekunder.",
+			"hb_spirit_bond"
+		]
+	]),
+	tree("hunter_mm", "Skarpskytter", "🎯", "Lange, presise skudd. Én pil, ett problem mindre.", [
+		[
+			1,
+			1,
+			5,
+			"hm_lethal",
+			"Dødelige skudd",
+			"☠️",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"hm_arcane",
+			"Mystisk presisjon",
+			"🔮",
+			boost("h_arcane", {
+				damage: .05,
+				cost: .03
+			}),
+			"Mystisk skudd gjør mer skade og koster mindre."
+		],
+		[
+			2,
+			1,
+			3,
+			"hm_aimed",
+			"Rolig hånd",
+			"🖐️",
+			boost("h_steady", { damage: .1 }),
+			"Rolig skudd treffer hardere."
+		],
+		[
+			2,
+			2,
+			2,
+			"hm_concussive",
+			"Svimmelhet",
+			"💫",
+			boost("h_concussive", { cooldown: .2 }),
+			"Hjernerystende skudd er klart oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"hm_efficiency",
+			"Effektivitet",
+			"📉",
+			boost([
+				"h_arcane",
+				"h_multi",
+				"h_serpent"
+			], { cost: .05 }),
+			"Skudd koster mindre fokus."
+		],
+		[
+			3,
+			1,
+			5,
+			"hm_mortal",
+			"Dødelige piler",
+			"🏹",
+			stat({ critDamage: .08 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			3,
+			3,
+			3,
+			"hm_go_for_it",
+			"Ivrig skytter",
+			"🏃",
+			stat({ attackSpeed: .02 }),
+			"+2 % angrepsfart per poeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"hm_piercing",
+			"Gjennomborende skudd",
+			"🪡",
+			proc("crit", .3, {
+				k: "dot",
+				id: "hm_pierce",
+				amount: 12,
+				seconds: 6,
+				every: 2,
+				school: "physical"
+			}),
+			"Kritiske skudd kan få målet til å blø.",
+			"hm_mortal"
+		],
+		[
+			4,
+			3,
+			2,
+			"hm_rapid",
+			"Rask avtrekker",
+			"🔥",
+			boost("h_rapid", { cooldown: .15 }),
+			"Hurtigild er klar oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"hm_disengage",
+			"Spenst",
+			"🤸",
+			boost("h_disengage", { cooldown: .2 }),
+			"Bakoverhopp er klart oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"hm_aimed_shot",
+			"Sikteskudd",
+			"🔭",
+			grant("h_aimed"),
+			"Lærer deg Sikteskudd: et langt, rolig skudd som treffer veldig hardt."
+		],
+		[
+			5,
+			3,
+			3,
+			"hm_barrage",
+			"Skuddregn",
+			"🌧️",
+			boost(["h_multi", "h_volley"], { damage: .1 }),
+			"Flerskudd og Pileregn gjør mer skade."
+		],
+		[
+			6,
+			2,
+			3,
+			"hm_imp_aimed",
+			"Bedre sikte",
+			"🎯",
+			boost("h_aimed", {
+				damage: .08,
+				cast: .06
+			}),
+			"Sikteskudd treffer hardere og går fortere.",
+			"hm_aimed_shot"
+		],
+		[
+			6,
+			4,
+			2,
+			"hm_careful",
+			"Forsiktig sikte",
+			"🧐",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			7,
+			1,
+			3,
+			"hm_kill_shot",
+			"Nådeskudd",
+			"☠️",
+			boost("h_kill_shot", {
+				damage: .1,
+				cooldown: .1
+			}),
+			"Drapsskudd treffer hardere og oftere."
+		],
+		[
+			7,
+			3,
+			2,
+			"hm_master_marksman",
+			"Mesterskytter",
+			"🏅",
+			proc("crit", .15, {
+				k: "reset",
+				spell: "h_aimed"
+			}),
+			"Kritiske treff kan gjøre Sikteskudd klart med en gang."
+		],
+		[
+			8,
+			2,
+			3,
+			"hm_eagle",
+			"Ørneøye",
+			"🦅",
+			stat({
+				crit: .01,
+				critDamage: .05
+			}),
+			"Flere og hardere kritiske treff."
+		],
+		[
+			8,
+			4,
+			2,
+			"hm_silence",
+			"Stillhet",
+			"🤫",
+			proc("crit", .1, control({ stun: 1 })),
+			"Kritiske treff kan lamme målet et øyeblikk."
+		],
+		[
+			9,
+			2,
+			3,
+			"hm_trueshot_aura",
+			"Skarpskytterens aura",
+			"✨",
+			boost("h_trueshot", { cooldown: .1 }),
+			"Sannskudd er klart oftere.",
+			"hm_eagle"
+		],
+		[
+			10,
+			2,
+			1,
+			"hm_trueshot",
+			"Sannskudd",
+			"🦅",
+			grant("h_trueshot"),
+			"Lærer deg Sannskudd: +25 % kritisk sjanse og +20 % fart i 15 sekunder.",
+			"hm_trueshot_aura"
+		]
+	]),
+	tree("hunter_sv", "Overlevelse", "🪤", "Feller, gift og krutt. Den som ler sist, har gravd en grop.", [
+		[
+			1,
+			1,
+			5,
+			"hs_monster",
+			"Monsterjeger",
+			"👾",
+			stat({ damage: .01 }),
+			"+1 % skade per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"hs_savage",
+			"Brutale slag",
+			"🔪",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"hs_serpent",
+			"Sterkere gift",
+			"🐍",
+			boost("h_serpent", { damage: .12 }),
+			"Slangestikk gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"hs_traps",
+			"Fellemester",
+			"🪤",
+			boost("h_trap", { cooldown: .15 }),
+			"Frysefelle er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"hs_survival",
+			"Overlevelsesinstinkt",
+			"🧭",
+			stat({
+				armor: .01,
+				health: .01
+			}),
+			"Tøffere."
+		],
+		[
+			3,
+			1,
+			5,
+			"hs_lightning",
+			"Lynreflekser",
+			"⚡",
+			stat({
+				attackSpeed: .01,
+				speed: .01
+			}),
+			"Raskere i alt."
+		],
+		[
+			3,
+			3,
+			3,
+			"hs_entrapment",
+			"Innfanging",
+			"🕸️",
+			boost("h_trap", { damage: .2 }),
+			"Frysefelle gjør skade."
+		],
+		[
+			4,
+			2,
+			3,
+			"hs_tnt",
+			"Krutt",
+			"🧨",
+			proc("auto", .05, aoe({
+				at: "target",
+				radius: 1.6,
+				amount: 8,
+				school: "fire"
+			})),
+			"Vanlige skudd kan eksplodere.",
+			"hs_lightning"
+		],
+		[
+			4,
+			3,
+			2,
+			"hs_deterrence",
+			"Skrekkslagen",
+			"🙅",
+			boost("h_deterrence", { cooldown: .15 }),
+			"Avskrekking er klar oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"hs_counter",
+			"Motangrep",
+			"↩️",
+			proc("hurt", .08, strike$1(1.2)),
+			"Når du blir truffet, kan du slå tilbake."
+		],
+		[
+			5,
+			2,
+			1,
+			"hs_explosive",
+			"Eksplosivt skudd",
+			"💣",
+			grant("h_explosive"),
+			"Lærer deg Eksplosivt skudd: en pil med krutt i."
+		],
+		[
+			5,
+			3,
+			3,
+			"hs_noxious",
+			"Giftig sting",
+			"🧪",
+			boost(["h_serpent", "h_explosive"], { damage: .08 }),
+			"Gift og krutt gjør mer skade."
+		],
+		[
+			6,
+			2,
+			3,
+			"hs_imp_explosive",
+			"Mer krutt",
+			"💥",
+			boost("h_explosive", {
+				damage: .1,
+				cooldown: .06
+			}),
+			"Eksplosivt skudd smeller hardere og oftere.",
+			"hs_explosive"
+		],
+		[
+			6,
+			4,
+			2,
+			"hs_lock_and_load",
+			"Ladd og klar",
+			"🔫",
+			proc("cast", .08, {
+				k: "reset",
+				spell: "h_explosive"
+			}),
+			"Trolldom kan gjøre Eksplosivt skudd klart igjen."
+		],
+		[
+			7,
+			1,
+			3,
+			"hs_resourcefulness",
+			"Ressurssterk",
+			"🎒",
+			boost([
+				"h_trap",
+				"h_volley",
+				"h_multi"
+			], {
+				cost: .1,
+				cooldown: .05
+			}),
+			"Feller og pileregn koster mindre."
+		],
+		[
+			7,
+			3,
+			2,
+			"hs_thrill",
+			"Jaktens spenning",
+			"🎢",
+			proc("crit", .2, gain({ focus: 8 })),
+			"Kritiske treff kan gi fokus."
+		],
+		[
+			8,
+			2,
+			3,
+			"hs_expose",
+			"Svak punkt",
+			"🎯",
+			stat({
+				critDamage: .06,
+				damage: .01
+			}),
+			"Kritiske treff og alt annet gjør mer skade."
+		],
+		[
+			8,
+			4,
+			2,
+			"hs_readiness",
+			"Beredskap",
+			"⏱️",
+			stat({ cooldown: .03 }),
+			"Alle ventetider litt kortere."
+		],
+		[
+			9,
+			2,
+			3,
+			"hs_sleep",
+			"Sovemiddel",
+			"😴",
+			boost("h_wyvern", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Wyvernstikk er klart oftere.",
+			"hs_expose"
+		],
+		[
+			10,
+			2,
+			1,
+			"hs_wyvern",
+			"Wyvernstikk",
+			"🐉",
+			grant("h_wyvern"),
+			"Lærer deg Wyvernstikk: målet sovner i 5 sekunder og blir så kvalm.",
+			"hs_sleep"
+		]
+	])
+];
+// src/core/classes/talents/mage.ts
+var MAGE_TREES = [
+	tree("mage_arcane", "Mystikk", "🔮", "Lilla kraft og mye mana. Rask, presis og litt arrogant.", [
+		[
+			1,
+			1,
+			5,
+			"ma_subtlety",
+			"Mystisk finesse",
+			"🪄",
+			boost([
+				"m_missiles",
+				"m_explosion",
+				"m_barrage"
+			], { cost: .04 }),
+			"Mystikk koster mindre mana."
+		],
+		[
+			1,
+			2,
+			5,
+			"ma_focus",
+			"Mystisk fokus",
+			"🎯",
+			stat({ spellPower: .01 }),
+			"+1 % trolldomskraft per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"ma_clearcast",
+			"Klarsyn",
+			"💡",
+			proc("cast", .06, gain({ mana: .06 })),
+			"Trolldom kan gi mana tilbake."
+		],
+		[
+			2,
+			2,
+			2,
+			"ma_blink",
+			"Bedre blink",
+			"💫",
+			boost("m_blink", { cooldown: .15 }),
+			"Blink er klart oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"ma_meditation",
+			"Mystisk meditasjon",
+			"🧘",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			3,
+			1,
+			5,
+			"ma_mind",
+			"Mystisk sinn",
+			"🧠",
+			stat({ kraftMax: 10 }),
+			"Mer mana."
+		],
+		[
+			3,
+			3,
+			3,
+			"ma_missiles",
+			"Flere prosjektiler",
+			"🔮",
+			boost("m_missiles", { damage: .1 }),
+			"Mystiske prosjektiler gjør mer skade."
+		],
+		[
+			4,
+			2,
+			3,
+			"ma_instability",
+			"Ustabil kraft",
+			"⚡",
+			stat({
+				crit: .01,
+				spellPower: .01
+			}),
+			"Sterkere og mer kritisk trolldom.",
+			"ma_mind"
+		],
+		[
+			4,
+			3,
+			2,
+			"ma_explosion",
+			"Større eksplosjon",
+			"🟣",
+			boost("m_explosion", { damage: .15 }),
+			"Mystisk eksplosjon gjør mer skade."
+		],
+		[
+			5,
+			1,
+			2,
+			"ma_shield",
+			"Mystisk skjold",
+			"🛡️",
+			proc("hurt", .06, absorb(.08, 5)),
+			"Når du blir truffet, kan du få et lite skjold."
+		],
+		[
+			5,
+			2,
+			1,
+			"ma_barrage",
+			"Mystisk byge",
+			"🌌",
+			grant("m_barrage"),
+			"Lærer deg Mystisk byge: en øyeblikkelig byge av lilla kraft."
+		],
+		[
+			5,
+			3,
+			3,
+			"ma_presence",
+			"Nærvær",
+			"👁️",
+			stat({ cooldown: .02 }),
+			"Alle ventetider litt kortere."
+		],
+		[
+			6,
+			2,
+			3,
+			"ma_imp_barrage",
+			"Kraftigere byge",
+			"✴️",
+			boost("m_barrage", { damage: .12 }),
+			"Mystisk byge gjør mer skade.",
+			"ma_barrage"
+		],
+		[
+			6,
+			4,
+			2,
+			"ma_slow",
+			"Langsomhet",
+			"🐌",
+			proc("cast", .1, control({ slow: 3 })),
+			"Trolldom kan gjøre målet tregt."
+		],
+		[
+			7,
+			1,
+			3,
+			"ma_mirror",
+			"Flere speil",
+			"🪞",
+			boost("m_mirror", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Speilbildene kommer oftere og skyter hardere."
+		],
+		[
+			7,
+			3,
+			2,
+			"ma_empower",
+			"Forsterkede prosjektiler",
+			"💥",
+			stat({ critDamage: .08 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			8,
+			2,
+			3,
+			"ma_charge",
+			"Mystisk ladning",
+			"🔋",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"ma_missile_barrage",
+			"Prosjektilbyge",
+			"🎇",
+			proc("cast", .1, {
+				k: "reset",
+				spell: "m_barrage"
+			}),
+			"Trolldom kan gjøre Mystisk byge klar igjen."
+		],
+		[
+			9,
+			2,
+			3,
+			"ma_overload",
+			"Overlading",
+			"🌀",
+			boost("m_arcane_power", { cooldown: .1 }),
+			"Mystisk kraft er klar oftere.",
+			"ma_charge"
+		],
+		[
+			10,
+			2,
+			1,
+			"ma_arcane_power",
+			"Mystisk kraft",
+			"⚜️",
+			grant("m_arcane_power"),
+			"Lærer deg Mystisk kraft: +30 % trolldomskraft i 15 sekunder.",
+			"ma_overload"
+		]
+	]),
+	tree("mage_fire", "Ild", "🔥", "Store ildkuler og alt som brenner etterpå. Det lukter svidd.", [
+		[
+			1,
+			1,
+			5,
+			"mf_fireball",
+			"Bedre ildkule",
+			"🔥",
+			boost("m_fireball", { cast: .03 }),
+			"Ildkule går fortere."
+		],
+		[
+			1,
+			2,
+			5,
+			"mf_ignite",
+			"Antennelse",
+			"🔥",
+			proc("crit", .2, {
+				k: "dot",
+				id: "mf_ignite",
+				amount: 16,
+				seconds: 4,
+				every: 1,
+				school: "fire"
+			}),
+			"Kritiske treff setter fyr på målet."
+		],
+		[
+			2,
+			1,
+			3,
+			"mf_blast",
+			"Bedre ildsprut",
+			"💥",
+			boost("m_fire_blast", {
+				cooldown: .1,
+				damage: .08
+			}),
+			"Ildsprut er klar oftere."
+		],
+		[
+			2,
+			2,
+			2,
+			"mf_flames",
+			"Flammeslukker",
+			"🧯",
+			stat({ armor: .015 }),
+			"Litt mindre skade."
+		],
+		[
+			2,
+			3,
+			3,
+			"mf_impact",
+			"Nedslag",
+			"☄️",
+			proc("cast", .05, {
+				k: "debuff",
+				stun: 1
+			}),
+			"Trolldom kan lamme målet et øyeblikk."
+		],
+		[
+			3,
+			1,
+			5,
+			"mf_power",
+			"Ildkraft",
+			"🔥",
+			boost([
+				"m_fireball",
+				"m_fire_blast",
+				"m_pyroblast",
+				"m_meteor"
+			], { damage: .02 }),
+			"All ild gjør mer skade."
+		],
+		[
+			3,
+			3,
+			3,
+			"mf_burning_soul",
+			"Brennende sjel",
+			"❤️‍🔥",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"mf_critical_mass",
+			"Kritisk masse",
+			"💣",
+			stat({ crit: .015 }),
+			"Flere kritiske treff.",
+			"mf_power"
+		],
+		[
+			4,
+			3,
+			2,
+			"mf_meteor",
+			"Større meteor",
+			"☄️",
+			boost("m_meteor", {
+				damage: .15,
+				cooldown: .1
+			}),
+			"Meteor gjør mer skade og kommer oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"mf_blazing",
+			"Flammende hastverk",
+			"🏃",
+			stat({ speed: .03 }),
+			"Raskere bein."
+		],
+		[
+			5,
+			2,
+			1,
+			"mf_pyroblast",
+			"Pyroblast",
+			"🌞",
+			grant("m_pyroblast"),
+			"Lærer deg Pyroblast: en gigantisk ildkule."
+		],
+		[
+			5,
+			3,
+			3,
+			"mf_master",
+			"Ildmester",
+			"🧙",
+			stat({ critDamage: .08 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			6,
+			2,
+			3,
+			"mf_imp_pyro",
+			"Raskere pyroblast",
+			"🌞",
+			boost("m_pyroblast", {
+				cast: .1,
+				damage: .05
+			}),
+			"Pyroblast går fortere.",
+			"mf_pyroblast"
+		],
+		[
+			6,
+			4,
+			2,
+			"mf_hot_streak",
+			"Het rekke",
+			"🔥",
+			proc("crit", .15, {
+				k: "reset",
+				spell: "m_pyroblast"
+			}),
+			"Kritiske treff kan gjøre Pyroblast klar med en gang."
+		],
+		[
+			7,
+			1,
+			3,
+			"mf_dragon",
+			"Drakepust",
+			"🐉",
+			proc("cast", .05, aoe({
+				at: "target",
+				radius: 2.2,
+				amount: 14,
+				school: "fire"
+			})),
+			"Trolldom kan sprute ild rundt målet."
+		],
+		[
+			7,
+			3,
+			2,
+			"mf_living_bomb",
+			"Levende bombe",
+			"💣",
+			proc("kill", .4, aoe({
+				at: "self",
+				radius: 3,
+				amount: 16,
+				school: "fire"
+			})),
+			"Når noe dør, kan det eksplodere."
+		],
+		[
+			8,
+			2,
+			3,
+			"mf_firestarter",
+			"Fyrstikk",
+			"🔥",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"mf_cauterize",
+			"Brennjern",
+			"🩹",
+			proc("hurt", .05, {
+				k: "heal",
+				fraction: .08
+			}),
+			"Når du blir truffet, kan du svi igjen såret."
+		],
+		[
+			9,
+			2,
+			3,
+			"mf_inferno",
+			"Inferno",
+			"🌋",
+			boost("m_combustion", { cooldown: .1 }),
+			"Forbrenning er klar oftere.",
+			"mf_firestarter"
+		],
+		[
+			10,
+			2,
+			1,
+			"mf_combustion",
+			"Forbrenning",
+			"🔥",
+			grant("m_combustion"),
+			"Lærer deg Forbrenning: +50 % kritisk sjanse i 10 sekunder.",
+			"mf_inferno"
+		]
+	]),
+	tree("mage_frost", "Frost", "❄️", "Gjør alt tregt og kaldt. Den tryggeste magikeren, og den mest sure.", [
+		[
+			1,
+			1,
+			5,
+			"mfr_frostbolt",
+			"Bedre frostbolt",
+			"❄️",
+			boost("m_frostbolt", { cast: .03 }),
+			"Frostbolt går fortere."
+		],
+		[
+			1,
+			2,
+			5,
+			"mfr_frostbite",
+			"Frostbitt",
+			"🥶",
+			proc("cast", .03, control({ root: 2 })),
+			"Trolldom kan fryse målet fast."
+		],
+		[
+			2,
+			1,
+			3,
+			"mfr_ice_shards",
+			"Isskår",
+			"🧊",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"mfr_nova",
+			"Bedre frostnova",
+			"❄️",
+			boost("m_nova", { cooldown: .15 }),
+			"Frostnova er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"mfr_permafrost",
+			"Permafrost",
+			"🏔️",
+			boost(["m_frostbolt", "m_blizzard"], { damage: .06 }),
+			"Frostbolt og Snøstorm gjør mer skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"mfr_piercing",
+			"Gjennomtrengende is",
+			"🔹",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"mfr_channeling",
+			"Isfokus",
+			"🧘",
+			boost(["m_blizzard", "m_missiles"], { cost: .08 }),
+			"Snøstorm og Prosjektiler koster mindre."
+		],
+		[
+			4,
+			2,
+			3,
+			"mfr_shatter",
+			"Knusing",
+			"💔",
+			stat({ crit: .015 }),
+			"Flere kritiske treff.",
+			"mfr_piercing"
+		],
+		[
+			4,
+			3,
+			2,
+			"mfr_barrier",
+			"Tykkere barriere",
+			"🧱",
+			boost("m_ice_barrier", { cooldown: .15 }),
+			"Isbarriere er klar oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"mfr_ice_block",
+			"Bedre isblokk",
+			"🧊",
+			boost("m_ice_block", { cooldown: .15 }),
+			"Isblokk er klar oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"mfr_water_elemental",
+			"Vannelementar",
+			"💧",
+			grant("m_water_elemental"),
+			"Lærer deg Vannelementar: en vennlig vannklump som skyter frostbolter."
+		],
+		[
+			5,
+			3,
+			3,
+			"mfr_arctic",
+			"Arktiske vinder",
+			"🌬️",
+			stat({
+				armor: .01,
+				spellPower: .01
+			}),
+			"Mindre skade og litt sterkere trolldom."
+		],
+		[
+			6,
+			2,
+			3,
+			"mfr_imp_elemental",
+			"Større vannklump",
+			"🌊",
+			boost("m_water_elemental", {
+				damage: .15,
+				cooldown: .08
+			}),
+			"Vannelementaren skyter hardere og kommer oftere.",
+			"mfr_water_elemental"
+		],
+		[
+			6,
+			4,
+			2,
+			"mfr_fingers",
+			"Frostfingre",
+			"🖐️",
+			proc("cast", .1, {
+				k: "reset",
+				spell: "m_frostbolt"
+			}),
+			"Trolldom kan gjøre Frostbolt klar med en gang."
+		],
+		[
+			7,
+			1,
+			3,
+			"mfr_cold_snap",
+			"Kuldebølge",
+			"🌨️",
+			stat({ cooldown: .03 }),
+			"Alle ventetider litt kortere."
+		],
+		[
+			7,
+			3,
+			2,
+			"mfr_brain_freeze",
+			"Hjernefrys",
+			"🧠",
+			proc("crit", .2, gain({ mana: .05 })),
+			"Kritiske treff kan gi mana tilbake."
+		],
+		[
+			8,
+			2,
+			3,
+			"mfr_winter",
+			"Vinterens grep",
+			"🏔️",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"mfr_frozen_core",
+			"Frossen kjerne",
+			"💠",
+			proc("hurt", .06, absorb(.1, 5)),
+			"Når du blir truffet, kan isen beskytte deg."
+		],
+		[
+			9,
+			2,
+			3,
+			"mfr_orb_power",
+			"Isstorm",
+			"🔵",
+			boost("m_frozen_orb", {
+				cooldown: .1,
+				damage: .12
+			}),
+			"Frossen kule kommer oftere og fryser hardere.",
+			"mfr_winter"
+		],
+		[
+			10,
+			2,
+			1,
+			"mfr_frozen_orb",
+			"Frossen kule",
+			"🔵",
+			grant("m_frozen_orb"),
+			"Lærer deg Frossen kule: en kjempestor iskule som fryser alt rundt målet.",
+			"mfr_orb_power"
+		]
+	])
+];
+// src/core/classes/talents/paladin.ts
+var PALADIN_TREES = [
+	tree("paladin_holy", "Hellig", "🌟", "Lys som helbreder og brenner. Står lenge, og blir sjelden lei.", [
+		[
+			1,
+			1,
+			5,
+			"ph_light",
+			"Rent lys",
+			"💡",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"ph_healing",
+			"Helbredende hender",
+			"🙏",
+			boost(["p_holy_light", "p_flash"], {
+				damage: .05,
+				cast: .04
+			}),
+			"Hellig lys og Lysglimt går fortere."
+		],
+		[
+			2,
+			1,
+			3,
+			"ph_wisdom",
+			"Visdom",
+			"📖",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			2,
+			2,
+			2,
+			"ph_judgment",
+			"Rettferdig dom",
+			"⚖️",
+			boost("p_judgment", {
+				damage: .15,
+				cooldown: .1
+			}),
+			"Dom gjør mer skade og er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"ph_purity",
+			"Renhet",
+			"🕊️",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			3,
+			1,
+			5,
+			"ph_illumination",
+			"Opplysning",
+			"🔆",
+			proc("crit", .2, gain({ mana: .03 })),
+			"Kritiske treff kan gi deg litt mana tilbake."
+		],
+		[
+			3,
+			3,
+			3,
+			"ph_exorcist",
+			"Eksorsist",
+			"📿",
+			boost("p_exorcism", {
+				damage: .1,
+				cast: .1
+			}),
+			"Eksorsisme treffer hardere og går fortere."
+		],
+		[
+			4,
+			2,
+			3,
+			"ph_holy_power",
+			"Hellig kraft",
+			"✨",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng.",
+			"ph_illumination"
+		],
+		[
+			4,
+			3,
+			2,
+			"ph_consecrate",
+			"Innviet grunn",
+			"🔆",
+			boost("p_consecration", {
+				damage: .2,
+				cooldown: .1
+			}),
+			"Innvielse brenner mer."
+		],
+		[
+			5,
+			1,
+			2,
+			"ph_blessing",
+			"Velsignelse",
+			"😇",
+			proc("cast", .05, hot("ph_blessing", .06, 6)),
+			"Trolldom kan gi deg litt helbredelse over tid."
+		],
+		[
+			5,
+			2,
+			1,
+			"ph_holy_shock",
+			"Hellig sjokk",
+			"💥",
+			grant("p_holy_shock"),
+			"Lærer deg Hellig sjokk: skader målet og helbreder deg på en gang."
+		],
+		[
+			5,
+			3,
+			3,
+			"ph_lay",
+			"Gode hender",
+			"🤲",
+			boost("p_lay_on_hands", { cooldown: .1 }),
+			"Håndspåleggelse er klar oftere."
+		],
+		[
+			6,
+			2,
+			3,
+			"ph_imp_shock",
+			"Bedre hellig sjokk",
+			"⚡",
+			boost("p_holy_shock", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Hellig sjokk blir sterkere og kommer oftere.",
+			"ph_holy_shock"
+		],
+		[
+			6,
+			4,
+			2,
+			"ph_divine_favor",
+			"Guddommelig gunst",
+			"🍀",
+			proc("hurt", .05, heal(.06)),
+			"Når du blir truffet, kan lyset helbrede deg."
+		],
+		[
+			7,
+			1,
+			3,
+			"ph_shield",
+			"Lysets boble",
+			"🫧",
+			boost("p_divine_shield", { cooldown: .1 }),
+			"Guddommelig skjold er klart oftere."
+		],
+		[
+			7,
+			3,
+			2,
+			"ph_radiance",
+			"Utstråling",
+			"☀️",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			2,
+			3,
+			"ph_infusion",
+			"Lysinfusjon",
+			"💉",
+			proc("crit", .15, {
+				k: "reset",
+				spell: "p_holy_shock"
+			}),
+			"Kritiske treff kan gjøre Hellig sjokk klart med en gang."
+		],
+		[
+			8,
+			4,
+			2,
+			"ph_grace",
+			"Nåde",
+			"🌸",
+			stat({ armor: .02 }),
+			"Litt mindre skade."
+		],
+		[
+			9,
+			2,
+			3,
+			"ph_beacon_power",
+			"Fyrlykt",
+			"🔦",
+			boost("p_beacon", {
+				cooldown: .1,
+				damage: .1
+			}),
+			"Lysfyr er klart oftere.",
+			"ph_infusion"
+		],
+		[
+			10,
+			2,
+			1,
+			"ph_beacon",
+			"Lysfyr",
+			"🗼",
+			grant("p_beacon"),
+			"Lærer deg Lysfyr: 20 sekunder med helbredelse og sterkere trolldom.",
+			"ph_beacon_power"
+		]
+	]),
+	tree("paladin_prot", "Vern", "🛡️", "Skjold og hellig ild. Monstrene slår, du smiler.", [
+		[
+			1,
+			1,
+			5,
+			"pp_devotion",
+			"Hengivenhet",
+			"🙇",
+			stat({ armor: .01 }),
+			"1 % mindre skade per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"pp_crusader",
+			"Korsfarer",
+			"✝️",
+			boost("p_crusader", { damage: .05 }),
+			"Korsfarerslag gjør mer skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"pp_toughness",
+			"Seighet",
+			"🐢",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"pp_hammer",
+			"Tyngre hammer",
+			"🔨",
+			boost("p_hammer", { cooldown: .15 }),
+			"Rettferdighetens hammer er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"pp_redoubt",
+			"Skanse",
+			"🧱",
+			proc("hurt", .08, {
+				k: "buff",
+				id: "pp_redoubt",
+				mods: { armor: .1 },
+				seconds: 6
+			}),
+			"Når du blir truffet, kan du ta 10 % mindre skade en stund."
+		],
+		[
+			3,
+			1,
+			5,
+			"pp_anticipation",
+			"Forventning",
+			"🔮",
+			stat({ armor: .01 }),
+			"Enda mindre skade."
+		],
+		[
+			3,
+			3,
+			3,
+			"pp_consecrate",
+			"Hellig grunn",
+			"🔆",
+			boost("p_consecration", { damage: .15 }),
+			"Innvielse brenner mer."
+		],
+		[
+			4,
+			2,
+			3,
+			"pp_reckoning",
+			"Oppgjør",
+			"↩️",
+			proc("hurt", .06, strike$1(1.2, { school: "holy" })),
+			"Når du blir truffet, kan du slå tilbake med hellig kraft.",
+			"pp_anticipation"
+		],
+		[
+			4,
+			3,
+			2,
+			"pp_seal",
+			"Sterkere segl",
+			"🔏",
+			boost("p_seal", { cooldown: .2 }),
+			"Rettferdighetens segl er klart oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"pp_bubble",
+			"Tykk boble",
+			"🫧",
+			boost("p_divine_shield", { cooldown: .12 }),
+			"Guddommelig skjold er klart oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"pp_avenger",
+			"Hevnerens skjold",
+			"🥏",
+			grant("p_avenger"),
+			"Lærer deg Hevnerens skjold: kast skjoldet, lam målet og treff de rundt."
+		],
+		[
+			5,
+			3,
+			3,
+			"pp_holy_shield",
+			"Hellig skjold",
+			"🛡️",
+			proc("hurt", .06, {
+				k: "absorb",
+				fraction: .08,
+				seconds: 5
+			}),
+			"Når du blir truffet, kan lyset gi deg et lite skjold."
+		],
+		[
+			6,
+			2,
+			3,
+			"pp_imp_avenger",
+			"Bedre hevnerskjold",
+			"💫",
+			boost("p_avenger", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Hevnerens skjold treffer hardere og oftere.",
+			"pp_avenger"
+		],
+		[
+			6,
+			4,
+			2,
+			"pp_spirit",
+			"Uknuselig ånd",
+			"🧘",
+			stat({ cooldown: .03 }),
+			"Alle ventetider litt kortere."
+		],
+		[
+			7,
+			1,
+			3,
+			"pp_judge",
+			"Streng dommer",
+			"⚖️",
+			boost("p_judgment", {
+				damage: .1,
+				cooldown: .05
+			}),
+			"Dom treffer hardere."
+		],
+		[
+			7,
+			3,
+			2,
+			"pp_storm",
+			"Hammerstorm",
+			"🌩️",
+			boost("p_divine_storm", { damage: .15 }),
+			"Guddommelig storm gjør mer skade."
+		],
+		[
+			8,
+			2,
+			3,
+			"pp_guardian",
+			"Vokter",
+			"🗿",
+			stat({ health: .03 }),
+			"+3 % liv per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"pp_sanctuary",
+			"Helligdom",
+			"⛪",
+			proc("kill", .4, heal(.05)),
+			"Når noe dør, kan du få litt liv tilbake."
+		],
+		[
+			9,
+			2,
+			3,
+			"pp_ardent_power",
+			"Glødende vilje",
+			"🔥",
+			boost("p_ardent", { cooldown: .1 }),
+			"Ivrig forsvarer er klar oftere.",
+			"pp_guardian"
+		],
+		[
+			10,
+			2,
+			1,
+			"pp_ardent",
+			"Ivrig forsvarer",
+			"🛡️",
+			grant("p_ardent"),
+			"Lærer deg Ivrig forsvarer: 30 % mindre skade og et skjold i 10 sekunder.",
+			"pp_ardent_power"
+		]
+	]),
+	tree("paladin_ret", "Gjengjeldelse", "⚜️", "Hellig hammer i ansiktet. Ofte. Rettferdighet med ekstra tyngde.", [
+		[
+			1,
+			1,
+			5,
+			"pr_might",
+			"Velsignet makt",
+			"💪",
+			stat({ damage: .01 }),
+			"+1 % skade per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"pr_crusade",
+			"Korstog",
+			"✝️",
+			boost("p_crusader", {
+				damage: .05,
+				cooldown: .03
+			}),
+			"Korsfarerslag treffer hardere og oftere."
+		],
+		[
+			2,
+			1,
+			3,
+			"pr_conviction",
+			"Overbevisning",
+			"🎯",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"pr_judgment",
+			"Rask dom",
+			"⚖️",
+			boost("p_judgment", { cooldown: .15 }),
+			"Dom er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"pr_pursuit",
+			"Rettferdighetens jakt",
+			"🏃",
+			stat({ speed: .03 }),
+			"Raskere bein."
+		],
+		[
+			3,
+			1,
+			5,
+			"pr_two_handed",
+			"Tohåndsmester",
+			"🔨",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"pr_vengeance",
+			"Hevn",
+			"😤",
+			proc("crit", .2, {
+				k: "buff",
+				id: "pr_vengeance",
+				mods: { damage: .08 },
+				seconds: 8
+			}),
+			"Kritiske treff kan gi +8 % skade en stund."
+		],
+		[
+			4,
+			2,
+			3,
+			"pr_sanctified",
+			"Helliget kamp",
+			"🔥",
+			boost(["p_exorcism", "p_divine_storm"], { damage: .1 }),
+			"Eksorsisme og Guddommelig storm gjør mer skade.",
+			"pr_two_handed"
+		],
+		[
+			4,
+			3,
+			2,
+			"pr_seal",
+			"Seglets kraft",
+			"🔏",
+			boost("p_seal", {
+				damage: .2,
+				cooldown: .15
+			}),
+			"Rettferdighetens segl er klart oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"pr_heal",
+			"Selvopptatt helbreder",
+			"🩹",
+			boost("p_flash", {
+				damage: .2,
+				cast: .15
+			}),
+			"Lysglimt helbreder mer og går fortere."
+		],
+		[
+			5,
+			2,
+			1,
+			"pr_verdict",
+			"Tempelherrens dom",
+			"⚜️",
+			grant("p_verdict"),
+			"Lærer deg Tempelherrens dom: et knusende hellig slag."
+		],
+		[
+			5,
+			3,
+			3,
+			"pr_crusader_aura",
+			"Korsfarerens kappe",
+			"🧥",
+			stat({ attackSpeed: .02 }),
+			"+2 % angrepsfart per poeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"pr_imp_verdict",
+			"Bedre dom",
+			"⚜️",
+			boost("p_verdict", {
+				damage: .1,
+				cooldown: .06
+			}),
+			"Tempelherrens dom treffer hardere og oftere.",
+			"pr_verdict"
+		],
+		[
+			6,
+			4,
+			2,
+			"pr_art_of_war",
+			"Krigskunst",
+			"📜",
+			proc("auto", .08, {
+				k: "reset",
+				spell: "p_exorcism"
+			}),
+			"Vanlige slag kan gjøre Eksorsisme klar med en gang."
+		],
+		[
+			7,
+			1,
+			3,
+			"pr_wrath",
+			"Vrede",
+			"😇",
+			boost("p_wrath", { cooldown: .1 }),
+			"Hevnende vrede er klar oftere."
+		],
+		[
+			7,
+			3,
+			2,
+			"pr_sheath",
+			"Lysets slire",
+			"🗡️",
+			stat({ spellPower: .04 }),
+			"Hellige trolldommer blir sterkere."
+		],
+		[
+			8,
+			2,
+			3,
+			"pr_zeal",
+			"Iver",
+			"⚡",
+			stat({
+				attackSpeed: .02,
+				crit: .01
+			}),
+			"Raskere og farligere."
+		],
+		[
+			8,
+			4,
+			2,
+			"pr_repentance",
+			"Anger",
+			"😔",
+			proc("cast", .05, aoe({
+				at: "self",
+				radius: 2.5,
+				school: "holy",
+				stun: 1.5
+			})),
+			"Trolldom kan lamme alt rundt deg et øyeblikk."
+		],
+		[
+			9,
+			2,
+			3,
+			"pr_ashbringer",
+			"Askebringeren",
+			"🔥",
+			all(stat({ damage: .02 }), boost("p_ashes", { cooldown: .05 })),
+			"Mer skade, og Askens kjølvann er klar oftere.",
+			"pr_zeal"
+		],
+		[
+			10,
+			2,
+			1,
+			"pr_ashes",
+			"Askens kjølvann",
+			"🔥",
+			grant("p_ashes"),
+			"Lærer deg Askens kjølvann: en bølge av hellig ild som lammer alt rundt deg.",
+			"pr_ashbringer"
+		]
+	])
+];
+// src/core/classes/talents/priest.ts
+var PRIEST_TREES = [
+	tree("priest_disc", "Disiplin", "📿", "Skjold og straff i like store doser. Tar imot slagene og deler ut flere.", [
+		[
+			1,
+			1,
+			5,
+			"pd_shield",
+			"Bedre skjold",
+			"🛡️",
+			boost("pr_shield", {
+				cooldown: .05,
+				cost: .03
+			}),
+			"Maktord: Skjold er klart oftere og koster mindre."
+		],
+		[
+			1,
+			2,
+			5,
+			"pd_twin",
+			"Tvillingdisipliner",
+			"⚖️",
+			stat({ spellPower: .01 }),
+			"+1 % trolldomskraft per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"pd_silent",
+			"Stille ro",
+			"🤫",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			2,
+			2,
+			2,
+			"pd_scream",
+			"Høyere skrik",
+			"😱",
+			boost("pr_scream", { cooldown: .15 }),
+			"Psykisk skrik er klart oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"pd_martyr",
+			"Martyr",
+			"✝️",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			3,
+			1,
+			5,
+			"pd_inner_focus",
+			"Indre fokus",
+			"🧘",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"pd_absolution",
+			"Syndsforlatelse",
+			"🕊️",
+			boost(["pr_smite", "pr_holy_fire"], { cost: .06 }),
+			"Straff og Hellig ild koster mindre."
+		],
+		[
+			4,
+			2,
+			3,
+			"pd_meditation",
+			"Meditasjon",
+			"🪷",
+			proc("cast", .08, gain({ mana: .04 })),
+			"Trolldom kan gi mana tilbake.",
+			"pd_inner_focus"
+		],
+		[
+			4,
+			3,
+			2,
+			"pd_smite",
+			"Hard straff",
+			"☀️",
+			boost("pr_smite", { damage: .1 }),
+			"Straff gjør mer skade."
+		],
+		[
+			5,
+			1,
+			2,
+			"pd_focused_will",
+			"Fokusert vilje",
+			"💎",
+			stat({ armor: .02 }),
+			"Mindre skade."
+		],
+		[
+			5,
+			2,
+			1,
+			"pd_penance",
+			"Bot",
+			"📿",
+			grant("pr_penance"),
+			"Lærer deg Bot: tre lysstråler som skader målet og helbreder deg."
+		],
+		[
+			5,
+			3,
+			3,
+			"pd_atonement",
+			"Soning",
+			"🙏",
+			proc("cast", .1, heal(.03)),
+			"Trolldom kan helbrede deg litt."
+		],
+		[
+			6,
+			2,
+			3,
+			"pd_imp_penance",
+			"Strengere bot",
+			"📿",
+			boost("pr_penance", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Bot gjør mer skade og kommer oftere.",
+			"pd_penance"
+		],
+		[
+			6,
+			4,
+			2,
+			"pd_borrowed",
+			"Lånt tid",
+			"⏳",
+			boost("pr_shield", { cooldown: .15 }),
+			"Skjoldet er klart enda oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"pd_grace",
+			"Nåde",
+			"🌸",
+			proc("hurt", .06, absorb(.08, 5)),
+			"Når du blir truffet, kan lyset gi deg et lite skjold."
+		],
+		[
+			7,
+			3,
+			2,
+			"pd_aegis",
+			"Guddommelig vern",
+			"🔰",
+			stat({
+				health: .02,
+				armor: .01
+			}),
+			"Tøffere."
+		],
+		[
+			8,
+			2,
+			3,
+			"pd_rapture",
+			"Henrykkelse",
+			"😇",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"pd_purge",
+			"Rensing",
+			"🔥",
+			proc("crit", .2, {
+				k: "reset",
+				spell: "pr_penance"
+			}),
+			"Kritiske treff kan gjøre Bot klar med en gang."
+		],
+		[
+			9,
+			2,
+			3,
+			"pd_power",
+			"Kraftkilde",
+			"🔋",
+			boost("pr_power_infusion", { cooldown: .1 }),
+			"Kraftinfusjon er klar oftere.",
+			"pd_rapture"
+		],
+		[
+			10,
+			2,
+			1,
+			"pd_power_infusion",
+			"Kraftinfusjon",
+			"💪",
+			grant("pr_power_infusion"),
+			"Lærer deg Kraftinfusjon: raskere og sterkere trolldom i 15 sekunder.",
+			"pd_power"
+		]
+	]),
+	tree("priest_holy", "Hellig", "✨", "Store helbredelser og hellig ild. Den som står igjen til slutt.", [
+		[
+			1,
+			1,
+			5,
+			"phh_healing_focus",
+			"Helbredende fokus",
+			"🙏",
+			boost(["pr_flash", "pr_greater_heal"], { cast: .04 }),
+			"Helbredelse går fortere."
+		],
+		[
+			1,
+			2,
+			5,
+			"phh_holy_specialization",
+			"Hellig spesialisering",
+			"✨",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"phh_renew",
+			"Bedre fornyelse",
+			"🌿",
+			boost("pr_renew", { cost: .1 }),
+			"Fornyelse koster mindre."
+		],
+		[
+			2,
+			2,
+			2,
+			"phh_holy_fire",
+			"Brennende lys",
+			"🔥",
+			boost("pr_holy_fire", {
+				damage: .15,
+				cooldown: .1
+			}),
+			"Hellig ild brenner mer."
+		],
+		[
+			2,
+			3,
+			3,
+			"phh_inspiration",
+			"Inspirasjon",
+			"💡",
+			proc("crit", .3, absorb(.06, 6)),
+			"Kritiske treff kan gi deg et lite skjold."
+		],
+		[
+			3,
+			1,
+			5,
+			"phh_divine_fury",
+			"Guddommelig vrede",
+			"⚡",
+			boost([
+				"pr_smite",
+				"pr_holy_fire",
+				"pr_greater_heal"
+			], { cast: .03 }),
+			"Straff, Hellig ild og Stort helbred går fortere."
+		],
+		[
+			3,
+			3,
+			3,
+			"phh_spirit",
+			"Åndens styrke",
+			"👻",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			4,
+			2,
+			3,
+			"phh_searing",
+			"Brennende lys",
+			"☀️",
+			boost([
+				"pr_smite",
+				"pr_holy_fire",
+				"pr_nova"
+			], { damage: .08 }),
+			"Hellig skade blir sterkere.",
+			"phh_divine_fury"
+		],
+		[
+			4,
+			3,
+			2,
+			"phh_nova",
+			"Bedre nova",
+			"💫",
+			boost("pr_nova", {
+				damage: .15,
+				cost: .1
+			}),
+			"Hellig nova gjør mer skade og koster mindre."
+		],
+		[
+			5,
+			1,
+			2,
+			"phh_reach",
+			"Lang rekkevidde",
+			"🔭",
+			stat({ speed: .03 }),
+			"Raskere bein."
+		],
+		[
+			5,
+			2,
+			1,
+			"phh_guardian",
+			"Vokterengel",
+			"👼",
+			grant("pr_guardian"),
+			"Lærer deg Vokterengel: en engel helbreder deg og holder skjold over deg."
+		],
+		[
+			5,
+			3,
+			3,
+			"phh_blessed",
+			"Velsignet helbredelse",
+			"💛",
+			boost([
+				"pr_flash",
+				"pr_greater_heal",
+				"pr_renew"
+			], { cost: .05 }),
+			"Helbredelse koster mindre."
+		],
+		[
+			6,
+			2,
+			3,
+			"phh_imp_guardian",
+			"Nærværende engel",
+			"😇",
+			boost("pr_guardian", { cooldown: .1 }),
+			"Vokterengel er klar oftere.",
+			"phh_guardian"
+		],
+		[
+			6,
+			4,
+			2,
+			"phh_surge",
+			"Lysbølge",
+			"🌊",
+			proc("cast", .08, {
+				k: "reset",
+				spell: "pr_holy_fire"
+			}),
+			"Trolldom kan gjøre Hellig ild klar igjen."
+		],
+		[
+			7,
+			1,
+			3,
+			"phh_spiritual_guidance",
+			"Åndelig veiledning",
+			"🧭",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			7,
+			3,
+			2,
+			"phh_serendipity",
+			"Lykketreff",
+			"🍀",
+			proc("cast", .1, gain({ mana: .03 })),
+			"Trolldom kan gi mana tilbake."
+		],
+		[
+			8,
+			2,
+			3,
+			"phh_redemption",
+			"Frelsens ånd",
+			"🕊️",
+			stat({ health: .03 }),
+			"+3 % liv per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"phh_chakra",
+			"Chakra",
+			"🌀",
+			proc("hurt", .08, hot("phh_chakra", .06, 6)),
+			"Når du blir truffet, kan du få helbredelse over tid."
+		],
+		[
+			9,
+			2,
+			3,
+			"phh_choir",
+			"Englekor",
+			"🎶",
+			boost("pr_hymn", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Guddommelig hymne er klar oftere.",
+			"phh_redemption"
+		],
+		[
+			10,
+			2,
+			1,
+			"phh_hymn",
+			"Guddommelig hymne",
+			"🎶",
+			grant("pr_hymn"),
+			"Lærer deg Guddommelig hymne: helbreder deg og brenner fiender rundt deg.",
+			"phh_choir"
+		]
+	]),
+	tree("priest_shadow", "Skygge", "🌑", "Smerte, galskap og tomrommet. Prest om dagen, mareritt om natten.", [
+		[
+			1,
+			1,
+			5,
+			"ps_affinity",
+			"Skyggetilhørighet",
+			"🖤",
+			boost([
+				"pr_swp",
+				"pr_mind_blast",
+				"pr_mind_flay"
+			], { cost: .04 }),
+			"Skyggetrolldom koster mindre."
+		],
+		[
+			1,
+			2,
+			5,
+			"ps_darkness",
+			"Mørke",
+			"🌑",
+			boost([
+				"pr_swp",
+				"pr_mind_blast",
+				"pr_mind_flay",
+				"pr_vampiric"
+			], { damage: .02 }),
+			"Skyggetrolldom gjør mer skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"ps_pain",
+			"Mer smerte",
+			"😖",
+			boost("pr_swp", { damage: .1 }),
+			"Skyggeord: Smerte gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"ps_scream",
+			"Mørkt skrik",
+			"😱",
+			boost("pr_scream", { cooldown: .15 }),
+			"Psykisk skrik er klart oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"ps_focus",
+			"Skyggefokus",
+			"🎯",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			3,
+			1,
+			5,
+			"ps_mind_blast",
+			"Sinnsmester",
+			"🧠",
+			boost("pr_mind_blast", {
+				damage: .04,
+				cooldown: .04
+			}),
+			"Sinnssprengning treffer hardere og oftere."
+		],
+		[
+			3,
+			3,
+			3,
+			"ps_weaving",
+			"Skyggevev",
+			"🕸️",
+			proc("cast", .15, {
+				k: "buff",
+				id: "ps_weaving",
+				mods: { spellPower: .05 },
+				seconds: 10
+			}),
+			"Trolldom kan gjøre neste skygger sterkere."
+		],
+		[
+			4,
+			2,
+			3,
+			"ps_flay",
+			"Bedre sinnspisk",
+			"🌀",
+			boost("pr_mind_flay", { damage: .1 }),
+			"Sinnspisk gjør mer skade.",
+			"ps_mind_blast"
+		],
+		[
+			4,
+			3,
+			2,
+			"ps_embrace",
+			"Vampyrens favn",
+			"🧛",
+			stat({ lifesteal: .015 }),
+			"Stjel litt av skaden som liv."
+		],
+		[
+			5,
+			1,
+			2,
+			"ps_silence",
+			"Stillhet",
+			"🤐",
+			proc("crit", .1, {
+				k: "debuff",
+				stun: 1
+			}),
+			"Kritiske treff kan lamme målet et øyeblikk."
+		],
+		[
+			5,
+			2,
+			1,
+			"ps_vampiric",
+			"Vampyrberøring",
+			"🧛",
+			grant("pr_vampiric"),
+			"Lærer deg Vampyrberøring: suger livet ut av målet og gir deg litt av det."
+		],
+		[
+			5,
+			3,
+			3,
+			"ps_power",
+			"Skyggekraft",
+			"🔮",
+			stat({ critDamage: .08 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			6,
+			2,
+			3,
+			"ps_imp_vt",
+			"Dypere bitt",
+			"🦇",
+			boost("pr_vampiric", { damage: .12 }),
+			"Vampyrberøring gjør mer skade.",
+			"ps_vampiric"
+		],
+		[
+			6,
+			4,
+			2,
+			"ps_dispersion",
+			"Tåkeform",
+			"🌫️",
+			boost("pr_dispersion", { cooldown: .15 }),
+			"Spredning er klar oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"ps_shadowfiend",
+			"Sulten ånd",
+			"👻",
+			boost("pr_shadowfiend", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Skyggeånden kommer oftere og biter hardere."
+		],
+		[
+			7,
+			3,
+			2,
+			"ps_misery",
+			"Elendighet",
+			"😩",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			2,
+			3,
+			"ps_shadowform",
+			"Skyggeham",
+			"🌚",
+			all(stat({
+				spellPower: .02,
+				armor: .01
+			})),
+			"Sterkere skygger og litt mindre skade."
+		],
+		[
+			8,
+			4,
+			2,
+			"ps_madness",
+			"Galskap",
+			"🤪",
+			proc("kill", .5, aoe({
+				at: "self",
+				radius: 3,
+				amount: 12,
+				school: "shadow"
+			})),
+			"Når noe dør, kan galskapen spre seg."
+		],
+		[
+			9,
+			2,
+			3,
+			"ps_void_power",
+			"Tomrommets kall",
+			"🕳️",
+			boost("pr_void", {
+				cooldown: .1,
+				damage: .1
+			}),
+			"Tomromsutbrudd kommer oftere og treffer hardere.",
+			"ps_shadowform"
+		],
+		[
+			10,
+			2,
+			1,
+			"ps_void",
+			"Tomromsutbrudd",
+			"🕳️",
+			grant("pr_void"),
+			"Lærer deg Tomromsutbrudd: stor skade og sterkere skygger i 15 sekunder.",
+			"ps_void_power"
+		]
+	])
+];
+// src/core/classes/talents/rogue.ts
+var ROGUE_TREES = [
+	tree("rogue_assa", "Snikmord", "🧪", "Gift og store finaler. Sakte død, men sikker.", [
+		[
+			1,
+			1,
+			5,
+			"ra_malice",
+			"Ondskap",
+			"😈",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"ra_eviscerate",
+			"Bedre oppsprett",
+			"🔪",
+			boost("r_eviscerate", { damage: .04 }),
+			"Sprette opp gjør mer skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"ra_ruthless",
+			"Hensynsløs",
+			"🎲",
+			proc("kill", .3, gain({ combo: 1 })),
+			"Når noe dør, kan du få et kombopoeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"ra_poison",
+			"Sterkere gift",
+			"🧪",
+			boost("r_poison", { cooldown: .2 }),
+			"Dødelig gift er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"ra_lethality",
+			"Dødelighet",
+			"💀",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"ra_vile",
+			"Vemmelig gift",
+			"🤮",
+			proc("auto", .06, dot("ra_vile", 10, 6, "nature", 2)),
+			"Vanlige slag kan forgifte målet."
+		],
+		[
+			3,
+			3,
+			3,
+			"ra_relentless",
+			"Ubønnhørlig",
+			"🔁",
+			proc("cast", .08, gain({ energy: 20 })),
+			"Trolldom kan gi tilbake energi."
+		],
+		[
+			4,
+			2,
+			3,
+			"ra_rupture",
+			"Dypere sår",
+			"🩸",
+			boost("r_rupture", { damage: .12 }),
+			"Blødende sår blør mer.",
+			"ra_vile"
+		],
+		[
+			4,
+			3,
+			2,
+			"ra_murder",
+			"Mord",
+			"🗡️",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			5,
+			1,
+			2,
+			"ra_quick_recovery",
+			"Rask bedring",
+			"🩹",
+			stat({
+				health: .02,
+				potionHeal: .03
+			}),
+			"Mer liv, og drikkene helbreder mer."
+		],
+		[
+			5,
+			2,
+			1,
+			"ra_mutilate",
+			"Lemlesting",
+			"🗡️",
+			grant("r_mutilate"),
+			"Lærer deg Lemlesting: to dolker på en gang, to kombopoeng."
+		],
+		[
+			5,
+			3,
+			3,
+			"ra_seal",
+			"Seglet skjebne",
+			"📜",
+			proc("crit", .2, gain({ combo: 1 })),
+			"Kritiske treff kan gi et ekstra kombopoeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"ra_imp_mutilate",
+			"Skarpere dolker",
+			"🔪",
+			boost("r_mutilate", {
+				damage: .08,
+				cost: .05
+			}),
+			"Lemlesting treffer hardere og koster mindre.",
+			"ra_mutilate"
+		],
+		[
+			6,
+			4,
+			2,
+			"ra_cheat_death",
+			"Lure døden",
+			"🃏",
+			proc("hurt", .04, {
+				k: "absorb",
+				fraction: .2,
+				seconds: 3
+			}),
+			"Når du blir truffet, kan du unngå de neste slagene."
+		],
+		[
+			7,
+			1,
+			3,
+			"ra_kidney",
+			"Nyrespesialist",
+			"👊",
+			boost("r_kidney", { cooldown: .1 }),
+			"Nyreslag er klart oftere."
+		],
+		[
+			7,
+			3,
+			2,
+			"ra_master_poisoner",
+			"Giftblander",
+			"⚗️",
+			boost(["r_rupture", "r_poison"], { damage: .1 }),
+			"Gift og blødning gjør mer skade."
+		],
+		[
+			8,
+			2,
+			3,
+			"ra_venom",
+			"Gift i blodet",
+			"🐍",
+			stat({
+				damage: .02,
+				crit: .01
+			}),
+			"Mer skade og kritiske treff."
+		],
+		[
+			8,
+			4,
+			2,
+			"ra_blindside",
+			"Blindside",
+			"🙈",
+			proc("auto", .05, {
+				k: "reset",
+				spell: "r_mutilate"
+			}),
+			"Vanlige slag kan gjøre Lemlesting klar med en gang."
+		],
+		[
+			9,
+			2,
+			3,
+			"ra_grudge",
+			"Nag",
+			"😠",
+			boost("r_vendetta", { cooldown: .1 }),
+			"Vendetta er klar oftere.",
+			"ra_venom"
+		],
+		[
+			10,
+			2,
+			1,
+			"ra_vendetta",
+			"Vendetta",
+			"🎭",
+			grant("r_vendetta"),
+			"Lærer deg Vendetta: +30 % skade i 15 sekunder.",
+			"ra_grudge"
+		]
+	]),
+	tree("rogue_outlaw", "Fredløs", "🏴‍☠️", "Rask, frekk og overalt. Kniver i alle retninger.", [
+		[
+			1,
+			1,
+			5,
+			"ro_sinister",
+			"Bedre lumsk stikk",
+			"🗡️",
+			boost("r_sinister", {
+				damage: .04,
+				cost: .03
+			}),
+			"Lumsk stikk gjør mer skade og koster mindre."
+		],
+		[
+			1,
+			2,
+			5,
+			"ro_dual",
+			"To kniver",
+			"🤲",
+			stat({ attackSpeed: .02 }),
+			"+2 % angrepsfart per poeng."
+		],
+		[
+			2,
+			1,
+			3,
+			"ro_gouge",
+			"Bedre øyestikk",
+			"👁️",
+			boost("r_gouge", { cooldown: .15 }),
+			"Øyestikk er klart oftere."
+		],
+		[
+			2,
+			2,
+			2,
+			"ro_sprint",
+			"Lange bein",
+			"🏃",
+			boost("r_sprint", { cooldown: .2 }),
+			"Sprint er klar oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"ro_lightning",
+			"Lynreflekser",
+			"⚡",
+			stat({
+				armor: .01,
+				speed: .02
+			}),
+			"Raskere og litt tøffere."
+		],
+		[
+			3,
+			1,
+			5,
+			"ro_precision",
+			"Presisjon",
+			"🎯",
+			stat({
+				damage: .01,
+				crit: .005
+			}),
+			"Mer skade og litt flere kritiske treff."
+		],
+		[
+			3,
+			3,
+			3,
+			"ro_riposte",
+			"Parade",
+			"🤺",
+			proc("hurt", .08, strike$1(1)),
+			"Når du blir truffet, kan du stikke tilbake."
+		],
+		[
+			4,
+			2,
+			3,
+			"ro_combat_potency",
+			"Kampkraft",
+			"💪",
+			proc("auto", .1, gain({ energy: 10 })),
+			"Vanlige slag kan gi energi.",
+			"ro_precision"
+		],
+		[
+			4,
+			3,
+			2,
+			"ro_snd",
+			"Lengre kutt",
+			"✂️",
+			boost("r_snd", { cost: .2 }),
+			"Skjær og kutt koster mindre."
+		],
+		[
+			5,
+			1,
+			2,
+			"ro_evasion",
+			"Bedre unnvikelse",
+			"💨",
+			boost("r_evasion", { cooldown: .15 }),
+			"Unnvikelse er klar oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"ro_flurry",
+			"Klingevirvel",
+			"🌀",
+			grant("r_flurry"),
+			"Lærer deg Klingevirvel: snurr med dolkene og bli raskere."
+		],
+		[
+			5,
+			3,
+			3,
+			"ro_ruthless",
+			"Brutal finale",
+			"🔪",
+			boost(["r_eviscerate", "r_kidney"], { damage: .08 }),
+			"Sprette opp og Nyreslag gjør mer skade."
+		],
+		[
+			6,
+			2,
+			3,
+			"ro_imp_flurry",
+			"Bedre virvel",
+			"🌀",
+			boost("r_flurry", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Klingevirvel treffer hardere og oftere.",
+			"ro_flurry"
+		],
+		[
+			6,
+			4,
+			2,
+			"ro_fan",
+			"Knivkaster",
+			"🌸",
+			boost("r_fan", {
+				damage: .15,
+				cost: .1
+			}),
+			"Knivvifte gjør mer skade og koster mindre."
+		],
+		[
+			7,
+			1,
+			3,
+			"ro_aggression",
+			"Aggresjon",
+			"😤",
+			boost(["r_sinister", "r_eviscerate"], { damage: .06 }),
+			"Lumsk stikk og Sprette opp treffer hardere."
+		],
+		[
+			7,
+			3,
+			2,
+			"ro_restless",
+			"Rastløse klinger",
+			"⏩",
+			proc("cast", .1, {
+				k: "reset",
+				spell: "r_flurry"
+			}),
+			"Trolldom kan gjøre Klingevirvel klar igjen."
+		],
+		[
+			8,
+			2,
+			3,
+			"ro_surprise",
+			"Overraskelsesangrep",
+			"🎁",
+			stat({
+				attackSpeed: .02,
+				damage: .01
+			}),
+			"Raskere og sterkere."
+		],
+		[
+			8,
+			4,
+			2,
+			"ro_adrenaline",
+			"Adrenalin",
+			"💉",
+			proc("crit", .1, gain({ energy: 30 })),
+			"Kritiske treff kan gi mye energi."
+		],
+		[
+			9,
+			2,
+			3,
+			"ro_spree_power",
+			"Rusens kraft",
+			"⚡",
+			boost("r_killing_spree", {
+				cooldown: .1,
+				damage: .1
+			}),
+			"Drapsrus kommer oftere og treffer hardere.",
+			"ro_surprise"
+		],
+		[
+			10,
+			2,
+			1,
+			"ro_killing_spree",
+			"Drapsrus",
+			"⚡",
+			grant("r_killing_spree"),
+			"Lærer deg Drapsrus: seks lynraske stikk på to sekunder, mens du beveger deg.",
+			"ro_spree_power"
+		]
+	]),
+	tree("rogue_sub", "Skygge", "🌑", "Fra mørket, med et smil. Kritiske treff og forsvinningsnummer.", [
+		[
+			1,
+			1,
+			5,
+			"rs_master",
+			"Bakholdsmester",
+			"🥷",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"rs_camouflage",
+			"Kamuflasje",
+			"🌿",
+			stat({ armor: .01 }),
+			"Mindre skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"rs_opportunity",
+			"Anledning",
+			"🚪",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"rs_vanish",
+			"Bedre forsvinning",
+			"🫥",
+			boost("r_vanish", { cooldown: .15 }),
+			"Forsvinne er klart oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"rs_elusive",
+			"Unnvikende",
+			"💨",
+			boost(["r_evasion", "r_cloak"], { cooldown: .08 }),
+			"Unnvikelse og Skyggekappe er klare oftere."
+		],
+		[
+			3,
+			1,
+			5,
+			"rs_deadliness",
+			"Dødelighet",
+			"☠️",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"rs_initiative",
+			"Initiativ",
+			"🏁",
+			proc("cast", .1, gain({ combo: 1 })),
+			"Trolldom kan gi et ekstra kombopoeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"rs_serrated",
+			"Taggete blad",
+			"🪚",
+			proc("auto", .06, dot("rs_serrated", 10, 6, "physical", 2)),
+			"Vanlige slag kan få målet til å blø.",
+			"rs_deadliness"
+		],
+		[
+			4,
+			3,
+			2,
+			"rs_step",
+			"Skyggedanser",
+			"👣",
+			boost("r_shadowstep", { cooldown: .15 }),
+			"Skyggesteg er klart oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"rs_heightened",
+			"Skjerpede sanser",
+			"👂",
+			stat({ speed: .03 }),
+			"Raskere bein."
+		],
+		[
+			5,
+			2,
+			1,
+			"rs_hemorrhage",
+			"Blødning",
+			"💉",
+			grant("r_hemorrhage"),
+			"Lærer deg Blødning: et stikk som blør og gir et kombopoeng."
+		],
+		[
+			5,
+			3,
+			3,
+			"rs_premeditation",
+			"Overlagt",
+			"🧠",
+			proc("kill", .4, gain({ combo: 2 })),
+			"Når noe dør, kan du få to kombopoeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"rs_imp_hemo",
+			"Dypere blødning",
+			"🩸",
+			boost("r_hemorrhage", {
+				damage: .1,
+				cost: .06
+			}),
+			"Blødning treffer hardere og koster mindre.",
+			"rs_hemorrhage"
+		],
+		[
+			6,
+			4,
+			2,
+			"rs_cheap",
+			"Billig triks",
+			"🎩",
+			boost(["r_gouge", "r_kidney"], { cooldown: .1 }),
+			"Øyestikk og Nyreslag er klare oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"rs_sinister_calling",
+			"Lumsk kall",
+			"📞",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør enda mer skade."
+		],
+		[
+			7,
+			3,
+			2,
+			"rs_night",
+			"Nattens kappe",
+			"🌙",
+			proc("hurt", .05, {
+				k: "buff",
+				id: "rs_night",
+				mods: { armor: .3 },
+				seconds: 3
+			}),
+			"Når du blir truffet, kan skyggene skjule deg et øyeblikk."
+		],
+		[
+			8,
+			2,
+			3,
+			"rs_find_weakness",
+			"Finn svakheten",
+			"🔍",
+			proc("crit", .1, control({ stun: .8 })),
+			"Kritiske treff kan lamme målet et øyeblikk."
+		],
+		[
+			8,
+			4,
+			2,
+			"rs_honor",
+			"Ære blant tyver",
+			"🤝",
+			proc("crit", .25, gain({ combo: 1 })),
+			"Kritiske treff kan gi kombopoeng."
+		],
+		[
+			9,
+			2,
+			3,
+			"rs_dance_master",
+			"Dansemester",
+			"🕺",
+			boost("r_shadow_dance", { cooldown: .1 }),
+			"Skyggedans er klar oftere.",
+			"rs_find_weakness"
+		],
+		[
+			10,
+			2,
+			1,
+			"rs_shadow_dance",
+			"Skyggedans",
+			"💃",
+			grant("r_shadow_dance"),
+			"Lærer deg Skyggedans: +40 % kritisk sjanse i 8 sekunder.",
+			"rs_dance_master"
+		]
+	])
+];
+// src/core/classes/talents/shaman.ts
+var SHAMAN_TREES = [
+	tree("shaman_elem", "Elementer", "⚡", "Lyn og lava på avstand. Stå stille, kast stort.", [
+		[
+			1,
+			1,
+			5,
+			"se_convection",
+			"Konveksjon",
+			"🌡️",
+			boost([
+				"s_lightning",
+				"s_chain",
+				"s_lava_burst"
+			], { cost: .04 }),
+			"Lyn og lava koster mindre mana."
+		],
+		[
+			1,
+			2,
+			5,
+			"se_concussion",
+			"Hjernerystelse",
+			"💫",
+			boost([
+				"s_lightning",
+				"s_chain",
+				"s_earth_shock",
+				"s_flame_shock",
+				"s_frost_shock"
+			], { damage: .02 }),
+			"Lyn og sjokk gjør mer skade."
+		],
+		[
+			2,
+			1,
+			3,
+			"se_call_flame",
+			"Flammenes kall",
+			"🔥",
+			boost([
+				"s_searing",
+				"s_magma",
+				"s_flame_shock"
+			], { damage: .1 }),
+			"Ildtotemer og Flammesjokk gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"se_shock",
+			"Sjokkmester",
+			"⚡",
+			boost([
+				"s_earth_shock",
+				"s_flame_shock",
+				"s_frost_shock"
+			], { cooldown: .1 }),
+			"Sjokkene er klare oftere."
+		],
+		[
+			2,
+			3,
+			3,
+			"se_reverberation",
+			"Gjenklang",
+			"🔊",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			3,
+			1,
+			5,
+			"se_fury",
+			"Elementenes raseri",
+			"🌩️",
+			stat({ critDamage: .08 }),
+			"Kritiske trolldommer gjør mer skade."
+		],
+		[
+			3,
+			3,
+			3,
+			"se_focus",
+			"Elementfokus",
+			"🎯",
+			proc("crit", .2, gain({ mana: .04 })),
+			"Kritiske treff kan gi mana tilbake."
+		],
+		[
+			4,
+			2,
+			3,
+			"se_precision",
+			"Presisjon",
+			"🔭",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng.",
+			"se_fury"
+		],
+		[
+			4,
+			3,
+			2,
+			"se_lightning_mastery",
+			"Lynmester",
+			"⚡",
+			boost(["s_lightning", "s_chain"], { cast: .06 }),
+			"Lynnedslag og Kjedelyn går fortere."
+		],
+		[
+			5,
+			1,
+			2,
+			"se_ancestral",
+			"Forfedrenes vern",
+			"🗿",
+			stat({ armor: .02 }),
+			"Mindre skade."
+		],
+		[
+			5,
+			2,
+			1,
+			"se_lava",
+			"Lavautbrudd",
+			"🌋",
+			grant("s_lava_burst"),
+			"Lærer deg Lavautbrudd: et stort utbrudd av lava."
+		],
+		[
+			5,
+			3,
+			3,
+			"se_power",
+			"Stormens kraft",
+			"🌪️",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"se_lava_flows",
+			"Lavastrømmer",
+			"🔥",
+			boost("s_lava_burst", {
+				damage: .1,
+				cooldown: .06
+			}),
+			"Lavautbrudd treffer hardere og oftere.",
+			"se_lava"
+		],
+		[
+			6,
+			4,
+			2,
+			"se_surge",
+			"Lavabølge",
+			"🌊",
+			proc("crit", .1, {
+				k: "reset",
+				spell: "s_lava_burst"
+			}),
+			"Kritiske treff kan gjøre Lavautbrudd klart med en gang."
+		],
+		[
+			7,
+			1,
+			3,
+			"se_overload",
+			"Overbelastning",
+			"⚡",
+			proc("cast", .08, {
+				k: "damage",
+				amount: 14,
+				school: "nature"
+			}),
+			"Trolldom kan sende et ekstra lyn."
+		],
+		[
+			7,
+			3,
+			2,
+			"se_totems",
+			"Totemmester",
+			"🗿",
+			boost([
+				"s_searing",
+				"s_magma",
+				"s_fire_elemental"
+			], { cooldown: .1 }),
+			"Ildtotemer og Ildelementar kommer oftere."
+		],
+		[
+			8,
+			2,
+			3,
+			"se_mastery",
+			"Elementmester",
+			"🌀",
+			stat({
+				spellPower: .03,
+				crit: .01
+			}),
+			"Sterkere og mer kritisk trolldom."
+		],
+		[
+			8,
+			4,
+			2,
+			"se_echo",
+			"Ekko",
+			"🔁",
+			proc("cast", .05, {
+				k: "reset",
+				spell: "s_chain"
+			}),
+			"Trolldom kan gjøre Kjedelyn klart igjen."
+		],
+		[
+			9,
+			2,
+			3,
+			"se_tremor",
+			"Skjelvende jord",
+			"🫨",
+			boost("s_earthquake", {
+				damage: .12,
+				cooldown: .06
+			}),
+			"Jordskjelv gjør mer skade og kommer oftere.",
+			"se_mastery"
+		],
+		[
+			10,
+			2,
+			1,
+			"se_earthquake",
+			"Jordskjelv",
+			"🫨",
+			grant("s_earthquake"),
+			"Lærer deg Jordskjelv: rist rommet rundt målet i 4 sekunder.",
+			"se_tremor"
+		]
+	]),
+	tree("shaman_enh", "Forsterkning", "🌩️", "Øks i den ene hånden, storm i den andre. Tett på og elektrisk.", [
+		[
+			1,
+			1,
+			5,
+			"sn_ancestral",
+			"Forfedrenes kunnskap",
+			"📿",
+			stat({ damage: .01 }),
+			"+1 % skade per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"sn_shield",
+			"Lynvakt",
+			"🔵",
+			boost("s_lightning_shield", { cooldown: .06 }),
+			"Lynskjold er klart oftere."
+		],
+		[
+			2,
+			1,
+			3,
+			"sn_guardian",
+			"Vokterånd",
+			"🛡️",
+			stat({
+				armor: .01,
+				health: .01
+			}),
+			"Tøffere."
+		],
+		[
+			2,
+			2,
+			2,
+			"sn_thundering",
+			"Tordnende slag",
+			"⚡",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			2,
+			3,
+			3,
+			"sn_enhancing",
+			"Forsterkende totemer",
+			"🗿",
+			boost([
+				"s_searing",
+				"s_magma",
+				"s_healing_totem"
+			], { damage: .15 }),
+			"Totemene virker bedre."
+		],
+		[
+			3,
+			1,
+			5,
+			"sn_flurry",
+			"Øksestorm",
+			"🪓",
+			proc("crit", .15, {
+				k: "buff",
+				id: "sn_flurry",
+				mods: { attackSpeed: .25 },
+				seconds: 4
+			}),
+			"Kritiske treff kan gjøre de neste slagene raskere."
+		],
+		[
+			3,
+			3,
+			3,
+			"sn_toughness",
+			"Seighet",
+			"🐢",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"sn_weapon_mastery",
+			"Våpenmester",
+			"🏅",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng.",
+			"sn_flurry"
+		],
+		[
+			4,
+			3,
+			2,
+			"sn_spirit_weapons",
+			"Åndevåpen",
+			"👻",
+			stat({ attackSpeed: .02 }),
+			"+2 % angrepsfart per poeng."
+		],
+		[
+			5,
+			1,
+			2,
+			"sn_wolf",
+			"Ulvens fart",
+			"🐺",
+			stat({ speed: .04 }),
+			"Raskere bein."
+		],
+		[
+			5,
+			2,
+			1,
+			"sn_stormstrike",
+			"Stormslag",
+			"🌩️",
+			grant("s_stormstrike"),
+			"Lærer deg Stormslag: et elektrisk økseslag som gjør neste trolldom sterkere."
+		],
+		[
+			5,
+			3,
+			3,
+			"sn_windfury",
+			"Vindraseri",
+			"🌬️",
+			proc("auto", .04, strike$1(1)),
+			"Vanlige slag kan gi et ekstra slag."
+		],
+		[
+			6,
+			2,
+			3,
+			"sn_imp_storm",
+			"Bedre stormslag",
+			"⛈️",
+			boost("s_stormstrike", {
+				damage: .1,
+				cooldown: .06
+			}),
+			"Stormslag treffer hardere og oftere.",
+			"sn_stormstrike"
+		],
+		[
+			6,
+			4,
+			2,
+			"sn_lava_lash",
+			"Lavapisk",
+			"🔥",
+			proc("auto", .05, {
+				k: "damage",
+				amount: 10,
+				school: "fire"
+			}),
+			"Vanlige slag kan brenne."
+		],
+		[
+			7,
+			1,
+			3,
+			"sn_static",
+			"Statisk sjokk",
+			"⚡",
+			proc("auto", .05, {
+				k: "damage",
+				amount: 8,
+				school: "nature"
+			}),
+			"Vanlige slag kan gi et lite sjokk."
+		],
+		[
+			7,
+			3,
+			2,
+			"sn_shocks",
+			"Raske sjokk",
+			"💥",
+			boost([
+				"s_earth_shock",
+				"s_flame_shock",
+				"s_frost_shock"
+			], {
+				cooldown: .1,
+				damage: .1
+			}),
+			"Sjokkene er klare oftere."
+		],
+		[
+			8,
+			2,
+			3,
+			"sn_maelstrom",
+			"Malstrøm",
+			"🌀",
+			proc("auto", .06, {
+				k: "reset",
+				spell: "s_lightning"
+			}),
+			"Vanlige slag kan gjøre lyn klare med en gang."
+		],
+		[
+			8,
+			4,
+			2,
+			"sn_shamanistic",
+			"Sjamanistisk raseri",
+			"😤",
+			proc("hurt", .05, {
+				k: "absorb",
+				fraction: .1,
+				seconds: 6
+			}),
+			"Når du blir truffet, kan åndene beskytte deg."
+		],
+		[
+			9,
+			2,
+			3,
+			"sn_pack",
+			"Flokken",
+			"🐺",
+			boost("s_feral_spirit", {
+				cooldown: .1,
+				damage: .15
+			}),
+			"Åndeulvene kommer oftere og biter hardere.",
+			"sn_maelstrom"
+		],
+		[
+			10,
+			2,
+			1,
+			"sn_feral_spirit",
+			"Villånd",
+			"🐺",
+			grant("s_feral_spirit"),
+			"Lærer deg Villånd: to åndeulver slåss for deg i 20 sekunder.",
+			"sn_pack"
+		]
+	]),
+	tree("shaman_resto", "Gjenoppretting", "💧", "Vann, totemer og mye helbredelse. Overlever det meste.", [
+		[
+			1,
+			1,
+			5,
+			"sr_waves",
+			"Bedre bølger",
+			"🌊",
+			boost("s_healing_wave", { cast: .04 }),
+			"Helbredende bølge går fortere."
+		],
+		[
+			1,
+			2,
+			5,
+			"sr_tidal",
+			"Tidevannsfokus",
+			"🌀",
+			boost([
+				"s_healing_wave",
+				"s_riptide",
+				"s_healing_rain"
+			], { cost: .04 }),
+			"Helbredelse koster mindre mana."
+		],
+		[
+			2,
+			1,
+			3,
+			"sr_totemic",
+			"Totemfokus",
+			"🗿",
+			boost([
+				"s_healing_totem",
+				"s_earthbind",
+				"s_searing",
+				"s_magma"
+			], {
+				cost: .1,
+				cooldown: .05
+			}),
+			"Totemer koster mindre og kommer oftere."
+		],
+		[
+			2,
+			2,
+			2,
+			"sr_healing_focus",
+			"Helbredende fokus",
+			"🎯",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			2,
+			3,
+			3,
+			"sr_spirit",
+			"Åndens visdom",
+			"📖",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			3,
+			1,
+			5,
+			"sr_grace",
+			"Naturens nåde",
+			"🌿",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"sr_restorative",
+			"Gjenopprettende totemer",
+			"💧",
+			boost("s_healing_totem", { cooldown: .1 }),
+			"Helbredende totem er klar oftere."
+		],
+		[
+			4,
+			2,
+			3,
+			"sr_ancestral",
+			"Forfedrenes helse",
+			"🧓",
+			proc("crit", .2, hot("sr_ancestral", .06, 6)),
+			"Kritiske treff kan helbrede deg over tid.",
+			"sr_grace"
+		],
+		[
+			4,
+			3,
+			2,
+			"sr_water_shield",
+			"Vannskjold",
+			"💦",
+			boost("s_lightning_shield", { cooldown: .15 }),
+			"Lynskjold er klart oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"sr_ward",
+			"Vern",
+			"🛡️",
+			stat({ armor: .02 }),
+			"Mindre skade."
+		],
+		[
+			5,
+			2,
+			1,
+			"sr_riptide",
+			"Strømkantring",
+			"🌀",
+			grant("s_riptide"),
+			"Lærer deg Strømkantring: helbreder med en gang og litt til over tid."
+		],
+		[
+			5,
+			3,
+			3,
+			"sr_purification",
+			"Rensing",
+			"✨",
+			stat({ potionHeal: .03 }),
+			"Drikkene helbreder mer."
+		],
+		[
+			6,
+			2,
+			3,
+			"sr_imp_riptide",
+			"Sterkere strøm",
+			"🌊",
+			boost("s_riptide", { cooldown: .1 }),
+			"Strømkantring er klar oftere.",
+			"sr_riptide"
+		],
+		[
+			6,
+			4,
+			2,
+			"sr_nature_swiftness",
+			"Naturens fart",
+			"💨",
+			stat({ cooldown: .03 }),
+			"Alle ventetider litt kortere."
+		],
+		[
+			7,
+			1,
+			3,
+			"sr_tidal_waves",
+			"Tidevannsbølger",
+			"🌊",
+			proc("cast", .08, heal(.04)),
+			"Trolldom kan helbrede deg litt."
+		],
+		[
+			7,
+			3,
+			2,
+			"sr_earth_shield",
+			"Jordskjold",
+			"🪨",
+			proc("hurt", .08, heal(.04)),
+			"Når du blir truffet, kan jorden helbrede deg."
+		],
+		[
+			8,
+			2,
+			3,
+			"sr_mana_tide",
+			"Manatidevann",
+			"🌊",
+			proc("cast", .06, gain({ mana: .05 })),
+			"Trolldom kan gi mana tilbake."
+		],
+		[
+			8,
+			4,
+			2,
+			"sr_storm",
+			"Rensende storm",
+			"⛈️",
+			all(stat({ spellPower: .02 }), boost("s_lightning", { damage: .1 })),
+			"Lynnedslag treffer hardere, så du ikke bare helbreder."
+		],
+		[
+			9,
+			2,
+			3,
+			"sr_deluge",
+			"Syndflod",
+			"🌧️",
+			boost("s_healing_rain", { cooldown: .1 }),
+			"Helbredende regn er klart oftere.",
+			"sr_mana_tide"
+		],
+		[
+			10,
+			2,
+			1,
+			"sr_healing_rain",
+			"Helbredende regn",
+			"🌧️",
+			grant("s_healing_rain"),
+			"Lærer deg Helbredende regn: et regnvær som helbreder deg når du står i det.",
+			"sr_deluge"
+		]
+	])
+];
+// src/core/classes/talents/warlock.ts
+var WARLOCK_TREES = [
+	tree("warlock_aff", "Plage", "🦠", "Plager som virker mens du ser på. Ingen hast, bare råte.", [
+		[
+			1,
+			1,
+			5,
+			"wa2_corruption",
+			"Bedre fordervelse",
+			"🦠",
+			boost("wl_corruption", { damage: .05 }),
+			"Fordervelse gjør mer skade."
+		],
+		[
+			1,
+			2,
+			5,
+			"wa2_suppression",
+			"Undertrykkelse",
+			"🤐",
+			boost([
+				"wl_corruption",
+				"wl_immolate",
+				"wl_drain_life"
+			], { cost: .04 }),
+			"Plager koster mindre mana."
+		],
+		[
+			2,
+			1,
+			3,
+			"wa2_drain",
+			"Bedre sug",
+			"🩸",
+			boost(["wl_drain_life", "wl_drain_soul"], { damage: .1 }),
+			"Livssug og Sjelesug gjør mer skade."
+		],
+		[
+			2,
+			2,
+			2,
+			"wa2_fear",
+			"Grusom frykt",
+			"👻",
+			boost("wl_fear", {
+				cooldown: .15,
+				cast: .2
+			}),
+			"Frykt er klar oftere og går fortere."
+		],
+		[
+			2,
+			3,
+			3,
+			"wa2_life_tap",
+			"Bedre livstapping",
+			"💉",
+			stat({ health: .02 }),
+			"+2 % liv per poeng, så du har mer å tappe."
+		],
+		[
+			3,
+			1,
+			5,
+			"wa2_shadow_mastery",
+			"Skyggemester",
+			"🌑",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"wa2_siphon",
+			"Sifonere liv",
+			"🧛",
+			stat({ lifesteal: .01 }),
+			"Stjel 1 % av skaden som liv, per poeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"wa2_nightfall",
+			"Nattefall",
+			"🌃",
+			proc("cast", .06, {
+				k: "reset",
+				spell: "wl_shadow_bolt"
+			}),
+			"Trolldom kan gjøre Skyggebolt klar igjen.",
+			"wa2_shadow_mastery"
+		],
+		[
+			4,
+			3,
+			2,
+			"wa2_grim",
+			"Dyster rekkevidde",
+			"💀",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			5,
+			1,
+			2,
+			"wa2_amplify",
+			"Forsterk plage",
+			"📢",
+			stat({ critDamage: .08 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			5,
+			2,
+			1,
+			"wa2_unstable",
+			"Ustabil plage",
+			"🧪",
+			grant("wl_unstable"),
+			"Lærer deg Ustabil plage: en voldsom plage i 12 sekunder."
+		],
+		[
+			5,
+			3,
+			3,
+			"wa2_soul_siphon",
+			"Sjelesifon",
+			"👤",
+			proc("kill", .3, gain({ shards: 1 })),
+			"Når noe dør, kan du få en sjelesplint."
+		],
+		[
+			6,
+			2,
+			3,
+			"wa2_imp_unstable",
+			"Ustabil kjerne",
+			"☢️",
+			boost("wl_unstable", { damage: .12 }),
+			"Ustabil plage gjør mer skade.",
+			"wa2_unstable"
+		],
+		[
+			6,
+			4,
+			2,
+			"wa2_dark_pact",
+			"Mørk avtale",
+			"📜",
+			proc("cast", .08, gain({ mana: .04 })),
+			"Trolldom kan gi mana tilbake."
+		],
+		[
+			7,
+			1,
+			3,
+			"wa2_contagion",
+			"Smitte",
+			"🤧",
+			boost([
+				"wl_corruption",
+				"wl_unstable",
+				"wl_immolate"
+			], { damage: .06 }),
+			"Plager gjør mer skade."
+		],
+		[
+			7,
+			3,
+			2,
+			"wa2_malediction",
+			"Forbannelse",
+			"🔮",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			2,
+			3,
+			"wa2_eradication",
+			"Utryddelse",
+			"☠️",
+			stat({
+				cooldown: .02,
+				spellPower: .01
+			}),
+			"Kortere ventetider og sterkere trolldom."
+		],
+		[
+			8,
+			4,
+			2,
+			"wa2_everlasting",
+			"Evig plage",
+			"♾️",
+			proc("kill", .4, aoe({
+				at: "self",
+				radius: 3,
+				amount: 12,
+				school: "shadow"
+			})),
+			"Når noe dør, kan plagen spre seg."
+		],
+		[
+			9,
+			2,
+			3,
+			"wa2_haunting",
+			"Spøkelseshus",
+			"🏚️",
+			boost("wl_haunt", {
+				cooldown: .1,
+				damage: .12
+			}),
+			"Hjemsøke er klar oftere og treffer hardere.",
+			"wa2_eradication"
+		],
+		[
+			10,
+			2,
+			1,
+			"wa2_haunt",
+			"Hjemsøke",
+			"👻",
+			grant("wl_haunt"),
+			"Lærer deg Hjemsøke: skade og sterkere plager i 10 sekunder.",
+			"wa2_haunting"
+		]
+	]),
+	tree("warlock_demo", "Demonologi", "😈", "Demoner som slåss for deg, og en dag blir du en selv.", [
+		[
+			1,
+			1,
+			5,
+			"wd_imp",
+			"Bedre imp",
+			"😈",
+			boost("wl_imp", { damage: .08 }),
+			"Impen gjør mer skade."
+		],
+		[
+			1,
+			2,
+			5,
+			"wd_embrace",
+			"Demonisk favn",
+			"🫂",
+			stat({
+				health: .01,
+				armor: .005
+			}),
+			"Litt tøffere."
+		],
+		[
+			2,
+			1,
+			3,
+			"wd_health_funnel",
+			"Helsetrakt",
+			"💗",
+			proc("hurt", .06, heal(.05)),
+			"Når du blir truffet, kan demonen gi deg liv."
+		],
+		[
+			2,
+			2,
+			2,
+			"wd_voidwalker",
+			"Bedre tomromsvandrer",
+			"🌌",
+			boost("wl_voidwalker", { damage: .15 }),
+			"Tomromsvandreren slår hardere."
+		],
+		[
+			2,
+			3,
+			3,
+			"wd_fel_intellect",
+			"Fryktintellekt",
+			"🧠",
+			stat({ kraftRegen: 1 }),
+			"Mana kommer fortere tilbake."
+		],
+		[
+			3,
+			1,
+			5,
+			"wd_fel_vitality",
+			"Fryktvitalitet",
+			"💪",
+			stat({ health: .015 }),
+			"Mer liv."
+		],
+		[
+			3,
+			3,
+			3,
+			"wd_sacrifice",
+			"Demonisk offer",
+			"🗡️",
+			stat({ spellPower: .02 }),
+			"+2 % trolldomskraft per poeng."
+		],
+		[
+			4,
+			2,
+			3,
+			"wd_master_summoner",
+			"Mesterpåkaller",
+			"📖",
+			boost([
+				"wl_imp",
+				"wl_voidwalker",
+				"wl_felguard",
+				"wl_infernal"
+			], { cooldown: .1 }),
+			"Demoner kommer raskere.",
+			"wd_fel_vitality"
+		],
+		[
+			4,
+			3,
+			2,
+			"wd_soul_link",
+			"Sjelebånd",
+			"🔗",
+			stat({ armor: .02 }),
+			"Mindre skade."
+		],
+		[
+			5,
+			1,
+			2,
+			"wd_aegis",
+			"Demonisk skjold",
+			"🛡️",
+			boost("wl_shield", { cooldown: .15 }),
+			"Mørk pakt er klar oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"wd_felguard",
+			"Fryktvokter",
+			"👹",
+			grant("wl_felguard"),
+			"Lærer deg Kall på fryktvokter: en diger demon med øks."
+		],
+		[
+			5,
+			3,
+			3,
+			"wd_tactics",
+			"Demonisk taktikk",
+			"🎯",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			6,
+			2,
+			3,
+			"wd_imp_felguard",
+			"Større øks",
+			"🪓",
+			boost("wl_felguard", { damage: .15 }),
+			"Fryktvokteren slår hardere.",
+			"wd_felguard"
+		],
+		[
+			6,
+			4,
+			2,
+			"wd_molten",
+			"Smeltet kjerne",
+			"🔥",
+			proc("cast", .08, {
+				k: "reset",
+				spell: "wl_soul_fire"
+			}),
+			"Trolldom kan gjøre Sjeleild klar igjen."
+		],
+		[
+			7,
+			1,
+			3,
+			"wd_infernal",
+			"Større infernal",
+			"☄️",
+			boost("wl_infernal", {
+				damage: .15,
+				cooldown: .08
+			}),
+			"Infernalen er sterkere og kommer oftere."
+		],
+		[
+			7,
+			3,
+			2,
+			"wd_decimation",
+			"Desimering",
+			"💥",
+			boost(["wl_shadow_bolt", "wl_soul_fire"], { damage: .08 }),
+			"Skyggebolt og Sjeleild gjør mer skade."
+		],
+		[
+			8,
+			2,
+			3,
+			"wd_knowledge",
+			"Demonkunnskap",
+			"📚",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"wd_empowerment",
+			"Demonisk styrke",
+			"😤",
+			proc("kill", .5, {
+				k: "buff",
+				id: "wd_emp",
+				mods: {
+					damage: .1,
+					spellPower: .1
+				},
+				seconds: 8
+			}),
+			"Når noe dør, blir du sterkere en stund."
+		],
+		[
+			9,
+			2,
+			3,
+			"wd_metamorph",
+			"Mørk forvandling",
+			"🦇",
+			boost("wl_meta", { cooldown: .1 }),
+			"Metamorfose er klar oftere.",
+			"wd_knowledge"
+		],
+		[
+			10,
+			2,
+			1,
+			"wd_meta",
+			"Metamorfose",
+			"🦇",
+			grant("wl_meta"),
+			"Lærer deg Metamorfose: bli en demon i 20 sekunder.",
+			"wd_metamorph"
+		]
+	]),
+	tree("warlock_destro", "Ødeleggelse", "💥", "Ild og kaos. Alt brenner, og det er meningen.", [
+		[
+			1,
+			1,
+			5,
+			"wde_bane",
+			"Bane",
+			"⏩",
+			boost([
+				"wl_shadow_bolt",
+				"wl_immolate",
+				"wl_soul_fire"
+			], { cast: .03 }),
+			"Skyggebolt, Brenne og Sjeleild går fortere."
+		],
+		[
+			1,
+			2,
+			5,
+			"wde_cataclysm",
+			"Katastrofe",
+			"🌋",
+			boost([
+				"wl_shadow_bolt",
+				"wl_immolate",
+				"wl_rain"
+			], { cost: .04 }),
+			"Ødeleggelse koster mindre mana."
+		],
+		[
+			2,
+			1,
+			3,
+			"wde_aftermath",
+			"Etterspill",
+			"💨",
+			proc("cast", .05, {
+				k: "debuff",
+				slow: 3
+			}),
+			"Trolldom kan gjøre målet tregt."
+		],
+		[
+			2,
+			2,
+			2,
+			"wde_immolate",
+			"Bedre brenne",
+			"🔥",
+			boost("wl_immolate", { damage: .15 }),
+			"Brenne gjør mer skade."
+		],
+		[
+			2,
+			3,
+			3,
+			"wde_intensity",
+			"Intensitet",
+			"🔥",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør mer skade."
+		],
+		[
+			3,
+			1,
+			5,
+			"wde_devastation",
+			"Ødeleggelse",
+			"💥",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"wde_ruin",
+			"Ruin",
+			"🏚️",
+			stat({ critDamage: .06 }),
+			"Kritiske treff gjør enda mer skade."
+		],
+		[
+			4,
+			2,
+			3,
+			"wde_emberstorm",
+			"Glødestorm",
+			"🔥",
+			boost([
+				"wl_immolate",
+				"wl_soul_fire",
+				"wl_rain"
+			], { damage: .08 }),
+			"Ild gjør mer skade.",
+			"wde_devastation"
+		],
+		[
+			4,
+			3,
+			2,
+			"wde_rain",
+			"Styrtregn",
+			"🌧️",
+			boost("wl_rain", { cooldown: .15 }),
+			"Ildregn er klar oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"wde_nether",
+			"Underverdensvern",
+			"🛡️",
+			proc("hurt", .06, {
+				k: "absorb",
+				fraction: .1,
+				seconds: 5
+			}),
+			"Når du blir truffet, kan du få et lite skjold."
+		],
+		[
+			5,
+			2,
+			1,
+			"wde_conflagrate",
+			"Flammebrann",
+			"🎇",
+			grant("wl_conflagrate"),
+			"Lærer deg Flammebrann: øyeblikkelig ild som gir en sjelesplint."
+		],
+		[
+			5,
+			3,
+			3,
+			"wde_backlash",
+			"Tilbakeslag",
+			"↩️",
+			proc("hurt", .06, {
+				k: "reset",
+				spell: "wl_shadow_bolt"
+			}),
+			"Når du blir truffet, kan Skyggebolt bli klar igjen."
+		],
+		[
+			6,
+			2,
+			3,
+			"wde_imp_conflag",
+			"Bedre flammebrann",
+			"🎆",
+			boost("wl_conflagrate", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Flammebrann treffer hardere og oftere.",
+			"wde_conflagrate"
+		],
+		[
+			6,
+			4,
+			2,
+			"wde_soul_leech",
+			"Sjeleigle",
+			"🪱",
+			proc("crit", .2, heal(.04)),
+			"Kritiske treff kan gi deg liv."
+		],
+		[
+			7,
+			1,
+			3,
+			"wde_shadowburn",
+			"Skyggebrann",
+			"🌑",
+			boost("wl_drain_soul", { damage: .15 }),
+			"Sjelesug gjør mer skade."
+		],
+		[
+			7,
+			3,
+			2,
+			"wde_backdraft",
+			"Baktrekk",
+			"🌬️",
+			proc("cast", .08, {
+				k: "buff",
+				id: "wde_bd",
+				mods: { attackSpeed: .2 },
+				seconds: 6
+			}),
+			"Trolldom kan gjøre deg raskere en stund."
+		],
+		[
+			8,
+			2,
+			3,
+			"wde_fire_and_brimstone",
+			"Ild og svovel",
+			"🔥",
+			stat({ spellPower: .03 }),
+			"+3 % trolldomskraft per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"wde_shadowfury",
+			"Skyggeraseri",
+			"😡",
+			proc("kill", .4, aoe({
+				at: "self",
+				radius: 3,
+				amount: 14,
+				school: "shadow",
+				stun: 1
+			})),
+			"Når noe dør, kan du lamme alt rundt deg."
+		],
+		[
+			9,
+			2,
+			3,
+			"wde_chaos",
+			"Kaosteori",
+			"🌀",
+			boost("wl_chaos_bolt", {
+				damage: .1,
+				cast: .06
+			}),
+			"Kaosbolt treffer hardere og går fortere.",
+			"wde_fire_and_brimstone"
+		],
+		[
+			10,
+			2,
+			1,
+			"wde_chaos_bolt",
+			"Kaosbolt",
+			"💥",
+			grant("wl_chaos_bolt"),
+			"Lærer deg Kaosbolt: ren kaos i boltform.",
+			"wde_chaos"
+		]
+	])
+];
+// src/core/classes/talents/warrior.ts
+var WARRIOR_TREES = [
+	tree("warrior_arms", "Våpen", "🗡️", "Store, tunge slag. Blødninger, kritiske treff og henrettelser.", [
+		[
+			1,
+			1,
+			5,
+			"wa_cruelty",
+			"Skarp klinge",
+			"🔪",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"wa_heroic",
+			"Bedre heltehogg",
+			"⚔️",
+			boost("w_heroic", {
+				damage: .05,
+				cost: .04
+			}),
+			"Heltehogg gjør 5 % mer skade og koster mindre."
+		],
+		[
+			2,
+			1,
+			3,
+			"wa_rend",
+			"Dype sår",
+			"🩸",
+			boost("w_rend", { damage: .15 }),
+			"Flenge blør 15 % mer per poeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"wa_charge",
+			"Ivrig stormløp",
+			"🐂",
+			boost("w_charge", { cooldown: .15 }),
+			"Stormløp er klart 15 % fortere per poeng."
+		],
+		[
+			2,
+			3,
+			3,
+			"wa_tactics",
+			"Taktisk sans",
+			"🧠",
+			stat({ cooldown: .02 }),
+			"Alle ventetider 2 % kortere per poeng."
+		],
+		[
+			3,
+			1,
+			5,
+			"wa_weapon",
+			"Våpenmester",
+			"🏅",
+			stat({ damage: .02 }),
+			"+2 % skade per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"wa_deep",
+			"Gapende sår",
+			"💉",
+			proc("crit", .1, {
+				k: "dot",
+				id: "wa_deep",
+				amount: 10,
+				seconds: 6,
+				every: 2,
+				school: "physical"
+			}),
+			"Kritiske treff kan få målet til å blø."
+		],
+		[
+			4,
+			2,
+			3,
+			"wa_impale",
+			"Spidd",
+			"🍢",
+			stat({ critDamage: .1 }),
+			"Kritiske treff gjør 10 % mer skade per poeng.",
+			"wa_weapon"
+		],
+		[
+			4,
+			3,
+			2,
+			"wa_sweep",
+			"Feiende slag",
+			"🧹",
+			boost(["w_cleave", "w_whirlwind"], { damage: .1 }),
+			"Kløyve og Virvelvind gjør mer skade."
+		],
+		[
+			5,
+			1,
+			2,
+			"wa_iron",
+			"Jernvilje",
+			"🪨",
+			stat({
+				armor: .02,
+				health: .02
+			}),
+			"Litt tøffere: mindre skade og mer liv."
+		],
+		[
+			5,
+			2,
+			1,
+			"wa_mortal",
+			"Dødelig slag",
+			"💀",
+			grant("w_mortal"),
+			"Lærer deg Dødelig slag: et enormt slag med 6 sekunders ventetid."
+		],
+		[
+			5,
+			3,
+			3,
+			"wa_overpower",
+			"Overmakt",
+			"💪",
+			proc("auto", .03, strike$1(1)),
+			"Vanlige slag kan gi deg et ekstra slag gratis."
+		],
+		[
+			6,
+			2,
+			3,
+			"wa_imp_mortal",
+			"Bedre dødelig slag",
+			"☠️",
+			boost("w_mortal", {
+				damage: .08,
+				cooldown: .08
+			}),
+			"Dødelig slag treffer hardere og oftere.",
+			"wa_mortal"
+		],
+		[
+			6,
+			4,
+			2,
+			"wa_second_wind",
+			"Andre pust",
+			"🌬️",
+			proc("hurt", .05, hot("wa_sw", .05, 6)),
+			"Når du blir truffet, kan du få litt liv tilbake."
+		],
+		[
+			7,
+			1,
+			3,
+			"wa_execute",
+			"Bøddelen",
+			"🪓",
+			boost("w_execute", {
+				damage: .1,
+				cost: .1
+			}),
+			"Henrettelse gjør mer skade og koster mindre."
+		],
+		[
+			7,
+			3,
+			2,
+			"wa_frenzy",
+			"Blodrus",
+			"🥵",
+			all(boost("w_rend", { damage: .1 }), stat({ attackSpeed: .02 })),
+			"Flenge blør mer, og du slår litt fortere."
+		],
+		[
+			8,
+			2,
+			3,
+			"wa_endless",
+			"Endeløst raseri",
+			"♾️",
+			proc("auto", .1, gain({ rage: 5 })),
+			"Vanlige slag kan gi 5 ekstra raseri."
+		],
+		[
+			8,
+			4,
+			2,
+			"wa_sudden",
+			"Plutselig død",
+			"⚡",
+			proc("crit", .1, {
+				k: "reset",
+				spell: "w_execute"
+			}),
+			"Kritiske treff kan gjøre Henrettelse klar med en gang."
+		],
+		[
+			9,
+			2,
+			3,
+			"wa_storm",
+			"Stormens øye",
+			"👁️",
+			boost(["w_whirlwind", "w_bladestorm"], {
+				damage: .1,
+				cooldown: .05
+			}),
+			"Virvelvind og Klingestorm blir sterkere.",
+			"wa_endless"
+		],
+		[
+			10,
+			2,
+			1,
+			"wa_bladestorm",
+			"Klingestorm",
+			"🌀",
+			grant("w_bladestorm"),
+			"Lærer deg Klingestorm: snurr i 4 sekunder og hogg alt rundt deg mens du går.",
+			"wa_storm"
+		]
+	]),
+	tree("warrior_fury", "Raseri", "😡", "Raskt, sint og blodtørstig. Lever av raseri og gir seg aldri.", [
+		[
+			1,
+			1,
+			5,
+			"wf_cruelty",
+			"Grusomhet",
+			"😠",
+			stat({ crit: .01 }),
+			"+1 % kritisk sjanse per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"wf_shout",
+			"Høyere brøl",
+			"📣",
+			boost("w_shout", {
+				damage: .1,
+				cooldown: .05
+			}),
+			"Kampbrøl varer lenger mellom hver gang."
+		],
+		[
+			2,
+			1,
+			3,
+			"wf_unbridled",
+			"Utemmet vrede",
+			"🔥",
+			proc("auto", .08, gain({ rage: 3 })),
+			"Vanlige slag kan gi litt ekstra raseri."
+		],
+		[
+			2,
+			2,
+			2,
+			"wf_piercing",
+			"Gjennomtrengende hyl",
+			"🔊",
+			boost("w_intimidate", { cooldown: .15 }),
+			"Skremmende brøl er klart fortere."
+		],
+		[
+			2,
+			3,
+			3,
+			"wf_blood",
+			"Blodhunger",
+			"🩸",
+			stat({ lifesteal: .01 }),
+			"Stjel 1 % av skaden du gjør som liv, per poeng."
+		],
+		[
+			3,
+			1,
+			5,
+			"wf_dual",
+			"To hender",
+			"🤲",
+			stat({ attackSpeed: .02 }),
+			"+2 % angrepsfart per poeng."
+		],
+		[
+			3,
+			3,
+			3,
+			"wf_enrage",
+			"Raserianfall",
+			"👹",
+			proc("crit", .15, {
+				k: "buff",
+				id: "wf_enrage",
+				mods: { damage: .1 },
+				seconds: 6
+			}),
+			"Kritiske treff kan gjøre deg rasende: +10 % skade i 6 sekunder."
+		],
+		[
+			4,
+			2,
+			3,
+			"wf_fury",
+			"Blodig ferd",
+			"🏃",
+			stat({
+				speed: .02,
+				damage: .01
+			}),
+			"Raskere bein og litt mer skade.",
+			"wf_dual"
+		],
+		[
+			4,
+			3,
+			2,
+			"wf_cleave",
+			"Kjøttøks",
+			"🍖",
+			boost(["w_cleave", "w_whirlwind"], {
+				damage: .1,
+				cost: .1
+			}),
+			"Kløyve og Virvelvind blir billigere og sterkere."
+		],
+		[
+			5,
+			1,
+			2,
+			"wf_reckless",
+			"Uten bremser",
+			"🚫",
+			boost("w_recklessness", { cooldown: .15 }),
+			"Hensynsløshet er klar oftere."
+		],
+		[
+			5,
+			2,
+			1,
+			"wf_bloodthirst",
+			"Blodtørst",
+			"🧛",
+			grant("w_bloodthirst"),
+			"Lærer deg Blodtørst: et raskt slag som gir deg liv tilbake."
+		],
+		[
+			5,
+			3,
+			3,
+			"wf_flurry",
+			"Slagregn",
+			"🌧️",
+			proc("crit", .1, {
+				k: "buff",
+				id: "wf_flurry",
+				mods: { attackSpeed: .25 },
+				seconds: 4
+			}),
+			"Kritiske treff kan gjøre de neste slagene raskere."
+		],
+		[
+			6,
+			2,
+			3,
+			"wf_imp_bt",
+			"Bedre blodtørst",
+			"🍷",
+			boost("w_bloodthirst", {
+				damage: .1,
+				cooldown: .05
+			}),
+			"Blodtørst treffer hardere.",
+			"wf_bloodthirst"
+		],
+		[
+			6,
+			4,
+			2,
+			"wf_victory",
+			"Seiersfest",
+			"🏆",
+			boost("w_victory", {
+				cooldown: .2,
+				damage: .15
+			}),
+			"Seiersrus er klar oftere."
+		],
+		[
+			7,
+			1,
+			3,
+			"wf_execute",
+			"Grådig henretter",
+			"🪓",
+			boost("w_execute", { damage: .1 }),
+			"Henrettelse gjør mer skade."
+		],
+		[
+			7,
+			3,
+			2,
+			"wf_rage_gen",
+			"Kokende blod",
+			"♨️",
+			stat({
+				attackSpeed: .02,
+				crit: .01
+			}),
+			"Litt raskere og litt farligere."
+		],
+		[
+			8,
+			2,
+			3,
+			"wf_meat",
+			"Kjøttskjold",
+			"🥩",
+			stat({ health: .03 }),
+			"+3 % liv per poeng. Det er musklene."
+		],
+		[
+			8,
+			4,
+			2,
+			"wf_killing",
+			"Drapslyst",
+			"🔪",
+			proc("kill", .5, {
+				k: "heal",
+				fraction: .05
+			}),
+			"Når noe dør, kan du få 5 % liv tilbake."
+		],
+		[
+			9,
+			2,
+			3,
+			"wf_bloodbath",
+			"Blodbad",
+			"🛁",
+			boost(["w_bloodthirst", "w_rampage"], {
+				damage: .08,
+				cooldown: .06
+			}),
+			"Blodtørst og Amok blir sterkere og kommer oftere.",
+			"wf_meat"
+		],
+		[
+			10,
+			2,
+			1,
+			"wf_rampage",
+			"Amok",
+			"👹",
+			grant("w_rampage"),
+			"Lærer deg Amok: +30 % angrepsfart og +15 % skade i 15 sekunder.",
+			"wf_bloodbath"
+		]
+	]),
+	tree("warrior_prot", "Vern", "🛡️", "Skjold, rustning og stahet. Står igjen når alle andre har gått hjem.", [
+		[
+			1,
+			1,
+			5,
+			"wp_tough",
+			"Tøffing",
+			"🧱",
+			stat({ armor: .01 }),
+			"1 % mindre skade per poeng."
+		],
+		[
+			1,
+			2,
+			5,
+			"wp_shield",
+			"Skjoldbærer",
+			"🛡️",
+			boost("w_block", {
+				damage: .1,
+				cooldown: .05
+			}),
+			"Skjoldblokk er klar oftere."
+		],
+		[
+			2,
+			1,
+			3,
+			"wp_anticipate",
+			"Forutse",
+			"👀",
+			stat({ health: .02 }),
+			"+2 % liv per poeng."
+		],
+		[
+			2,
+			2,
+			2,
+			"wp_thunder",
+			"Tordenslag",
+			"⚡",
+			boost("w_thunder", {
+				damage: .15,
+				cost: .15
+			}),
+			"Tordenbrak gjør mer skade og koster mindre."
+		],
+		[
+			2,
+			3,
+			3,
+			"wp_hardy",
+			"Hardhaus",
+			"🪨",
+			proc("hurt", .1, gain({ rage: 4 })),
+			"Når du blir truffet, kan du få ekstra raseri."
+		],
+		[
+			3,
+			1,
+			5,
+			"wp_toughness",
+			"Seighet",
+			"🐢",
+			all(stat({ armor: .01 }), stat({ health: .01 })),
+			"Mindre skade og mer liv."
+		],
+		[
+			3,
+			3,
+			3,
+			"wp_revenge",
+			"Hevn",
+			"↩️",
+			proc("hurt", .06, strike$1(1.2)),
+			"Når du blir truffet, kan du slå tilbake med en gang."
+		],
+		[
+			4,
+			2,
+			3,
+			"wp_bastion",
+			"Bastion",
+			"🏯",
+			stat({ armor: .015 }),
+			"Enda mindre skade.",
+			"wp_toughness"
+		],
+		[
+			4,
+			3,
+			2,
+			"wp_shout",
+			"Kommandorop",
+			"📢",
+			boost(["w_shout", "w_intimidate"], { cooldown: .15 }),
+			"Kampbrøl og Skremmende brøl er klare oftere."
+		],
+		[
+			5,
+			1,
+			2,
+			"wp_last_breath",
+			"Jernmage",
+			"🍳",
+			stat({ potionHeal: .05 }),
+			"Drikkene helbreder mer."
+		],
+		[
+			5,
+			2,
+			1,
+			"wp_shield_slam",
+			"Skjoldsmell",
+			"🔰",
+			grant("w_shield_slam"),
+			"Lærer deg Skjoldsmell: smell skjoldet i fjeset på målet."
+		],
+		[
+			5,
+			3,
+			3,
+			"wp_vigilance",
+			"Årvåkenhet",
+			"🔦",
+			stat({
+				crit: .01,
+				damage: .01
+			}),
+			"Litt mer skade, så det ikke bare er forsvar."
+		],
+		[
+			6,
+			2,
+			3,
+			"wp_imp_slam",
+			"Bedre skjoldsmell",
+			"💥",
+			boost("w_shield_slam", {
+				damage: .1,
+				cooldown: .08
+			}),
+			"Skjoldsmell treffer hardere og oftere.",
+			"wp_shield_slam"
+		],
+		[
+			6,
+			4,
+			2,
+			"wp_shield_wall",
+			"Skjoldmur",
+			"🧱",
+			proc("hurt", .04, {
+				k: "absorb",
+				fraction: .1,
+				seconds: 5
+			}),
+			"Når du blir truffet, kan skjoldet ta de neste slagene."
+		],
+		[
+			7,
+			1,
+			3,
+			"wp_gag",
+			"Munnkurv",
+			"🤐",
+			boost(["w_hamstring", "w_charge"], { cooldown: .1 }),
+			"Haseneskutt og Stormløp er klare oftere."
+		],
+		[
+			7,
+			3,
+			2,
+			"wp_devastate",
+			"Knusing",
+			"🔨",
+			boost(["w_heroic", "w_cleave"], { damage: .1 }),
+			"Heltehogg og Kløyve gjør mer skade."
+		],
+		[
+			8,
+			2,
+			3,
+			"wp_stalwart",
+			"Standhaftig",
+			"🗿",
+			stat({ health: .03 }),
+			"+3 % liv per poeng."
+		],
+		[
+			8,
+			4,
+			2,
+			"wp_shockwave",
+			"Sjokkbølge",
+			"〰️",
+			proc("cast", .05, aoe({
+				at: "self",
+				radius: 2.5,
+				amount: 12,
+				school: "physical",
+				stun: 1
+			})),
+			"Trolldom kan sende ut en sjokkbølge som lammer alt rundt deg."
+		],
+		[
+			9,
+			2,
+			3,
+			"wp_fortress",
+			"Festning",
+			"🏰",
+			boost("w_last_stand", { cooldown: .1 }),
+			"Siste skanse er klar oftere.",
+			"wp_stalwart"
+		],
+		[
+			10,
+			2,
+			1,
+			"wp_last_stand",
+			"Siste skanse",
+			"🏰",
+			grant("w_last_stand"),
+			"Lærer deg Siste skanse: 30 % liv, et skjold og mindre skade i 10 sekunder.",
+			"wp_fortress"
+		]
+	])
+];
 // src/core/classes/index.ts
 var CLASS_KITS = {
 	warrior: {
-		id: "warrior",
-		name: "Kriger",
-		weapon: "Sverd",
-		resource: "rage",
-		gcd: 1,
-		maxHp: 110,
-		speed: 4.5,
-		auto: {
-			damage: 15,
-			speed: .9,
-			range: 1.25,
-			ranged: false,
-			school: "physical"
-		},
-		shield: true,
-		description: "Bygger raseri ved å slå og bli slått. Jo surere, jo farligere.",
-		spells: spells("warrior", [
-			{
-				id: "w_heroic",
-				name: "Heltehogg",
-				level: 1,
-				icon: "⚔️",
-				cost: { rage: 15 },
-				effects: [strike$1(1.5, { flat: 4 })],
-				description: "Et kraftig hogg. Gjør mer skade enn det ser ut som, og ser veldig farlig ut."
-			},
-			{
-				id: "w_charge",
-				name: "Stormløp",
-				level: 1,
-				icon: "🐂",
-				gain: { rage: 20 },
-				cooldown: 12,
-				offGcd: true,
-				range: 9,
-				effects: [{
-					k: "charge",
-					stun: 1
-				}],
-				description: "Løp rett på målet og lam det i et sekund. Gir 20 raseri. Dørstokker teller ikke."
-			},
-			{
-				id: "w_rend",
-				name: "Flenge",
-				level: 2,
-				icon: "🩸",
-				cost: { rage: 10 },
-				effects: [{
-					k: "dot",
-					id: "w_rend",
-					amount: 24,
-					seconds: 9,
-					every: 3,
-					school: "physical"
-				}],
-				description: "Et stygt kutt som blør i 9 sekunder."
-			},
-			{
-				id: "w_thunder",
-				name: "Tordenbrak",
-				level: 4,
-				icon: "⚡",
-				cost: { rage: 15 },
-				cooldown: 6,
-				range: "self",
-				effects: [aoe({
-					at: "self",
-					radius: 2.3,
-					amount: 8,
-					weapon: .4,
-					school: "physical",
-					slow: 3
-				})],
-				description: "Slå i bakken så alle rundt deg får skade og blir trege."
-			},
-			{
-				id: "w_victory",
-				name: "Seiersrus",
-				level: 6,
-				icon: "🏆",
-				cooldown: 20,
-				effects: [strike$1(1), heal(.18)],
-				description: "Et hogg som gir deg 18 % liv tilbake. Seieren smaker bedre enn drikken."
-			},
-			{
-				id: "w_shout",
-				name: "Kampbrøl",
-				level: 8,
-				icon: "📣",
-				cooldown: 30,
-				range: "self",
-				gain: { rage: 15 },
-				effects: [buff("w_shout", { damage: .1 }, 30)],
-				description: "+10 % skade i 30 sekunder og 15 raseri. Naboene klager."
-			},
-			{
-				id: "w_execute",
-				name: "Henrettelse",
-				level: 10,
-				icon: "🪓",
-				cost: { rage: 20 },
-				effects: [{
-					k: "execute",
-					below: .25,
-					mult: 3
-				}, strike$1(1.2)],
-				description: "Tredobbel skade på mål under 25 % liv."
-			},
-			{
-				id: "w_whirlwind",
-				name: "Virvelvind",
-				level: 14,
-				icon: "🌪️",
-				cost: { rage: 25 },
-				cooldown: 8,
-				range: "self",
-				effects: [aoe({
-					at: "self",
-					radius: 2.1,
-					weapon: 1.2,
-					school: "physical"
-				})],
-				description: "Snurr rundt og hogg alt i nærheten. Ikke spis rett før."
-			},
-			{
-				id: "w_block",
-				name: "Skjoldblokk",
-				level: 18,
-				icon: "🛡️",
-				cost: { rage: 10 },
-				cooldown: 14,
-				offGcd: true,
-				range: "self",
-				effects: [absorb(.15, 6)],
-				description: "Ta imot slagene med skjoldet: et skjold som tar 15 % av livet ditt i skade."
-			},
-			{
-				id: "w_hamstring",
-				name: "Haseneskutt",
-				level: 24,
-				icon: "🦵",
-				cost: { rage: 10 },
-				effects: [strike$1(.4), control({ slow: 6 })],
-				description: "Gjør målet tregt i 6 sekunder. Feigt, men effektivt."
-			},
-			{
-				id: "w_cleave",
-				name: "Kløyve",
-				level: 30,
-				icon: "🔪",
-				cost: { rage: 20 },
-				effects: [strike$1(1.3, { cleave: 2 })],
-				description: "Treffer målet og to til ved siden av."
-			},
-			{
-				id: "w_recklessness",
-				name: "Hensynsløshet",
-				level: 40,
-				icon: "😤",
-				cooldown: 90,
-				offGcd: true,
-				range: "self",
-				effects: [buff("w_reck", {
-					crit: .3,
-					damage: .1
-				}, 12)],
-				description: "+30 % kritisk sjanse i 12 sekunder. Mamma ser bort."
-			},
-			{
-				id: "w_intimidate",
-				name: "Skremmende brøl",
-				level: 50,
-				icon: "😱",
-				cost: { rage: 10 },
-				cooldown: 35,
-				range: "self",
-				effects: [aoe({
-					at: "self",
-					radius: 3,
-					school: "physical",
-					stun: 2.5
-				})],
-				description: "Brøl så høyt at fiendene rundt deg står stille i 2,5 sekunder."
-			},
-			{
-				id: "w_mortal",
-				name: "Dødelig slag",
-				level: 0,
-				tree: "warrior_arms",
-				icon: "💀",
-				cost: { rage: 25 },
-				cooldown: 6,
-				effects: [strike$1(2.4)],
-				description: "Et enormt slag med våpenet."
-			},
-			{
-				id: "w_bladestorm",
-				name: "Klingestorm",
-				level: 0,
-				tree: "warrior_arms",
-				icon: "🌀",
-				cooldown: 60,
-				range: "self",
-				cast: 4,
-				channel: 8,
-				mobile: true,
-				effects: [aoe({
-					at: "self",
-					radius: 2.3,
-					weapon: .9,
-					school: "physical"
-				})],
-				description: "Bli en storm av stål i 4 sekunder. Du kan gå mens du snurrer."
-			},
-			{
-				id: "w_bloodthirst",
-				name: "Blodtørst",
-				level: 0,
-				tree: "warrior_fury",
-				icon: "🧛",
-				cost: { rage: 20 },
-				cooldown: 4,
-				effects: [strike$1(1.5), heal(.03)],
-				description: "Et raskt slag som gir deg litt liv tilbake."
-			},
-			{
-				id: "w_rampage",
-				name: "Amok",
-				level: 0,
-				tree: "warrior_fury",
-				icon: "👹",
-				cooldown: 45,
-				offGcd: true,
-				range: "self",
-				effects: [buff("w_rampage", {
-					attackSpeed: .3,
-					damage: .15
-				}, 15), gain({ rage: 30 })],
-				description: "+30 % angrepsfart og +15 % skade i 15 sekunder."
-			},
-			{
-				id: "w_shield_slam",
-				name: "Skjoldsmell",
-				level: 0,
-				tree: "warrior_prot",
-				icon: "🔰",
-				cost: { rage: 15 },
-				cooldown: 6,
-				effects: [strike$1(1.8), control({ stun: .8 })],
-				description: "Smell skjoldet i fjeset på målet."
-			},
-			{
-				id: "w_last_stand",
-				name: "Siste skanse",
-				level: 0,
-				tree: "warrior_prot",
-				icon: "🏰",
-				cooldown: 120,
-				offGcd: true,
-				range: "self",
-				effects: [
-					heal(.3),
-					absorb(.2, 10),
-					buff("w_last", { armor: .15 }, 10)
-				],
-				description: "Få 30 % liv, et skjold og mindre skade i 10 sekunder."
-			}
-		]),
-		trees: []
+		...WARRIOR,
+		trees: WARRIOR_TREES
 	},
-	paladin: PALADIN,
-	deathknight: DEATHKNIGHT,
-	shaman: SHAMAN,
-	hunter: HUNTER,
-	rogue: ROGUE,
-	druid: DRUID,
-	priest: PRIEST,
-	mage: MAGE,
-	warlock: WARLOCK
+	paladin: {
+		...PALADIN,
+		trees: PALADIN_TREES
+	},
+	deathknight: {
+		...DEATHKNIGHT,
+		trees: DEATHKNIGHT_TREES
+	},
+	shaman: {
+		...SHAMAN,
+		trees: SHAMAN_TREES
+	},
+	hunter: {
+		...HUNTER,
+		trees: HUNTER_TREES
+	},
+	rogue: {
+		...ROGUE,
+		trees: ROGUE_TREES
+	},
+	druid: {
+		...DRUID,
+		trees: DRUID_TREES
+	},
+	priest: {
+		...PRIEST,
+		trees: PRIEST_TREES
+	},
+	mage: {
+		...MAGE,
+		trees: MAGE_TREES
+	},
+	warlock: {
+		...WARLOCK,
+		trees: WARLOCK_TREES
+	}
 };
 var SPELLS = Object.fromEntries(Object.values(CLASS_KITS).flatMap((k) => k.spells.map((s) => [s.id, s])));
 /** Spells a class knows at a level without talents, in the order they're learned. */
@@ -6048,11 +13039,16 @@ function spellsAtLevel(classId, level) {
 }
 // src/core/combat/loadout.ts
 /** Multiplies every amount in a list of effects. */
-function scaleFx(list, mult) {
+/**
+* Multiplies the damage numbers in a list of effects. `weapon` also scales
+* weapon strikes (talents do; levels don't, since the weapon itself grows).
+*/
+function scaleFx(list, mult, weapon = false) {
 	return list.map((fx) => {
 		switch (fx.k) {
 			case "strike": return {
 				...fx,
+				...weapon ? { weapon: fx.weapon * mult } : {},
 				...fx.flat ? { flat: fx.flat * mult } : {}
 			};
 			case "damage":
@@ -6063,11 +13059,12 @@ function scaleFx(list, mult) {
 			};
 			case "aoe": return {
 				...fx,
-				...fx.amount ? { amount: fx.amount * mult } : {}
+				...fx.amount ? { amount: fx.amount * mult } : {},
+				...weapon && fx.weapon ? { weapon: fx.weapon * mult } : {}
 			};
 			case "missile": return {
 				...fx,
-				then: scaleFx(fx.then, mult)
+				then: scaleFx(fx.then, mult, weapon)
 			};
 			case "summon": return {
 				...fx,
@@ -6220,24 +13217,37 @@ var BASE_KRAFT = {
 	max: 100,
 	regen: 4
 };
+/**
+* How much of an attribute (or flat health/mana) it takes for the same effect
+* at a level: like WoW's ratings, numbers grow with level but don't run away.
+* Level 1 = 1, level 100 ≈ 16.
+*/
+function attributeDivisor(level) {
+	return 1 + (Math.max(1, level) - 1) * .15;
+}
+/** Base health and damage grow 4 % per level (level 100 ≈ 49×); monsters grow the same way. */
+function levelScale(level) {
+	return Math.pow(1.04, Math.max(1, Math.min(100, level)) - 1);
+}
 /** Final stats for a class, from summed modifiers (level, talents, gear, passives). */
-function resolveStats(classId, mods) {
+function resolveStats(classId, mods, level = 1) {
 	const cls = CLASSES[classId];
+	const k = attributeDivisor(level);
 	const main = CLASS_MAIN[classId];
-	const str = mods.str ?? 0;
-	const agi = mods.agi ?? 0;
-	const int = mods.int ?? 0;
-	const sta = mods.sta ?? 0;
+	const str = (mods.str ?? 0) / k;
+	const agi = (mods.agi ?? 0) / k;
+	const int = (mods.int ?? 0) / k;
+	const sta = (mods.sta ?? 0) / k;
 	const mainValue = main === "str" ? str : main === "agi" ? agi : int;
 	return {
-		maxHp: Math.round(cls.maxHp + sta * 3 + str * .5 + (mods.maxHp ?? 0)),
+		maxHp: Math.round((cls.maxHp + sta * 3 + str * .5 + (mods.maxHp ?? 0) / k) * levelScale(level) * (1 + (mods.health ?? 0))),
 		damageMult: 1 + mainValue * .01 + (mods.damage ?? 0),
 		attackSpeedMult: 1 + agi * .003 + (mods.attackSpeed ?? 0),
 		speed: cls.speed * (1 + Math.min(.5, mods.speed ?? 0)),
 		armor: Math.min(.6, Math.max(0, mods.armor ?? 0)),
 		crit: Math.min(.6, agi * .001 + mainValue * .001 + (mods.crit ?? 0)),
 		critMult: 1.5 + (mods.critDamage ?? 0),
-		kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0)),
+		kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0) / k),
 		kraftRegen: BASE_KRAFT.regen + (mods.kraftRegen ?? 0),
 		cooldownMult: 1 - Math.min(.4, mods.cooldown ?? 0),
 		lifesteal: Math.min(.3, mods.lifesteal ?? 0),
@@ -6311,7 +13321,8 @@ var STAT_COST$1 = {
 	goldFind: 60,
 	xpBonus: 60,
 	apBonus: 50,
-	spellPower: 100
+	spellPower: 100,
+	health: 150
 };
 function statBudget(level, rarity) {
 	return (4 + level * 1.5) * RARITY_BUDGET[rarity];
@@ -6351,7 +13362,7 @@ var BASES = [
 			kraftMax: 2,
 			spellPower: 1
 		},
-		teaches: ["stoneskin"]
+		teaches: ["kraft_well"]
 	},
 	{
 		id: "amulet",
@@ -6362,7 +13373,7 @@ var BASES = [
 			kraftRegen: 1,
 			sta: 1
 		},
-		teaches: ["heal", "kraft_well"]
+		teaches: ["potion_master", "kraft_well"]
 	},
 	{
 		id: "chain",
@@ -6493,7 +13504,7 @@ var BASES = [
 			sta: 2,
 			speed: 2
 		},
-		teaches: ["light_feet", "haste"]
+		teaches: ["light_feet", "quick_hands"]
 	},
 	{
 		id: "slippers",
@@ -6504,7 +13515,7 @@ var BASES = [
 			speed: 1,
 			kraftRegen: 1
 		},
-		teaches: ["blink"]
+		teaches: ["light_feet"]
 	},
 	{
 		id: "ring",
@@ -6539,7 +13550,7 @@ var BASES = [
 			goldFind: 1,
 			apBonus: 1
 		},
-		teaches: ["eager_student", "meteor"]
+		teaches: ["eager_student", "gold_nose"]
 	},
 	{
 		id: "idol",
@@ -6549,7 +13560,7 @@ var BASES = [
 			spellPower: 2,
 			int: 1
 		},
-		teaches: ["meteor", "heal"]
+		teaches: ["kraft_well", "sharp_edges"]
 	},
 	{
 		id: "whetstone",
@@ -6664,7 +13675,7 @@ var BOSS_LOOT = {
 		{
 			base: "helm",
 			name: "Trollhøvdingens Krone",
-			teaches: ["stoneskin"]
+			teaches: ["thick_skin"]
 		},
 		{
 			base: "pauldrons",
@@ -6681,7 +13692,7 @@ var BOSS_LOOT = {
 		{
 			base: "robe",
 			name: "Snørrkongens Kappe",
-			teaches: ["heal"]
+			teaches: ["potion_master"]
 		},
 		{
 			base: "signet",
@@ -6691,24 +13702,24 @@ var BOSS_LOOT = {
 		{
 			base: "slippers",
 			name: "Kongelige Slimtøfler",
-			teaches: ["blink"]
+			teaches: ["light_feet"]
 		}
 	],
 	fire_witch: [
 		{
 			base: "hat",
 			name: "Ildheksas Spisse Hatt",
-			teaches: ["meteor"]
+			teaches: ["kraft_well"]
 		},
 		{
 			base: "idol",
 			name: "Askedukken",
-			teaches: ["meteor"]
+			teaches: ["sharp_edges"]
 		},
 		{
 			base: "cuffs",
 			name: "Glødende Mansjetter",
-			teaches: ["haste"]
+			teaches: ["quick_hands"]
 		}
 	]
 };
@@ -6765,6 +13776,9 @@ function pointsAvailable(level) {
 }
 function pointsSpent(points) {
 	return Object.values(points).reduce((a, b) => a + (b ?? 0), 0);
+}
+function treePoints(tree, points) {
+	return tree.talents.reduce((s, t) => s + (points[t.id] ?? 0), 0);
 }
 /** Points needed in a tree before a row opens. */
 function rowRequirement(row) {
@@ -6826,6 +13840,19 @@ function talentEffects(classId, points) {
 		});
 	}
 	return out;
+}
+/** The tree with the most points: the spec's "role" for the UI. */
+function mainTree(classId, points) {
+	let best = null;
+	let bestPts = 0;
+	for (const tree of classTrees(classId)) {
+		const p = treePoints(tree, points);
+		if (p > bestPts) {
+			best = tree;
+			bestPts = p;
+		}
+	}
+	return best;
 }
 // src/core/hero/weapons.ts
 var MATERIALS = {
@@ -7877,7 +14904,7 @@ function rollWeaponDrops(seed, f, level, knownPlans) {
 		const tier2 = NODES.find((x) => x.classId === cls && x.tier === 2);
 		const rarity = rng.next() < .2 ? "rare" : rng.next() < .6 ? "uncommon" : "common";
 		weapons.push(makeWeapon(rng, tier2, {
-			level: Math.max(1, Math.min(20, level)),
+			level: Math.max(1, Math.min(100, level)),
 			rarity,
 			prefix: PREFIXES[rarity]
 		}));
@@ -7887,7 +14914,7 @@ function rollWeaponDrops(seed, f, level, knownPlans) {
 		const options = NODES.filter((x) => x.classId === cls && x.tier === 3);
 		const node = options[Math.floor(rng.next() * options.length)];
 		weapons.push(makeWeapon(rng, node, {
-			level: Math.max(1, Math.min(20, level)),
+			level: Math.max(1, Math.min(100, level)),
 			rarity: "epic",
 			prefix: PREFIXES.epic
 		}));
@@ -7955,7 +14982,7 @@ function streamRng(seedText) {
 function shopStock(day, level) {
 	const rng = streamRng(`shop:${day}:${level}`);
 	const offers = [];
-	const lv = Math.max(1, Math.min(20, level));
+	const lv = Math.max(1, Math.min(100, level));
 	for (let i = 0; i < 2; i++) {
 		const tier = rng.next() < .7 ? 3 : 4;
 		const options = NODES.filter((x) => x.tier === tier);
@@ -8035,7 +15062,7 @@ function merchantStock(seed, level, knownPlans) {
 	if (rng.next() < .4) {
 		const tier3 = NODES.filter((x) => x.tier === 3);
 		const item = makeWeapon(rng, tier3[Math.floor(rng.next() * tier3.length)], {
-			level: Math.max(1, Math.min(20, level)),
+			level: Math.max(1, Math.min(100, level)),
 			rarity: "rare",
 			prefix: "Brukt"
 		});
@@ -8198,7 +15225,7 @@ function actionBar(h, spec, level = heroLevel(h)) {
 	}
 	return bar;
 }
-function toBarSpell(s, sm) {
+function toBarSpell(s, sm, scale = 1) {
 	const dmg = 1 + (sm?.damage ?? 0);
 	const cost = Object.fromEntries(Object.entries(s.cost).map(([k, v]) => [k, k === "runes" || k === "shards" ? v : v * (1 - Math.min(.6, sm?.cost ?? 0))]));
 	return {
@@ -8215,7 +15242,7 @@ function toBarSpell(s, sm) {
 		...s.finisher ? { finisher: true } : {},
 		...s.forms ? { forms: s.forms } : {},
 		...s.mobile ? { mobile: true } : {},
-		effects: dmg !== 1 ? scaleFx(s.effects, dmg) : s.effects
+		effects: scaleFx(dmg !== 1 ? scaleFx(s.effects, dmg, true) : s.effects, scale)
 	};
 }
 function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
@@ -8223,7 +15250,8 @@ function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
 	const classId = specClass(h, spec);
 	const kit = CLASS_KITS[classId];
 	const level = levelOverride ?? heroLevel(h);
-	const te = talentEffects(classId, specTalents(h, spec));
+	const points = specTalents(h, spec);
+	const te = talentEffects(classId, points);
 	const available = availableAbilities(h, spec);
 	const mods = {};
 	addMods(mods, levelMods(classId, level));
@@ -8236,8 +15264,13 @@ function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
 		addMods(mods, a.mods);
 		passives.push(id);
 	}
-	const stats = resolveStats(classId, mods);
-	const bar = actionBar(h, spec, level).map((id) => id ? SPELLS[id] : void 0).filter((s) => !!s).map((s) => toBarSpell(s, te.spellMods[s.id]));
+	const stats = resolveStats(classId, mods, level);
+	const scale = levelScale(level) * (kit.power ?? 1);
+	const scaleAuto = (a) => ({
+		...a,
+		damage: a.damage * scale
+	});
+	const bar = actionBar(h, spec, level).map((id) => id ? SPELLS[id] : void 0).filter((s) => !!s).map((s) => toBarSpell(s, te.spellMods[s.id], scale));
 	return {
 		classId,
 		level,
@@ -8245,11 +15278,15 @@ function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
 		resource: kit.resource,
 		...kit.formResources ? { formResources: kit.formResources } : {},
 		gcd: kit.gcd,
-		auto: kit.auto,
-		...kit.formAuto ? { formAuto: kit.formAuto } : {},
+		auto: scaleAuto(kit.auto),
+		...kit.formAuto ? { formAuto: Object.fromEntries(Object.entries(kit.formAuto).map(([f, a]) => [f, scaleAuto(a)])) } : {},
 		...kit.formMods ? { formMods: kit.formMods } : {},
 		bar,
-		procs: [...kit.procs ?? [], ...te.procs],
+		...mainTree(classId, points) ? { specTree: mainTree(classId, points).id } : {},
+		procs: [...kit.procs ?? [], ...te.procs].map((p) => ({
+			...p,
+			effect: scaleFx([p.effect], scale)[0]
+		})),
 		passives
 	};
 }
@@ -11750,12 +18787,12 @@ function rewardItems(r, questKey, classId, level) {
 		const options = WEAPON_NODE_LIST.filter((n) => n.classId === classId && n.tier === r.weaponTier);
 		const node = options[Math.floor(rng.next() * options.length)] ?? WEAPON_NODES.k_iron;
 		out.push({
-			...makeWeapon(rng, node, { level: Math.max(1, Math.min(20, level)) }),
+			...makeWeapon(rng, node, { level: Math.max(1, Math.min(100, level)) }),
 			uid: `q-${questKey}-w`
 		});
 	}
 	if (r.gear) out.push({
-		...rollItem(rng, Math.max(1, Math.min(20, level)), r.gear),
+		...rollItem(rng, Math.max(1, Math.min(100, level)), r.gear),
 		uid: `q-${questKey}-g`
 	});
 	return out;
@@ -11820,7 +18857,7 @@ async function townAction(db, accountId, req, now) {
 				plans: town.plans
 			});
 			if (why) throw new EconomyError(why.startsWith("Trenger") && why.includes("gull") ? "not-enough" : "invalid", why);
-			const item = makeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { level: Math.max(1, Math.min(20, levelForXp(eco.xp) + 1)) });
+			const item = makeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { level: Math.max(1, Math.min(100, levelForXp(eco.xp) + 1)) });
 			await db.applyTown(req.playerId, {
 				goldDelta: -node.gold,
 				materialsDelta: negate(node.materials),

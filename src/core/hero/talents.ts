@@ -7,9 +7,11 @@
 import { CLASS_KITS } from '../classes';
 import type { Proc, TalentDef, TalentTreeDef } from '../combat/types';
 import type { ClassId } from '../types';
+import { MAX_LEVEL } from '../rules';
 import { addMods, type StatMods } from './stats';
 
-export const MAX_LEVEL = 100;
+export { MAX_LEVEL };
+
 export const FIRST_TALENT_LEVEL = 9;
 export const POINTS_PER_ROW = 5;
 export const TALENT_ROWS = 10;

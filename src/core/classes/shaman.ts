@@ -35,6 +35,7 @@ export const SHAMAN: ClassKit = {
   maxHp: 100,
   speed: 4.5,
   auto: { damage: 16, speed: 1.0, range: 1.25, ranged: false, school: 'physical' },
+  power: 1.2,
   shield: true,
   description: 'Lyn, lava og totemer. Snakker med elementene, og noen ganger svarer de.',
   spells: SHAMAN_SPELLS,

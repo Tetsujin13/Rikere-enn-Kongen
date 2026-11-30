@@ -80,6 +80,7 @@ const STAT_COST: Record<StatKey, number> = {
   xpBonus: 60,
   apBonus: 50,
   spellPower: 100,
+  health: 150,
 };
 
 export function statBudget(level: number, rarity: Rarity): number {
@@ -107,8 +108,8 @@ interface BaseItem {
 const BASES: BaseItem[] = [
   { id: 'helm', slot: 'head', name: 'Hjelm', stats: { sta: 3, str: 2, armor: 1 } },
   { id: 'hood', slot: 'head', name: 'Hette', stats: { agi: 3, crit: 1, sta: 1 } },
-  { id: 'hat', slot: 'head', name: 'Spiss hatt', stats: { int: 3, kraftMax: 2, spellPower: 1 }, teaches: ['stoneskin'] },
-  { id: 'amulet', slot: 'neck', name: 'Amulett', stats: { int: 2, kraftRegen: 1, sta: 1 }, teaches: ['heal', 'kraft_well'] },
+  { id: 'hat', slot: 'head', name: 'Spiss hatt', stats: { int: 3, kraftMax: 2, spellPower: 1 }, teaches: ['kraft_well'] },
+  { id: 'amulet', slot: 'neck', name: 'Amulett', stats: { int: 2, kraftRegen: 1, sta: 1 }, teaches: ['potion_master', 'kraft_well'] },
   { id: 'chain', slot: 'neck', name: 'Kjede', stats: { str: 2, agi: 2, goldFind: 1 }, teaches: ['gold_nose'] },
   { id: 'plate', slot: 'chest', name: 'Brynje', stats: { sta: 3, armor: 2, maxHp: 1 }, teaches: ['thick_skin'] },
   { id: 'jerkin', slot: 'chest', name: 'Lærvest', stats: { agi: 3, sta: 2, speed: 1 } },
@@ -121,12 +122,12 @@ const BASES: BaseItem[] = [
   { id: 'sash', slot: 'waist', name: 'Skjerf', stats: { agi: 2, int: 2, speed: 1 } },
   { id: 'greaves', slot: 'legs', name: 'Benskinner', stats: { sta: 3, str: 2, armor: 1 } },
   { id: 'trousers', slot: 'legs', name: 'Bukser', stats: { agi: 3, sta: 2 } },
-  { id: 'boots', slot: 'feet', name: 'Støvler', stats: { sta: 2, speed: 2 }, teaches: ['light_feet', 'haste'] },
-  { id: 'slippers', slot: 'feet', name: 'Tøfler', stats: { int: 2, speed: 1, kraftRegen: 1 }, teaches: ['blink'] },
+  { id: 'boots', slot: 'feet', name: 'Støvler', stats: { sta: 2, speed: 2 }, teaches: ['light_feet', 'quick_hands'] },
+  { id: 'slippers', slot: 'feet', name: 'Tøfler', stats: { int: 2, speed: 1, kraftRegen: 1 }, teaches: ['light_feet'] },
   { id: 'ring', slot: 'ring', name: 'Ring', stats: { str: 1, agi: 1, int: 1, crit: 1, damage: 1 }, teaches: ['brute', 'lifesteal'] },
   { id: 'signet', slot: 'ring', name: 'Seglring', stats: { goldFind: 1, xpBonus: 1, sta: 1 }, teaches: ['fast_learner'] },
-  { id: 'charm', slot: 'trinket', name: 'Lykkeamulett', stats: { crit: 1, goldFind: 1, apBonus: 1 }, teaches: ['eager_student', 'meteor'] },
-  { id: 'idol', slot: 'trinket', name: 'Avgudsfigur', stats: { spellPower: 2, int: 1 }, teaches: ['meteor', 'heal'] },
+  { id: 'charm', slot: 'trinket', name: 'Lykkeamulett', stats: { crit: 1, goldFind: 1, apBonus: 1 }, teaches: ['eager_student', 'gold_nose'] },
+  { id: 'idol', slot: 'trinket', name: 'Avgudsfigur', stats: { spellPower: 2, int: 1 }, teaches: ['kraft_well', 'sharp_edges'] },
   { id: 'whetstone', slot: 'trinket', name: 'Slipestein', stats: { damage: 2, str: 1 }, teaches: ['brute'] },
 ];
 
@@ -202,19 +203,19 @@ export function rollItem(rng: Rng, level: number, rarity: Rarity, baseId?: strin
 /** Final bosses' own loot: named pieces with fixed flavour (stats still roll). */
 export const BOSS_LOOT: Record<string, { base: string; name: string; teaches: string[] }[]> = {
   troll_chieftain: [
-    { base: 'helm', name: 'Trollhøvdingens Krone', teaches: ['stoneskin'] },
+    { base: 'helm', name: 'Trollhøvdingens Krone', teaches: ['thick_skin'] },
     { base: 'pauldrons', name: 'Skuldrene til en Høvding', teaches: ['brute'] },
     { base: 'belt', name: 'Høvdingens Bukseseler', teaches: ['extra_potion'] },
   ],
   snot_king: [
-    { base: 'robe', name: 'Snørrkongens Kappe', teaches: ['heal'] },
+    { base: 'robe', name: 'Snørrkongens Kappe', teaches: ['potion_master'] },
     { base: 'signet', name: 'Den Klissete Seglringen', teaches: ['gold_nose'] },
-    { base: 'slippers', name: 'Kongelige Slimtøfler', teaches: ['blink'] },
+    { base: 'slippers', name: 'Kongelige Slimtøfler', teaches: ['light_feet'] },
   ],
   fire_witch: [
-    { base: 'hat', name: 'Ildheksas Spisse Hatt', teaches: ['meteor'] },
-    { base: 'idol', name: 'Askedukken', teaches: ['meteor'] },
-    { base: 'cuffs', name: 'Glødende Mansjetter', teaches: ['haste'] },
+    { base: 'hat', name: 'Ildheksas Spisse Hatt', teaches: ['kraft_well'] },
+    { base: 'idol', name: 'Askedukken', teaches: ['sharp_edges'] },
+    { base: 'cuffs', name: 'Glødende Mansjetter', teaches: ['quick_hands'] },
   ],
 };
 

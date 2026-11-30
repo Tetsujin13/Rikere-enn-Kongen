@@ -2,6 +2,7 @@
 // everyone that day/week), and a story told by Hubert the court jester, who
 // would very much like someone to be richer than the King.
 
+import { MAX_LEVEL } from './rules';
 import { CLASSES, MONSTERS } from './content';
 import { makeWeapon, MATERIALS, WEAPON_NODE_LIST, WEAPON_NODES } from './hero/weapons';
 import { rollItem, type Item } from './hero/items';
@@ -325,9 +326,9 @@ export function rewardItems(r: QuestReward, questKey: string, classId: ClassId, 
   if (r.weaponTier) {
     const options = WEAPON_NODE_LIST.filter((n) => n.classId === classId && n.tier === r.weaponTier);
     const node = options[Math.floor(rng.next() * options.length)] ?? WEAPON_NODES.k_iron!;
-    out.push({ ...makeWeapon(rng, node, { level: Math.max(1, Math.min(20, level)) }), uid: `q-${questKey}-w` });
+    out.push({ ...makeWeapon(rng, node, { level: Math.max(1, Math.min(MAX_LEVEL, level)) }), uid: `q-${questKey}-w` });
   }
-  if (r.gear) out.push({ ...rollItem(rng, Math.max(1, Math.min(20, level)), r.gear), uid: `q-${questKey}-g` });
+  if (r.gear) out.push({ ...rollItem(rng, Math.max(1, Math.min(MAX_LEVEL, level)), r.gear), uid: `q-${questKey}-g` });
   return out;
 }
 

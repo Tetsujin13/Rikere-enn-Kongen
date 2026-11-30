@@ -35,6 +35,7 @@ export const ROGUE: ClassKit = {
   maxHp: 85,
   speed: 4.8,
   auto: { damage: 9, speed: 0.55, range: 1.25, ranged: false, school: 'physical' },
+  power: 1.3,
   shield: false,
   description: 'Bygger kombopoeng og bruker dem på én stor finale. Har aldri betalt for noe.',
   spells: ROGUE_SPELLS,

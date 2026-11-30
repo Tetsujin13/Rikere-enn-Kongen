@@ -3,6 +3,7 @@
 // and most need a plan (bought at great cost, found rarely in raids, or from
 // the wandering merchant). Weapons also drop from monsters and, rarely, bosses.
 
+import { MAX_LEVEL } from '../rules';
 import type { Rng } from '../rng';
 import { CLASS_IDS, type ClassId, type MonsterId } from '../types';
 import { ABILITIES } from './abilities';
@@ -258,13 +259,13 @@ export function rollWeaponDrops(seed: number, f: DropFacts, level: number, known
     const cls = classes[Math.floor(rng.next() * classes.length)]!;
     const tier2 = NODES.find((x) => x.classId === cls && x.tier === 2)!;
     const rarity: Rarity = rng.next() < 0.2 ? 'rare' : rng.next() < 0.6 ? 'uncommon' : 'common';
-    weapons.push(makeWeapon(rng, tier2, { level: Math.max(1, Math.min(20, level)), rarity, prefix: PREFIXES[rarity] }));
+    weapons.push(makeWeapon(rng, tier2, { level: Math.max(1, Math.min(MAX_LEVEL, level)), rarity, prefix: PREFIXES[rarity] }));
   }
   if (f.bossKilled && rng.next() < 0.06) {
     const cls = classes[Math.floor(rng.next() * classes.length)]!;
     const options = NODES.filter((x) => x.classId === cls && x.tier === 3);
     const node = options[Math.floor(rng.next() * options.length)]!;
-    weapons.push(makeWeapon(rng, node, { level: Math.max(1, Math.min(20, level)), rarity: 'epic', prefix: PREFIXES.epic }));
+    weapons.push(makeWeapon(rng, node, { level: Math.max(1, Math.min(MAX_LEVEL, level)), rarity: 'epic', prefix: PREFIXES.epic }));
   }
 
   // Plans: very rare.
@@ -343,7 +344,7 @@ function streamRng(seedText: string): Rng {
 export function shopStock(day: string, level: number): Offer[] {
   const rng = streamRng(`shop:${day}:${level}`);
   const offers: Offer[] = [];
-  const lv = Math.max(1, Math.min(20, level));
+  const lv = Math.max(1, Math.min(MAX_LEVEL, level));
   for (let i = 0; i < 2; i++) {
     const tier = rng.next() < 0.7 ? 3 : 4;
     const options = NODES.filter((x) => x.tier === tier);
@@ -380,7 +381,7 @@ export function merchantStock(seed: number, level: number, knownPlans: readonly 
   if (rng.next() < 0.4) {
     const tier3 = NODES.filter((x) => x.tier === 3);
     const node = tier3[Math.floor(rng.next() * tier3.length)]!;
-    const item = makeWeapon(rng, node, { level: Math.max(1, Math.min(20, level)), rarity: 'rare', prefix: 'Brukt' });
+    const item = makeWeapon(rng, node, { level: Math.max(1, Math.min(MAX_LEVEL, level)), rarity: 'rare', prefix: 'Brukt' });
     offers.push({ id: 'weapon', kind: 'weapon', price: 1500 + level * 80, item });
   }
   return offers;

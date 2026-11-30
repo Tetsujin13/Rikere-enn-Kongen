@@ -37,6 +37,7 @@ export const WARLOCK: ClassKit = {
   speed: 4.5,
   auto: { damage: 7, speed: 1.0, range: 8, ranged: true, look: 'bolt', school: 'shadow' },
   procs: [{ on: 'kill', chance: 0.5, effect: { k: 'gain', gain: { shards: 1 } } }],
+  power: 1.6,
   shield: false,
   description: 'Plager, demoner og sjelesplinter. Leser i boka si på bussen.',
   spells: WARLOCK_SPELLS,

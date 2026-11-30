@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { Bot } from '../src/core/bot';
 import { buildCastleMap, rotateLocal, rotateSide, Tile } from '../src/core/castleMap';
 import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
-import { CLASS_KITS } from '../src/core/classes';
 import { ELITE, MONSTERS, POTIONS, TRAPS } from '../src/core/content';
 import { createRng } from '../src/core/rng';
 import { ROOM_TEMPLATE_LIST } from '../src/core/rooms';
@@ -191,7 +190,7 @@ describe('raid simulation', () => {
     sim.step(makeInput(0, 0, 0, -1, { attack: true }));
     expect(sim.hero.target).toEqual({ kind: 'monster', id: m.id });
     for (let i = 0; i < 10 && m.hp === MONSTERS.snotling.maxHp; i++) sim.step(NO_INPUT);
-    expect(m.hp).toBe(MONSTERS.snotling.maxHp - CLASS_KITS.warrior.auto.damage);
+    expect(m.hp).toBeCloseTo(MONSTERS.snotling.maxHp - sim.auto.damage, 6);
     for (let i = 0; i < 40 && m.mode !== 'dead'; i++) sim.step(NO_INPUT);
     expect(m.mode).toBe('dead');
     expect(sim.roomGold).toBe(MONSTERS.snotling.goldDrop);
@@ -203,7 +202,7 @@ describe('raid simulation', () => {
     place(sim, m.x, m.y + 6);
     sim.step(makeInput(0, 0, 0, -1, { attack: true, target: m.id + 1 }));
     for (let i = 0; i < 30 && m.hp === MONSTERS.troll.maxHp; i++) sim.step(NO_INPUT);
-    expect(m.hp).toBe(MONSTERS.troll.maxHp - CLASS_KITS.hunter.auto.damage);
+    expect(m.hp).toBeCloseTo(MONSTERS.troll.maxHp - sim.auto.damage, 6);
   });
 
   it('shield guards block most damage from the front but not from behind', () => {

@@ -35,6 +35,7 @@ export const PRIEST: ClassKit = {
   maxHp: 85,
   speed: 4.5,
   auto: { damage: 7, speed: 1.0, range: 8, ranged: true, look: 'bolt', school: 'holy' },
+  power: 1.5,
   shield: false,
   description: 'Lys eller skygge, du velger. Helbreder seg selv og ber pent før hun slår.',
   spells: PRIEST_SPELLS,
