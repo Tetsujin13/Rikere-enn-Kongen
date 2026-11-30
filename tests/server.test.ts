@@ -328,14 +328,21 @@ describe('server raids', () => {
   it('forges, sells only ledger items, and sells shop stock', async () => {
     const db = setup();
     const node = WEAPON_NODES.k_iron!;
+    db.eco.set('anna', { ...db.eco.get('anna')!, xp: xpForLevel(10) });
     await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-warrior' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
     db.towns.set('anna', { ...db.towns.get('anna')!, materials: { ...node.materials } });
     const forged = await townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-warrior' }, db.clock);
     expect(forged.item?.base).toBe('k_iron');
     expect(forged.economy.gold).toBe(1000 - node.gold);
     expect(forged.town.materials.scrap).toBe(0);
+    // Tier 1 variants are smithed from scratch.
+    const short = WEAPON_NODES.sw_short!;
+    db.towns.set('anna', { ...db.towns.get('anna')!, materials: { ...short.materials } });
+    const scratch = await townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'sw_short', fromUid: '' }, db.clock);
+    expect(scratch.item?.base).toBe('sw_short');
+    expect(scratch.removed).toBeUndefined();
     const sold = await townAction(db, 'acc1', { playerId: 'anna', action: 'sell', uid: forged.item!.uid }, db.clock);
-    expect(sold.economy.gold).toBeGreaterThan(1000 - node.gold);
+    expect(sold.economy.gold).toBeGreaterThan(1000 - node.gold - short.gold);
     await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'sell', uid: forged.item!.uid }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
     await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'sell', uid: 'made-up' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
 

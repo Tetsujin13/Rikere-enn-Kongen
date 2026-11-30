@@ -162,6 +162,7 @@ function GearTab({ profile, specIndex, say, lo }: { profile: Profile; specIndex:
               <li key={s} className={slot === s ? 'sel' : ''} onClick={() => setSlot(slot === s ? null : s)}>
                 <span className="slot-name">{SLOT_NAMES[s]}</span>
                 {it ? <ItemName item={it} /> : <span className="dim">tomt</span>}
+                {s === 'offhand' && !CLASS_KITS[specClass(h, spec)].shield && <span className="dim small"> (ikke for {CLASSES[specClass(h, spec)].name.toLowerCase()})</span>}
               </li>
             );
           })}
@@ -226,7 +227,7 @@ function GearTab({ profile, specIndex, say, lo }: { profile: Profile; specIndex:
             .map((it) => (
               <li key={it.uid}>
                 <div>
-                  <ItemName item={it} /> <span className="dim small">({it.slot === 'weapon' ? 'våpen' : SLOT_NAMES[it.slot === 'ring' ? 'ring1' : it.slot === 'trinket' ? 'trinket1' : (it.slot as EquipSlot)].toLowerCase()})</span>
+                  <ItemName item={it} /> <span className="dim small">({it.slot === 'weapon' ? 'våpen' : it.slot === 'shield' ? 'skjold' : SLOT_NAMES[it.slot === 'ring' ? 'ring1' : it.slot === 'trinket' ? 'trinket1' : (it.slot as EquipSlot)].toLowerCase()})</span>
                   <ItemDetails item={it} />
                 </div>
                 {!it.uid.startsWith('w-') && (

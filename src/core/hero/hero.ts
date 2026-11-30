@@ -46,6 +46,7 @@ const emptyAbilities = (): Record<AbilityKind, string[]> => ({ skill: [], trait:
 
 export function starterWeapon(classId: ClassId): Item {
   const node = WEAPON_NODES[STARTER_BASES[classId]]!;
+  // The starter keeps no stats (as before): the class kit carries the numbers.
   return { uid: `w-${classId}`, base: node.id, name: node.name, slot: 'weapon', level: 1, rarity: 'common', mods: {}, teaches: [...node.teaches], classId };
 }
 
@@ -133,7 +134,11 @@ export function specTalents(h: HeroData, spec: Spec): TalentPoints {
 }
 
 export function equippedItems(h: HeroData, spec: Spec): Item[] {
-  return EQUIP_SLOTS.map((s) => itemByUid(h, spec.equipment[s])).filter((i): i is Item => !!i);
+  // Shields only count for classes that can carry one.
+  const shield = CLASS_KITS[specClass(h, spec)].shield;
+  return EQUIP_SLOTS.filter((s) => s !== 'offhand' || shield)
+    .map((s) => itemByUid(h, spec.equipment[s]))
+    .filter((i): i is Item => !!i);
 }
 
 /** Learned for good, or taught by something you wear. */
@@ -274,7 +279,7 @@ export function heroProblems(h: HeroData, level: number): string[] {
   if (h.version !== HERO_VERSION || !Array.isArray(h.items) || !Array.isArray(h.specs) || h.specs.length < 1 || h.specs.length > 2) return ['Ugyldig helt.'];
   if (h.dualSpec === false && h.activeSpec !== 0) out.push('Ugyldig spesialisering.');
   for (const it of h.items) {
-    if (it.slot === 'weapon') {
+    if (it.slot === 'weapon' || it.slot === 'shield') {
       if (it.uid.startsWith('w-') && it.level === 1 && Object.keys(it.mods).length === 0 && WEAPON_NODES[it.base]?.tier === 1) continue; // starter weapons
       const wp = weaponProblem(it);
       if (wp) out.push(wp);

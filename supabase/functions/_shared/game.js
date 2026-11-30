@@ -13410,6 +13410,7 @@ function levelMods(classId, level) {
 // src/core/hero/items.ts
 var EQUIP_SLOTS = [
 	"weapon",
+	"offhand",
 	"head",
 	"neck",
 	"chest",
@@ -13424,7 +13425,7 @@ var EQUIP_SLOTS = [
 	"trinket2"
 ];
 function itemSlotOf(slot) {
-	return slot === "ring1" || slot === "ring2" ? "ring" : slot === "trinket1" || slot === "trinket2" ? "trinket" : slot;
+	return slot === "ring1" || slot === "ring2" ? "ring" : slot === "trinket1" || slot === "trinket2" ? "trinket" : slot === "offhand" ? "shield" : slot;
 }
 var RARITY_BUDGET = {
 	common: 1,
@@ -13989,6 +13990,2036 @@ function mainTree(classId, points) {
 	}
 	return best;
 }
+// src/core/hero/forgeTrees.ts
+/** Gold to forge, by tier. */
+var TIER_GOLD = {
+	1: 60,
+	2: 350,
+	3: 1500,
+	4: 5e3,
+	5: 15e3
+};
+function forgeTree(kind, classId, rows) {
+	return rows.map(([id, name, tier, col, from, materials, teaches, stats, description, plan], i) => ({
+		id,
+		kind,
+		...classId ? { classId } : {},
+		name,
+		tier,
+		col,
+		from,
+		materials,
+		gold: i === 0 && kind === "weapon" ? 0 : TIER_GOLD[tier],
+		plan: plan ?? tier >= 3,
+		teaches,
+		stats,
+		description
+	}));
+}
+var c = (a, b = "scrap", k = 3) => ({
+	[a]: k,
+	[b]: 2
+});
+var u = (common, uncommon) => ({
+	[common]: 4,
+	[uncommon]: 3
+});
+var r = (uncommon, extra = {}) => ({
+	[uncommon]: 4,
+	crystal: 1,
+	...extra
+});
+var e = (epic) => ({
+	crystal: 3,
+	[epic]: 1
+});
+var l = (a, b) => ({
+	[a]: 2,
+	[b]: 1,
+	kings_gold: 1
+});
+var FORGE_TREES = {
+	sword: forgeTree("weapon", "warrior", [
+		[
+			"w_sword",
+			"Treningssverd",
+			1,
+			1,
+			[],
+			{},
+			["sharp_edges"],
+			{
+				str: 3,
+				sta: 1
+			},
+			"Litt sløvt, men sverd er sverd."
+		],
+		[
+			"sw_short",
+			"Kortsverd",
+			1,
+			2,
+			[],
+			c("bone"),
+			["quick_hands"],
+			{
+				str: 2,
+				attackSpeed: 2
+			},
+			"Kort og kjapt. Passer i en trang korridor."
+		],
+		[
+			"sw_broad",
+			"Bredsverd",
+			1,
+			3,
+			[],
+			c("scrap", "snot"),
+			["brute"],
+			{
+				str: 3,
+				damage: 1
+			},
+			"Bredt nok til å servere kake på."
+		],
+		[
+			"k_iron",
+			"Jernsverd",
+			2,
+			1,
+			["w_sword"],
+			u("scrap", "hair"),
+			["sharp_edges"],
+			{
+				str: 3,
+				sta: 2,
+				crit: 1
+			},
+			"Ærlig jern. Biter godt."
+		],
+		[
+			"sw_sabre",
+			"Sabel",
+			2,
+			2,
+			["sw_short"],
+			u("bone", "hair"),
+			["quick_hands"],
+			{
+				str: 2,
+				attackSpeed: 2,
+				crit: 1
+			},
+			"Krum og elegant. Svinger seg nesten selv."
+		],
+		[
+			"sw_claymore",
+			"Tohåndssverd",
+			2,
+			3,
+			["sw_broad"],
+			u("scrap", "hair"),
+			["brute"],
+			{
+				str: 4,
+				damage: 2
+			},
+			"Så tungt at du må gå på treningsstudio for å løfte det."
+		],
+		[
+			"k_flame",
+			"Flammeegg",
+			3,
+			1,
+			["k_iron", "sw_claymore"],
+			r("ember"),
+			["sharp_edges", "lifesteal"],
+			{
+				str: 3,
+				damage: 2,
+				crit: 1
+			},
+			"Eggen gløder. Grillmat på kjøpet."
+		],
+		[
+			"k_swift",
+			"Snartsverd",
+			3,
+			2,
+			["sw_sabre", "k_iron"],
+			r("hair"),
+			["quick_hands", "light_feet"],
+			{
+				str: 2,
+				attackSpeed: 3,
+				speed: 1
+			},
+			"Lett som en fjær, rask som en vits.",
+			false
+		],
+		[
+			"k_guard",
+			"Vokterens sverd",
+			3,
+			3,
+			["sw_claymore"],
+			r("hair", { scrap: 4 }),
+			["thick_skin"],
+			{
+				str: 3,
+				sta: 3,
+				armor: 1
+			},
+			"Laget for den som står igjen sist."
+		],
+		[
+			"k_dragon",
+			"Dragetann",
+			4,
+			1,
+			["k_flame", "k_swift"],
+			e("crown_shard"),
+			["sharp_edges", "lifesteal"],
+			{
+				str: 4,
+				damage: 2,
+				crit: 2
+			},
+			"Laget av en ekte dragetann. Dragen vil ha den tilbake."
+		],
+		[
+			"k_bulwark",
+			"Bastionen",
+			4,
+			3,
+			["k_guard", "k_flame"],
+			e("crown_shard"),
+			["thick_skin", "brute"],
+			{
+				str: 4,
+				sta: 3,
+				armor: 2
+			},
+			"Halvt sverd, halvt festningsmur."
+		],
+		[
+			"k_kings",
+			"Kongens Glemte Sverd",
+			5,
+			2,
+			["k_dragon", "k_bulwark"],
+			l("crown_shard", "ash_heart"),
+			["sharp_edges", "brute"],
+			{
+				str: 5,
+				damage: 3,
+				crit: 2,
+				sta: 2
+			},
+			"Kongen la det fra seg i 1347 og har lett siden."
+		]
+	]),
+	hammer: forgeTree("weapon", "paladin", [
+		[
+			"w_hammer",
+			"Treningshammer",
+			1,
+			1,
+			[],
+			{},
+			["thick_skin"],
+			{
+				str: 3,
+				sta: 1
+			},
+			"Laget for å slå inn spiker. Og troll."
+		],
+		[
+			"ha_mace",
+			"Morgenstjerne",
+			1,
+			2,
+			[],
+			c("scrap", "bone"),
+			["sharp_edges"],
+			{
+				str: 2,
+				crit: 2
+			},
+			"Pigger på alle kanter. God morgen!"
+		],
+		[
+			"ha_maul",
+			"Slegge",
+			1,
+			3,
+			[],
+			c("scrap", "snot"),
+			["brute"],
+			{
+				str: 3,
+				damage: 1
+			},
+			"Stor, tung og overbevisende."
+		],
+		[
+			"ha_war",
+			"Stridshammer",
+			2,
+			1,
+			["w_hammer"],
+			u("scrap", "hair"),
+			["thick_skin"],
+			{
+				str: 3,
+				sta: 2,
+				spellPower: 1
+			},
+			"En hammer med meninger."
+		],
+		[
+			"ha_flanged",
+			"Flensklubbe",
+			2,
+			2,
+			["ha_mace"],
+			u("bone", "hair"),
+			["sharp_edges"],
+			{
+				str: 2,
+				crit: 2,
+				attackSpeed: 1
+			},
+			"Flensene gjør hvert slag litt verre."
+		],
+		[
+			"ha_great",
+			"Storslegge",
+			2,
+			3,
+			["ha_maul"],
+			u("scrap", "hair"),
+			["brute"],
+			{
+				str: 4,
+				damage: 2
+			},
+			"Krever to hender og et sterkt ryggsøyle."
+		],
+		[
+			"ha_holy",
+			"Hellig hammer",
+			3,
+			1,
+			["ha_war", "ha_flanged"],
+			r("herb"),
+			["thick_skin", "potion_master"],
+			{
+				str: 3,
+				spellPower: 2,
+				sta: 2
+			},
+			"Synger en liten hymne hver gang den treffer."
+		],
+		[
+			"ha_judge",
+			"Dommerens klubbe",
+			3,
+			2,
+			["ha_flanged"],
+			r("hair"),
+			["sharp_edges", "quick_hands"],
+			{
+				str: 3,
+				crit: 2,
+				attackSpeed: 1
+			},
+			"Saken er avgjort. Bank bank.",
+			false
+		],
+		[
+			"ha_quake",
+			"Skjelvhammer",
+			3,
+			3,
+			["ha_great", "ha_war"],
+			r("powder"),
+			["brute"],
+			{
+				str: 4,
+				damage: 2,
+				sta: 1
+			},
+			"Gulvet rister når du løfter den."
+		],
+		[
+			"ha_light",
+			"Lysbringer",
+			4,
+			1,
+			["ha_holy", "ha_judge"],
+			e("crown_shard"),
+			["thick_skin", "potion_master"],
+			{
+				str: 4,
+				spellPower: 3,
+				crit: 1
+			},
+			"Lyser så sterkt at monstrene tar på seg solbriller."
+		],
+		[
+			"ha_titan",
+			"Titanhammer",
+			4,
+			3,
+			["ha_quake", "ha_holy"],
+			e("crown_shard"),
+			["brute", "thick_skin"],
+			{
+				str: 5,
+				damage: 2,
+				sta: 2
+			},
+			"Laget av en kjempe som ville ha noe mindre."
+		],
+		[
+			"ha_kings",
+			"Kongens Rettferdighet",
+			5,
+			2,
+			["ha_light", "ha_titan"],
+			l("crown_shard", "slime_core"),
+			["thick_skin", "sharp_edges"],
+			{
+				str: 5,
+				spellPower: 3,
+				damage: 2,
+				sta: 2
+			},
+			"Kongen brukte den til å åpne syltetøyglass."
+		]
+	]),
+	runeblade: forgeTree("weapon", "deathknight", [
+		[
+			"w_runeblade",
+			"Rustent runeblad",
+			1,
+			1,
+			[],
+			{},
+			["lifesteal"],
+			{
+				str: 3,
+				sta: 1
+			},
+			"Runene glør svakt. Det hvisker om lekser."
+		],
+		[
+			"rb_bone",
+			"Beinblad",
+			1,
+			2,
+			[],
+			c("bone"),
+			["sharp_edges"],
+			{
+				str: 2,
+				crit: 2
+			},
+			"Laget av bein. Ikke spør hvem sine."
+		],
+		[
+			"rb_frost",
+			"Rimblad",
+			1,
+			3,
+			[],
+			c("scrap", "snot"),
+			["thick_skin"],
+			{
+				str: 3,
+				sta: 1
+			},
+			"Alltid kaldt. Fint om sommeren."
+		],
+		[
+			"rb_iron",
+			"Runejern",
+			2,
+			1,
+			["w_runeblade"],
+			u("scrap", "hair"),
+			["lifesteal"],
+			{
+				str: 3,
+				sta: 2,
+				lifesteal: 1
+			},
+			"Runene er blitt tydeligere, og frekkere."
+		],
+		[
+			"rb_grave",
+			"Gravblad",
+			2,
+			2,
+			["rb_bone"],
+			u("bone", "herb"),
+			["sharp_edges"],
+			{
+				str: 3,
+				crit: 2
+			},
+			"Funnet på en kirkegård. Lånt, sier vi."
+		],
+		[
+			"rb_ice",
+			"Isegg",
+			2,
+			3,
+			["rb_frost"],
+			u("scrap", "hair"),
+			["thick_skin"],
+			{
+				str: 3,
+				sta: 2,
+				armor: 1
+			},
+			"Eggen er is. Ikke slikk på den."
+		],
+		[
+			"rb_blood",
+			"Blodrune",
+			3,
+			1,
+			["rb_iron", "rb_grave"],
+			r("herb"),
+			["lifesteal", "thick_skin"],
+			{
+				str: 3,
+				lifesteal: 2,
+				sta: 2
+			},
+			"Tørster. Alltid."
+		],
+		[
+			"rb_plague",
+			"Pestblad",
+			3,
+			2,
+			["rb_grave"],
+			r("herb"),
+			["sharp_edges", "quick_hands"],
+			{
+				str: 3,
+				crit: 2,
+				spellPower: 1
+			},
+			"Lukter som en gammel gymbag.",
+			false
+		],
+		[
+			"rb_glacier",
+			"Breblad",
+			3,
+			3,
+			["rb_ice", "rb_iron"],
+			r("hair"),
+			["thick_skin"],
+			{
+				str: 4,
+				sta: 2,
+				armor: 1
+			},
+			"Tungt som en isbre, og like sakte å smelte."
+		],
+		[
+			"rb_soul",
+			"Sjelehøster",
+			4,
+			1,
+			["rb_blood", "rb_plague"],
+			e("slime_core"),
+			["lifesteal", "sharp_edges"],
+			{
+				str: 4,
+				lifesteal: 2,
+				crit: 2
+			},
+			"Samler sjeler. Har en egen hylle for dem."
+		],
+		[
+			"rb_winter",
+			"Vinterens bitt",
+			4,
+			3,
+			["rb_glacier", "rb_blood"],
+			e("crown_shard"),
+			["thick_skin", "brute"],
+			{
+				str: 5,
+				damage: 2,
+				sta: 2
+			},
+			"Når det biter, blir det vinter."
+		],
+		[
+			"rb_kings",
+			"Kongens Siste Ord",
+			5,
+			2,
+			["rb_soul", "rb_winter"],
+			l("slime_core", "crown_shard"),
+			["lifesteal", "brute"],
+			{
+				str: 5,
+				damage: 3,
+				lifesteal: 2,
+				sta: 2
+			},
+			"Kongens siste ord var visstnok «Hvem tok sverdet mitt?»."
+		]
+	]),
+	axe: forgeTree("weapon", "shaman", [
+		[
+			"w_axe",
+			"Vedøks",
+			1,
+			1,
+			[],
+			{},
+			["brute"],
+			{
+				int: 2,
+				str: 1,
+				sta: 1
+			},
+			"Har hogget mer ved enn troll. Så langt."
+		],
+		[
+			"ax_hand",
+			"Håndøks",
+			1,
+			2,
+			[],
+			c("bone"),
+			["quick_hands"],
+			{
+				int: 2,
+				attackSpeed: 2
+			},
+			"Liten, lett og lett å kaste bort."
+		],
+		[
+			"ax_bearded",
+			"Skjeggøks",
+			1,
+			3,
+			[],
+			c("scrap", "hair", 2),
+			["thick_skin"],
+			{
+				int: 2,
+				sta: 2
+			},
+			"Har mer skjegg enn eieren."
+		],
+		[
+			"b_war",
+			"Stridsøks",
+			2,
+			1,
+			["w_axe"],
+			u("scrap", "herb"),
+			["brute"],
+			{
+				int: 3,
+				spellPower: 1,
+				sta: 1
+			},
+			"Laget for strid, brukt til alt."
+		],
+		[
+			"ax_storm",
+			"Stormøks",
+			2,
+			2,
+			["ax_hand"],
+			u("bone", "herb"),
+			["quick_hands"],
+			{
+				int: 3,
+				attackSpeed: 1,
+				crit: 1
+			},
+			"Det knitrer når du svinger den."
+		],
+		[
+			"ax_bone",
+			"Beinøks",
+			2,
+			3,
+			["ax_bearded"],
+			u("bone", "hair"),
+			["thick_skin"],
+			{
+				int: 2,
+				sta: 3,
+				armor: 1
+			},
+			"Skaftet er et lårbein. Trollet trengte det ikke lenger."
+		],
+		[
+			"b_skull",
+			"Hodeskalleknuser",
+			3,
+			1,
+			["b_war", "ax_bone"],
+			r("hair"),
+			["brute", "thick_skin"],
+			{
+				int: 3,
+				damage: 2,
+				sta: 2
+			},
+			"Navnet sier det meste."
+		],
+		[
+			"b_boom",
+			"Kruttøksa",
+			3,
+			2,
+			["ax_storm", "b_war"],
+			r("powder"),
+			["quick_hands", "sharp_edges"],
+			{
+				int: 3,
+				crit: 2,
+				spellPower: 1
+			},
+			"Smeller litt hver gang. Hold for ørene.",
+			false
+		],
+		[
+			"b_hide",
+			"Bjørneøksa",
+			3,
+			3,
+			["ax_bone"],
+			r("hair", { herb: 2 }),
+			["thick_skin", "potion_master"],
+			{
+				int: 3,
+				sta: 3,
+				kraftRegen: 1
+			},
+			"Varm og lodden. Sover gjerne om vinteren."
+		],
+		[
+			"b_quake",
+			"Fjellkløyver",
+			4,
+			1,
+			["b_skull", "b_hide"],
+			e("crown_shard"),
+			["brute", "thick_skin"],
+			{
+				int: 4,
+				damage: 2,
+				sta: 2,
+				spellPower: 1
+			},
+			"Kløyver fjell. Og dører. Og middagsplaner."
+		],
+		[
+			"b_blaze",
+			"Brannøks",
+			4,
+			3,
+			["b_boom", "b_skull"],
+			e("ash_heart"),
+			["sharp_edges", "kraft_well"],
+			{
+				int: 4,
+				spellPower: 3,
+				crit: 1
+			},
+			"Alltid i brann, aldri brent opp."
+		],
+		[
+			"b_kings",
+			"Kongens Vedøks",
+			5,
+			2,
+			["b_quake", "b_blaze"],
+			l("ash_heart", "crown_shard"),
+			["brute", "kraft_well"],
+			{
+				int: 5,
+				spellPower: 3,
+				damage: 2,
+				sta: 2
+			},
+			"Kongen hogget aldri ved selv. Øksa er derfor som ny."
+		]
+	]),
+	bow: forgeTree("weapon", "hunter", [
+		[
+			"w_bow",
+			"Jaktbue",
+			1,
+			1,
+			[],
+			{},
+			["light_feet"],
+			{
+				agi: 3,
+				sta: 1
+			},
+			"En helt vanlig bue. Med en helt vanlig streng."
+		],
+		[
+			"bo_short",
+			"Kortbue",
+			1,
+			2,
+			[],
+			c("bone"),
+			["quick_hands"],
+			{
+				agi: 2,
+				attackSpeed: 2
+			},
+			"Rask å spenne, lett å bære."
+		],
+		[
+			"bo_cross",
+			"Armbrøst",
+			1,
+			3,
+			[],
+			c("scrap", "bone"),
+			["sharp_edges"],
+			{
+				agi: 3,
+				damage: 1
+			},
+			"Treg, men den som treffer, merker det."
+		],
+		[
+			"h_long",
+			"Langbue",
+			2,
+			1,
+			["w_bow"],
+			u("bone", "hair"),
+			["light_feet"],
+			{
+				agi: 3,
+				crit: 1,
+				sta: 1
+			},
+			"Lang rekkevidde, lang ventetid i flykøen."
+		],
+		[
+			"bo_recurve",
+			"Krumbue",
+			2,
+			2,
+			["bo_short"],
+			u("bone", "herb"),
+			["quick_hands"],
+			{
+				agi: 3,
+				attackSpeed: 2
+			},
+			"Bøyd to ganger for ekstra fart."
+		],
+		[
+			"bo_heavy",
+			"Tung armbrøst",
+			2,
+			3,
+			["bo_cross"],
+			u("scrap", "powder"),
+			["sharp_edges"],
+			{
+				agi: 3,
+				damage: 2
+			},
+			"Må lades med fot og vilje."
+		],
+		[
+			"h_storm",
+			"Stormbue",
+			3,
+			1,
+			["h_long", "bo_recurve"],
+			r("ember"),
+			["light_feet", "quick_hands"],
+			{
+				agi: 3,
+				attackSpeed: 2,
+				crit: 1
+			},
+			"Pilene suser som vinden."
+		],
+		[
+			"h_venom",
+			"Klisterbue",
+			3,
+			2,
+			["bo_recurve"],
+			r("snot"),
+			["quick_hands", "gold_nose"],
+			{
+				agi: 3,
+				crit: 2,
+				goldFind: 1
+			},
+			"Strengen er laget av snørr. Overraskende god.",
+			false
+		],
+		[
+			"h_eagle",
+			"Ørnebue",
+			3,
+			3,
+			["bo_heavy", "h_long"],
+			r("hair"),
+			["sharp_edges", "light_feet"],
+			{
+				agi: 4,
+				crit: 2
+			},
+			"Ser alt, bommer på lite."
+		],
+		[
+			"h_thunder",
+			"Tordenbue",
+			4,
+			1,
+			["h_storm", "h_eagle"],
+			e("crown_shard"),
+			["quick_hands", "sharp_edges"],
+			{
+				agi: 4,
+				attackSpeed: 2,
+				crit: 2
+			},
+			"Hver pil kommer med lyden av torden."
+		],
+		[
+			"h_wild",
+			"Villmarksbue",
+			4,
+			3,
+			["h_venom", "h_storm"],
+			e("slime_core"),
+			["light_feet", "lifesteal"],
+			{
+				agi: 4,
+				crit: 2,
+				lifesteal: 1
+			},
+			"Villmarken lever i den. Noen ganger kvitrer den."
+		],
+		[
+			"h_kings",
+			"Kongens Jaktbue",
+			5,
+			2,
+			["h_thunder", "h_wild"],
+			l("crown_shard", "slime_core"),
+			["sharp_edges", "quick_hands"],
+			{
+				agi: 5,
+				crit: 3,
+				attackSpeed: 2,
+				damage: 1
+			},
+			"Kongen traff aldri noe med den, men du kommer til å gjøre det."
+		]
+	]),
+	daggers: forgeTree("weapon", "rogue", [
+		[
+			"w_daggers",
+			"Smørkniver",
+			1,
+			1,
+			[],
+			{},
+			["sharp_edges"],
+			{
+				agi: 3,
+				sta: 1
+			},
+			"Lånt fra kjøkkenet. Ingen har merket det ennå."
+		],
+		[
+			"dg_stiletto",
+			"Stiletter",
+			1,
+			2,
+			[],
+			c("bone"),
+			["quick_hands"],
+			{
+				agi: 2,
+				attackSpeed: 2
+			},
+			"Tynne og spisse som en sur kommentar."
+		],
+		[
+			"dg_kris",
+			"Bølgedolker",
+			1,
+			3,
+			[],
+			c("scrap", "snot"),
+			["gold_nose"],
+			{
+				agi: 2,
+				crit: 2
+			},
+			"Bølgete blad. Ser kult ut, er kult."
+		],
+		[
+			"dg_steel",
+			"Ståldolker",
+			2,
+			1,
+			["w_daggers"],
+			u("scrap", "hair"),
+			["sharp_edges"],
+			{
+				agi: 3,
+				crit: 1,
+				sta: 1
+			},
+			"Ekte stål. Kjøkkenet fikk smørknivene tilbake."
+		],
+		[
+			"dg_needle",
+			"Nålestikk",
+			2,
+			2,
+			["dg_stiletto"],
+			u("bone", "herb"),
+			["quick_hands"],
+			{
+				agi: 3,
+				attackSpeed: 2
+			},
+			"Stikker før noen rekker å si au."
+		],
+		[
+			"dg_serpent",
+			"Slangedolker",
+			2,
+			3,
+			["dg_kris"],
+			u("snot", "herb"),
+			["gold_nose"],
+			{
+				agi: 3,
+				crit: 2,
+				goldFind: 1
+			},
+			"Hveser litt når de er sultne."
+		],
+		[
+			"dg_shadow",
+			"Skyggeklinger",
+			3,
+			1,
+			["dg_steel", "dg_needle"],
+			r("herb"),
+			["sharp_edges", "light_feet"],
+			{
+				agi: 4,
+				crit: 2
+			},
+			"Kaster ingen skygge. Litt skummelt."
+		],
+		[
+			"dg_venom",
+			"Giftdolker",
+			3,
+			2,
+			["dg_serpent", "dg_needle"],
+			r("herb"),
+			["quick_hands", "gold_nose"],
+			{
+				agi: 3,
+				crit: 2,
+				attackSpeed: 1
+			},
+			"Grønne på bladet. Ikke bruk dem til smørbrød.",
+			false
+		],
+		[
+			"dg_twin",
+			"Tvillingtenner",
+			3,
+			3,
+			["dg_steel"],
+			r("hair"),
+			["sharp_edges", "brute"],
+			{
+				agi: 3,
+				damage: 2,
+				crit: 1
+			},
+			"To dolker som krangler om hvem som er best."
+		],
+		[
+			"dg_night",
+			"Nattens klør",
+			4,
+			1,
+			["dg_shadow", "dg_twin"],
+			e("crown_shard"),
+			["sharp_edges", "light_feet"],
+			{
+				agi: 4,
+				crit: 3,
+				damage: 1
+			},
+			"Laget om natten, av noen som ikke fikk sove."
+		],
+		[
+			"dg_widow",
+			"Enkens kyss",
+			4,
+			3,
+			["dg_venom", "dg_shadow"],
+			e("slime_core"),
+			["quick_hands", "lifesteal"],
+			{
+				agi: 4,
+				attackSpeed: 2,
+				lifesteal: 1
+			},
+			"Et lite kyss. Et stort problem."
+		],
+		[
+			"dg_kings",
+			"Kongens Brevkniver",
+			5,
+			2,
+			["dg_night", "dg_widow"],
+			l("slime_core", "crown_shard"),
+			["sharp_edges", "gold_nose"],
+			{
+				agi: 5,
+				crit: 3,
+				attackSpeed: 2,
+				goldFind: 1
+			},
+			"Kongen brukte dem til å åpne regninger. Han åpnet aldri noen."
+		]
+	]),
+	nature: forgeTree("weapon", "druid", [
+		[
+			"w_nature",
+			"Grenstav",
+			1,
+			1,
+			[],
+			{},
+			["kraft_well"],
+			{
+				int: 3,
+				sta: 1
+			},
+			"Det vokser fortsatt blader på den."
+		],
+		[
+			"ns_root",
+			"Rotstav",
+			1,
+			2,
+			[],
+			c("herb", "snot", 2),
+			["potion_master"],
+			{
+				int: 2,
+				kraftRegen: 1,
+				sta: 1
+			},
+			"Prøver å slå rot hver gang du står stille."
+		],
+		[
+			"ns_antler",
+			"Gevirstav",
+			1,
+			3,
+			[],
+			c("bone"),
+			["sharp_edges"],
+			{
+				int: 2,
+				agi: 1,
+				crit: 1
+			},
+			"En hjort har lånt den ut. Den vil ha den tilbake."
+		],
+		[
+			"ns_oak",
+			"Eikegren",
+			2,
+			1,
+			["w_nature"],
+			u("herb", "hair"),
+			["kraft_well"],
+			{
+				int: 3,
+				spellPower: 1,
+				sta: 1
+			},
+			"Hard som eik, for det er eik."
+		],
+		[
+			"ns_vine",
+			"Slyngstav",
+			2,
+			2,
+			["ns_root"],
+			u("herb", "snot"),
+			["potion_master"],
+			{
+				int: 3,
+				kraftRegen: 1,
+				cooldown: 1
+			},
+			"Slynger seg rundt hånden din. Koselig."
+		],
+		[
+			"ns_bone",
+			"Ville horn",
+			2,
+			3,
+			["ns_antler"],
+			u("bone", "hair"),
+			["sharp_edges"],
+			{
+				int: 2,
+				agi: 2,
+				crit: 1
+			},
+			"For druider som liker å være katt."
+		],
+		[
+			"ns_moon",
+			"Månestav",
+			3,
+			1,
+			["ns_oak", "ns_vine"],
+			r("herb"),
+			["kraft_well", "fast_learner"],
+			{
+				int: 4,
+				spellPower: 2
+			},
+			"Lyser svakt om natten. Perfekt nattlys."
+		],
+		[
+			"ns_thorn",
+			"Tornestav",
+			3,
+			2,
+			["ns_vine"],
+			r("herb"),
+			["potion_master", "thick_skin"],
+			{
+				int: 3,
+				sta: 2,
+				kraftRegen: 1
+			},
+			"Stikker alle som tar i den, unntatt deg.",
+			false
+		],
+		[
+			"ns_claw",
+			"Klostav",
+			3,
+			3,
+			["ns_bone", "ns_oak"],
+			r("hair"),
+			["sharp_edges", "quick_hands"],
+			{
+				int: 3,
+				agi: 2,
+				attackSpeed: 1
+			},
+			"Kloa på toppen klorer for deg."
+		],
+		[
+			"ns_star",
+			"Stjernegren",
+			4,
+			1,
+			["ns_moon", "ns_thorn"],
+			e("ash_heart"),
+			["kraft_well", "fast_learner"],
+			{
+				int: 4,
+				spellPower: 3,
+				crit: 1
+			},
+			"En gren som har vokst helt opp til stjernene."
+		],
+		[
+			"ns_wild",
+			"Villmarkens hjerte",
+			4,
+			3,
+			["ns_claw", "ns_moon"],
+			e("slime_core"),
+			["sharp_edges", "thick_skin"],
+			{
+				int: 4,
+				agi: 2,
+				sta: 2
+			},
+			"Banker i takt med skogen."
+		],
+		[
+			"ns_kings",
+			"Verdenstreets gren",
+			5,
+			2,
+			["ns_star", "ns_wild"],
+			l("ash_heart", "slime_core"),
+			["kraft_well", "potion_master"],
+			{
+				int: 5,
+				spellPower: 3,
+				kraftRegen: 2,
+				sta: 2
+			},
+			"Kongen prøvde å bruke den som flaggstang. Den nektet."
+		]
+	]),
+	sceptre: forgeTree("weapon", "priest", [
+		[
+			"w_sceptre",
+			"Lysesepter",
+			1,
+			1,
+			[],
+			{},
+			["potion_master"],
+			{
+				int: 3,
+				sta: 1
+			},
+			"Lyser opp rommet og humøret."
+		],
+		[
+			"sc_bell",
+			"Klokkesepter",
+			1,
+			2,
+			[],
+			c("scrap", "bone"),
+			["kraft_well"],
+			{
+				int: 2,
+				kraftRegen: 1,
+				sta: 1
+			},
+			"Kimer når du går. Snik deg aldri med den."
+		],
+		[
+			"sc_skull",
+			"Hodeskallesepter",
+			1,
+			3,
+			[],
+			c("bone"),
+			["sharp_edges"],
+			{
+				int: 3,
+				crit: 1
+			},
+			"Hodeskallen smiler. Hele tiden."
+		],
+		[
+			"sc_silver",
+			"Sølvsepter",
+			2,
+			1,
+			["w_sceptre"],
+			u("scrap", "herb"),
+			["potion_master"],
+			{
+				int: 3,
+				spellPower: 1,
+				sta: 1
+			},
+			"Pusset til det skinner. Hver dag."
+		],
+		[
+			"sc_chime",
+			"Kimesepter",
+			2,
+			2,
+			["sc_bell"],
+			u("scrap", "herb"),
+			["kraft_well"],
+			{
+				int: 3,
+				kraftRegen: 1,
+				cooldown: 1
+			},
+			"Spiller en liten melodi når du helbreder."
+		],
+		[
+			"sc_bone",
+			"Beinsepter",
+			2,
+			3,
+			["sc_skull"],
+			u("bone", "hair"),
+			["sharp_edges"],
+			{
+				int: 3,
+				crit: 2
+			},
+			"For prester med en mørk side."
+		],
+		[
+			"sc_dawn",
+			"Morgengry",
+			3,
+			1,
+			["sc_silver", "sc_chime"],
+			r("herb"),
+			["potion_master", "fast_learner"],
+			{
+				int: 4,
+				spellPower: 2
+			},
+			"Lyser som en soloppgang. Også klokka tre om natta."
+		],
+		[
+			"sc_hymn",
+			"Hymnesepter",
+			3,
+			2,
+			["sc_chime"],
+			r("herb"),
+			["kraft_well", "thick_skin"],
+			{
+				int: 3,
+				kraftRegen: 2,
+				sta: 1
+			},
+			"Nynner salmer når du sover.",
+			false
+		],
+		[
+			"sc_void",
+			"Tomromssepter",
+			3,
+			3,
+			["sc_bone", "sc_silver"],
+			r("ember"),
+			["sharp_edges", "lifesteal"],
+			{
+				int: 4,
+				crit: 1,
+				lifesteal: 1
+			},
+			"Det er noe som ser tilbake når du ser inn i det."
+		],
+		[
+			"sc_halo",
+			"Glorie",
+			4,
+			1,
+			["sc_dawn", "sc_hymn"],
+			e("crown_shard"),
+			["potion_master", "kraft_well"],
+			{
+				int: 4,
+				spellPower: 3,
+				kraftRegen: 1
+			},
+			"Kommer med en liten glorie over hodet. Kun til pynt."
+		],
+		[
+			"sc_abyss",
+			"Avgrunnen",
+			4,
+			3,
+			["sc_void", "sc_dawn"],
+			e("ash_heart"),
+			["sharp_edges", "lifesteal"],
+			{
+				int: 5,
+				crit: 2,
+				spellPower: 1
+			},
+			"Septeret som stirrer tilbake."
+		],
+		[
+			"sc_kings",
+			"Kongens Velsignelse",
+			5,
+			2,
+			["sc_halo", "sc_abyss"],
+			l("crown_shard", "ash_heart"),
+			["potion_master", "fast_learner"],
+			{
+				int: 5,
+				spellPower: 3,
+				crit: 2,
+				sta: 2
+			},
+			"Kongen velsignet bare seg selv med den. Nå er det din tur."
+		]
+	]),
+	staff: forgeTree("weapon", "mage", [
+		[
+			"w_staff",
+			"Bjørkestav",
+			1,
+			1,
+			[],
+			{},
+			["kraft_well"],
+			{
+				int: 3,
+				sta: 1
+			},
+			"Bjørk. Klassisk, rimelig, brennbar."
+		],
+		[
+			"mg_wand",
+			"Tryllestav",
+			1,
+			2,
+			[],
+			c("bone"),
+			["quick_hands"],
+			{
+				int: 2,
+				attackSpeed: 1,
+				cooldown: 1
+			},
+			"Kort og presis. Abrakadabra."
+		],
+		[
+			"mg_crystal",
+			"Krystallstav",
+			1,
+			3,
+			[],
+			c("scrap", "snot"),
+			["fast_learner"],
+			{
+				int: 3,
+				kraftMax: 2
+			},
+			"Glitrer litt. Mest for show."
+		],
+		[
+			"m_oak",
+			"Eikestav",
+			2,
+			1,
+			["w_staff"],
+			u("herb", "hair"),
+			["kraft_well"],
+			{
+				int: 3,
+				spellPower: 1,
+				sta: 1
+			},
+			"Solid eik. Brenner saktere."
+		],
+		[
+			"mg_arcane",
+			"Mystisk stav",
+			2,
+			2,
+			["mg_wand"],
+			u("bone", "herb"),
+			["quick_hands"],
+			{
+				int: 3,
+				cooldown: 1,
+				crit: 1
+			},
+			"Lilla og mystisk. Litt for fornøyd med seg selv."
+		],
+		[
+			"mg_shard",
+			"Skårstav",
+			2,
+			3,
+			["mg_crystal"],
+			u("scrap", "hair"),
+			["fast_learner"],
+			{
+				int: 3,
+				kraftMax: 3,
+				kraftRegen: 1
+			},
+			"Skår av krystall, satt sammen med lim og håp."
+		],
+		[
+			"m_ember",
+			"Glørstav",
+			3,
+			1,
+			["m_oak", "mg_arcane"],
+			r("ember"),
+			["kraft_well", "sharp_edges"],
+			{
+				int: 4,
+				spellPower: 2,
+				crit: 1
+			},
+			"Varmer hendene og brenner fiendene."
+		],
+		[
+			"m_star",
+			"Stjernestav",
+			3,
+			2,
+			["mg_arcane"],
+			r("herb"),
+			["quick_hands", "fast_learner"],
+			{
+				int: 3,
+				cooldown: 2,
+				crit: 1
+			},
+			"Lyser som en stjerne. Små stjerner, men likevel.",
+			false
+		],
+		[
+			"m_frost",
+			"Isstav",
+			3,
+			3,
+			["mg_shard", "m_oak"],
+			r("hair"),
+			["thick_skin", "kraft_well"],
+			{
+				int: 4,
+				kraftMax: 3,
+				sta: 1
+			},
+			"Alltid kald. Ikke ta den med i senga."
+		],
+		[
+			"m_phoenix",
+			"Føniksstav",
+			4,
+			1,
+			["m_ember", "m_star"],
+			e("ash_heart"),
+			["kraft_well", "sharp_edges"],
+			{
+				int: 4,
+				spellPower: 3,
+				crit: 2
+			},
+			"Brenner opp og blir født på nytt. Hver tirsdag."
+		],
+		[
+			"m_glacier",
+			"Brestav",
+			4,
+			3,
+			["m_frost", "m_star"],
+			e("slime_core"),
+			["thick_skin", "fast_learner"],
+			{
+				int: 5,
+				kraftMax: 4,
+				cooldown: 1
+			},
+			"Tung som en isbre, klok som en isbjørn."
+		],
+		[
+			"m_kings",
+			"Kongens Tryllestav",
+			5,
+			2,
+			["m_phoenix", "m_glacier"],
+			l("ash_heart", "slime_core"),
+			["kraft_well", "quick_hands"],
+			{
+				int: 5,
+				spellPower: 3,
+				crit: 2,
+				cooldown: 1
+			},
+			"Kongen brukte den til å trylle frem kaker. Det var alt han kunne."
+		]
+	]),
+	grimoire: forgeTree("weapon", "warlock", [
+		[
+			"w_grimoire",
+			"Støvete svartebok",
+			1,
+			1,
+			[],
+			{},
+			["kraft_well"],
+			{
+				int: 3,
+				sta: 1
+			},
+			"Noen har skrevet «IKKE LES» på forsiden."
+		],
+		[
+			"gr_diary",
+			"Dagbok med lås",
+			1,
+			2,
+			[],
+			c("scrap", "bone"),
+			["fast_learner"],
+			{
+				int: 2,
+				kraftMax: 2,
+				sta: 1
+			},
+			"Kjære dagbok, i dag kalte jeg på en demon."
+		],
+		[
+			"gr_cookbook",
+			"Heksens kokebok",
+			1,
+			3,
+			[],
+			c("snot", "herb", 2),
+			["potion_master"],
+			{
+				int: 3,
+				kraftRegen: 1
+			},
+			"Kapittel 1: Snørrsuppe."
+		],
+		[
+			"gr_leather",
+			"Skinninnbundet bok",
+			2,
+			1,
+			["w_grimoire"],
+			u("hair", "herb"),
+			["kraft_well"],
+			{
+				int: 3,
+				spellPower: 1,
+				sta: 1
+			},
+			"Innbundet i noe som en gang var en trollsofa."
+		],
+		[
+			"gr_secret",
+			"Hemmelig dagbok",
+			2,
+			2,
+			["gr_diary"],
+			u("bone", "herb"),
+			["fast_learner"],
+			{
+				int: 3,
+				crit: 1,
+				kraftMax: 2
+			},
+			"Låsen er brutt opp. Av deg."
+		],
+		[
+			"gr_brew",
+			"Brygghåndboka",
+			2,
+			3,
+			["gr_cookbook"],
+			u("snot", "herb"),
+			["potion_master"],
+			{
+				int: 3,
+				kraftRegen: 1,
+				lifesteal: 1
+			},
+			"Oppskrifter på drikker du aldri bør drikke."
+		],
+		[
+			"gr_demon",
+			"Demonologi for nybegynnere",
+			3,
+			1,
+			["gr_leather", "gr_secret"],
+			r("ember"),
+			["kraft_well", "fast_learner"],
+			{
+				int: 4,
+				spellPower: 2
+			},
+			"Kapittel 7: Hvordan få demonen til å gå hjem igjen."
+		],
+		[
+			"gr_curse",
+			"Forbannelsenes bok",
+			3,
+			2,
+			["gr_secret"],
+			r("herb"),
+			["sharp_edges", "lifesteal"],
+			{
+				int: 3,
+				crit: 2,
+				lifesteal: 1
+			},
+			"Hver side er en ny forbannelse. Pluss et register.",
+			false
+		],
+		[
+			"gr_fire",
+			"Ildboka",
+			3,
+			3,
+			["gr_brew", "gr_leather"],
+			r("ember", { powder: 2 }),
+			["potion_master", "sharp_edges"],
+			{
+				int: 4,
+				crit: 1,
+				spellPower: 1
+			},
+			"Sidene er brannsikre. Leseren er det ikke."
+		],
+		[
+			"gr_necro",
+			"Nekronomikonet",
+			4,
+			1,
+			["gr_demon", "gr_curse"],
+			e("slime_core"),
+			["kraft_well", "lifesteal"],
+			{
+				int: 5,
+				spellPower: 2,
+				lifesteal: 1
+			},
+			"Den skumleste boka i biblioteket. Har purring fra 1600-tallet."
+		],
+		[
+			"gr_inferno",
+			"Infernoboka",
+			4,
+			3,
+			["gr_fire", "gr_demon"],
+			e("ash_heart"),
+			["sharp_edges", "fast_learner"],
+			{
+				int: 4,
+				spellPower: 3,
+				crit: 2
+			},
+			"Varm å holde. For varm."
+		],
+		[
+			"gr_kings",
+			"Kongens Glemte Regnskap",
+			5,
+			2,
+			["gr_necro", "gr_inferno"],
+			l("slime_core", "ash_heart"),
+			["kraft_well", "gold_nose"],
+			{
+				int: 5,
+				spellPower: 3,
+				crit: 2,
+				goldFind: 1
+			},
+			"Viser at Kongen skylder alle penger. Det forklarer mye."
+		]
+	]),
+	shield: forgeTree("shield", void 0, [
+		[
+			"sh_buckler",
+			"Buklerskjold",
+			1,
+			1,
+			[],
+			c("scrap", "bone", 2),
+			["thick_skin"],
+			{
+				armor: 1,
+				sta: 2
+			},
+			"Lite og rundt. Bedre enn ingenting."
+		],
+		[
+			"sh_round",
+			"Rundskjold",
+			1,
+			2,
+			[],
+			c("scrap", "hair", 2),
+			["light_feet"],
+			{
+				sta: 2,
+				maxHp: 2
+			},
+			"Klassisk vikingmodell. Hjelm med horn selges separat."
+		],
+		[
+			"sh_tower",
+			"Tårnskjold",
+			1,
+			3,
+			[],
+			c("scrap"),
+			["brute"],
+			{
+				armor: 2,
+				sta: 1
+			},
+			"Du kan gjemme deg bak det. Og ta en lur."
+		],
+		[
+			"sh_iron",
+			"Jernbukler",
+			2,
+			1,
+			["sh_buckler"],
+			u("scrap", "hair"),
+			["thick_skin"],
+			{
+				armor: 1,
+				sta: 3
+			},
+			"Fortsatt lite, men nå i jern."
+		],
+		[
+			"sh_oak",
+			"Eikeskjold",
+			2,
+			2,
+			["sh_round"],
+			u("scrap", "herb"),
+			["potion_master"],
+			{
+				sta: 3,
+				maxHp: 3
+			},
+			"Lukter skog. Monstrene blir litt forvirret."
+		],
+		[
+			"sh_wall",
+			"Murskjold",
+			2,
+			3,
+			["sh_tower"],
+			u("scrap", "hair"),
+			["brute"],
+			{
+				armor: 2,
+				sta: 2
+			},
+			"En liten bit av en bymur."
+		],
+		[
+			"sh_spiked",
+			"Piggskjold",
+			3,
+			1,
+			["sh_iron", "sh_oak"],
+			r("hair"),
+			["thick_skin", "sharp_edges"],
+			{
+				armor: 2,
+				sta: 2,
+				damage: 1
+			},
+			"Den beste klemmen du aldri vil ha."
+		],
+		[
+			"sh_ward",
+			"Vernskjold",
+			3,
+			2,
+			["sh_oak"],
+			r("herb"),
+			["potion_master", "thick_skin"],
+			{
+				sta: 3,
+				maxHp: 4,
+				armor: 1
+			},
+			"Runene på det sier «nei takk».",
+			false
+		],
+		[
+			"sh_bastion",
+			"Bastionskjold",
+			3,
+			3,
+			["sh_wall", "sh_oak"],
+			r("hair", { scrap: 4 }),
+			["brute", "thick_skin"],
+			{
+				armor: 3,
+				sta: 2
+			},
+			"Tungt som en dør, men en veldig god dør."
+		],
+		[
+			"sh_dragon",
+			"Drageskjell",
+			4,
+			1,
+			["sh_spiked", "sh_ward"],
+			e("crown_shard"),
+			["thick_skin", "lifesteal"],
+			{
+				armor: 2,
+				sta: 3,
+				maxHp: 4
+			},
+			"En ekte drageskjell. Dragen fikk et plaster."
+		],
+		[
+			"sh_aegis",
+			"Aegis",
+			4,
+			3,
+			["sh_bastion", "sh_ward"],
+			e("slime_core"),
+			["brute", "potion_master"],
+			{
+				armor: 3,
+				sta: 3
+			},
+			"Gudenes skjold. Eller i hvert fall en god kopi."
+		],
+		[
+			"sh_kings",
+			"Kongens Grytelokk",
+			5,
+			2,
+			["sh_dragon", "sh_aegis"],
+			l("crown_shard", "slime_core"),
+			["thick_skin", "brute"],
+			{
+				armor: 4,
+				sta: 4,
+				maxHp: 4
+			},
+			"Det er egentlig et grytelokk. Det beste grytelokket i riket."
+		]
+	])
+};
 // src/core/hero/weapons.ts
 var MATERIALS = {
 	snot: {
@@ -14101,811 +16132,21 @@ var TIER_SMITHY = {
 	4: 3,
 	5: 4
 };
+/** Hero level needed to forge a tier. */
+var TIER_HERO_LEVEL = {
+	1: 1,
+	2: 10,
+	3: 25,
+	4: 45,
+	5: 70
+};
 var SMITHY_UPGRADE_COST = [
 	600,
 	1800,
 	4500,
 	9e3
 ];
-var n = (node) => ({
-	plan: node.tier >= 3,
-	...node
-});
-var NODES = [
-	n({
-		id: "w_sword",
-		classId: "warrior",
-		name: "Treningssverd",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: [
-			"whirl",
-			"shield_bash",
-			"lunge"
-		],
-		stats: {},
-		description: "Litt sløvt, men sverd er sverd."
-	}),
-	n({
-		id: "k_iron",
-		classId: "warrior",
-		name: "Jernsverd",
-		tier: 2,
-		from: ["w_sword"],
-		materials: {
-			scrap: 6,
-			bone: 3
-		},
-		gold: 150,
-		teaches: [
-			"whirl",
-			"shield_bash",
-			"lunge",
-			"thick_skin"
-		],
-		stats: {
-			str: 3,
-			sta: 2,
-			damage: 1
-		},
-		description: "Et ordentlig sverd. Endelig."
-	}),
-	n({
-		id: "k_flame",
-		classId: "warrior",
-		name: "Flammeegg",
-		tier: 3,
-		from: ["k_iron"],
-		materials: {
-			ember: 6,
-			scrap: 4
-		},
-		gold: 600,
-		teaches: [
-			"whirl",
-			"lunge",
-			"brute"
-		],
-		stats: {
-			str: 3,
-			damage: 2,
-			crit: 1
-		},
-		description: "Varm i hånda, varmere i andre enden."
-	}),
-	n({
-		id: "k_guard",
-		classId: "warrior",
-		name: "Vokterens skjold",
-		tier: 3,
-		from: ["k_iron"],
-		materials: {
-			scrap: 10,
-			hair: 3
-		},
-		gold: 600,
-		teaches: [
-			"shield_bash",
-			"stoneskin",
-			"thick_skin"
-		],
-		stats: {
-			sta: 4,
-			armor: 2,
-			maxHp: 1
-		},
-		description: "Stort nok til å gjemme en liten bror bak."
-	}),
-	n({
-		id: "k_swift",
-		classId: "warrior",
-		name: "Snartsverd",
-		tier: 3,
-		from: ["k_iron"],
-		materials: {
-			bone: 8,
-			herb: 3
-		},
-		gold: 600,
-		teaches: [
-			"lunge",
-			"quick_hands",
-			"haste"
-		],
-		stats: {
-			str: 2,
-			agi: 2,
-			attackSpeed: 2
-		},
-		description: "Lett og kvikt. Slår før du har bestemt deg."
-	}),
-	n({
-		id: "k_dragon",
-		classId: "warrior",
-		name: "Dragetann",
-		tier: 4,
-		from: ["k_flame", "k_swift"],
-		materials: {
-			ember: 10,
-			crystal: 2,
-			ash_heart: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"whirl",
-			"lunge",
-			"lifesteal"
-		],
-		stats: {
-			str: 4,
-			damage: 3,
-			critDamage: 1
-		},
-		description: "Smidd av en ekte drage. Sier smeden."
-	}),
-	n({
-		id: "k_bulwark",
-		classId: "warrior",
-		name: "Bastionen",
-		tier: 4,
-		from: ["k_guard"],
-		materials: {
-			scrap: 15,
-			crystal: 2,
-			crown_shard: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"shield_bash",
-			"stoneskin",
-			"heal"
-		],
-		stats: {
-			sta: 5,
-			armor: 2,
-			maxHp: 2
-		},
-		description: "Et skjold med eget postnummer."
-	}),
-	n({
-		id: "k_kings",
-		classId: "warrior",
-		name: "Kongens Glemte Sverd",
-		tier: 5,
-		from: ["k_dragon", "k_bulwark"],
-		materials: {
-			crystal: 5,
-			kings_gold: 1
-		},
-		gold: 6e3,
-		teaches: [
-			"whirl",
-			"shield_bash",
-			"lunge",
-			"meteor"
-		],
-		stats: {
-			str: 4,
-			sta: 3,
-			damage: 3,
-			crit: 1
-		},
-		description: "Kongen la det fra seg et sted. Nå er det ditt."
-	}),
-	n({
-		id: "w_bow",
-		classId: "hunter",
-		name: "Jaktbue",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: [
-			"multishot",
-			"piercing_shot",
-			"snare_shot"
-		],
-		stats: {},
-		description: "Laget av en gren. Ganske rett gren."
-	}),
-	n({
-		id: "h_long",
-		classId: "hunter",
-		name: "Langbue",
-		tier: 2,
-		from: ["w_bow"],
-		materials: {
-			bone: 6,
-			snot: 3
-		},
-		gold: 150,
-		teaches: [
-			"multishot",
-			"piercing_shot",
-			"snare_shot",
-			"sharp_edges"
-		],
-		stats: {
-			agi: 3,
-			crit: 1,
-			damage: 1
-		},
-		description: "Lengre bue, lengre skudd. Logisk."
-	}),
-	n({
-		id: "h_storm",
-		classId: "hunter",
-		name: "Stormbue",
-		tier: 3,
-		from: ["h_long"],
-		materials: {
-			bone: 8,
-			crystal: 1
-		},
-		gold: 600,
-		teaches: [
-			"multishot",
-			"quick_hands",
-			"haste"
-		],
-		stats: {
-			agi: 3,
-			attackSpeed: 2,
-			speed: 1
-		},
-		description: "Pilene går så fort at de glemmer å stoppe."
-	}),
-	n({
-		id: "h_venom",
-		classId: "hunter",
-		name: "Klisterbue",
-		tier: 3,
-		from: ["h_long"],
-		materials: {
-			snot: 10,
-			herb: 3
-		},
-		gold: 600,
-		teaches: [
-			"snare_shot",
-			"lifesteal",
-			"gold_nose"
-		],
-		stats: {
-			agi: 3,
-			lifesteal: 1,
-			goldFind: 1
-		},
-		description: "Strengen er laget av snørr. Ikke spør."
-	}),
-	n({
-		id: "h_eagle",
-		classId: "hunter",
-		name: "Ørnebue",
-		tier: 3,
-		from: ["h_long"],
-		materials: {
-			bone: 6,
-			hair: 3
-		},
-		gold: 600,
-		teaches: [
-			"piercing_shot",
-			"sharp_edges",
-			"blink"
-		],
-		stats: {
-			agi: 4,
-			crit: 2
-		},
-		description: "Ser lenger enn du gjør."
-	}),
-	n({
-		id: "h_thunder",
-		classId: "hunter",
-		name: "Tordenbue",
-		tier: 4,
-		from: ["h_storm", "h_eagle"],
-		materials: {
-			crystal: 3,
-			powder: 6,
-			crown_shard: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"multishot",
-			"piercing_shot",
-			"meteor"
-		],
-		stats: {
-			agi: 4,
-			damage: 3,
-			crit: 1
-		},
-		description: "Hvert skudd smeller. Naboene klager."
-	}),
-	n({
-		id: "h_wild",
-		classId: "hunter",
-		name: "Villmarksbue",
-		tier: 4,
-		from: ["h_venom"],
-		materials: {
-			herb: 8,
-			crystal: 2,
-			slime_core: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"snare_shot",
-			"heal",
-			"extra_potion"
-		],
-		stats: {
-			agi: 3,
-			sta: 3,
-			lifesteal: 1
-		},
-		description: "Skogen selv lånte deg den."
-	}),
-	n({
-		id: "h_kings",
-		classId: "hunter",
-		name: "Kongens Jaktbue",
-		tier: 5,
-		from: ["h_thunder", "h_wild"],
-		materials: {
-			crystal: 5,
-			kings_gold: 1
-		},
-		gold: 6e3,
-		teaches: [
-			"multishot",
-			"piercing_shot",
-			"snare_shot",
-			"blink"
-		],
-		stats: {
-			agi: 5,
-			damage: 3,
-			crit: 2
-		},
-		description: "Kongen jaktet en gang. På sofaen."
-	}),
-	n({
-		id: "w_axe",
-		classId: "shaman",
-		name: "Vedøks",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: [
-			"quake",
-			"charge",
-			"blood_rage"
-		],
-		stats: {},
-		description: "Har kløyvd mye ved. Og et bord."
-	}),
-	n({
-		id: "b_war",
-		classId: "shaman",
-		name: "Stridsøks",
-		tier: 2,
-		from: ["w_axe"],
-		materials: {
-			scrap: 5,
-			hair: 2
-		},
-		gold: 150,
-		teaches: [
-			"quake",
-			"charge",
-			"blood_rage",
-			"brute"
-		],
-		stats: {
-			str: 3,
-			sta: 2,
-			damage: 1
-		},
-		description: "Til strid, ikke ved. Men ved går også."
-	}),
-	n({
-		id: "b_skull",
-		classId: "shaman",
-		name: "Hodeskalleknuser",
-		tier: 3,
-		from: ["b_war"],
-		materials: {
-			bone: 10,
-			hair: 3
-		},
-		gold: 600,
-		teaches: [
-			"quake",
-			"brute",
-			"lifesteal"
-		],
-		stats: {
-			str: 4,
-			damage: 2
-		},
-		description: "Navnet sier det meste."
-	}),
-	n({
-		id: "b_boom",
-		classId: "shaman",
-		name: "Kruttøksa",
-		tier: 3,
-		from: ["b_war"],
-		materials: {
-			powder: 8,
-			ember: 2
-		},
-		gold: 600,
-		teaches: [
-			"charge",
-			"gold_nose",
-			"haste"
-		],
-		stats: {
-			str: 3,
-			critDamage: 2,
-			crit: 1
-		},
-		description: "Smeller når den treffer. Og av og til ellers."
-	}),
-	n({
-		id: "b_hide",
-		classId: "shaman",
-		name: "Bjørneøksa",
-		tier: 3,
-		from: ["b_war"],
-		materials: {
-			hair: 8,
-			scrap: 4
-		},
-		gold: 600,
-		teaches: [
-			"blood_rage",
-			"thick_skin",
-			"extra_potion"
-		],
-		stats: {
-			sta: 4,
-			str: 2,
-			maxHp: 1
-		},
-		description: "Skaftet er pakket i bjørneskinn. Bjørnen var enig."
-	}),
-	n({
-		id: "b_quake",
-		classId: "shaman",
-		name: "Fjellkløyver",
-		tier: 4,
-		from: ["b_skull", "b_hide"],
-		materials: {
-			crystal: 3,
-			hair: 10,
-			crown_shard: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"quake",
-			"charge",
-			"stoneskin"
-		],
-		stats: {
-			str: 5,
-			damage: 3
-		},
-		description: "Fjellet gikk i to. Det var et lite fjell."
-	}),
-	n({
-		id: "b_blaze",
-		classId: "shaman",
-		name: "Brannøks",
-		tier: 4,
-		from: ["b_boom"],
-		materials: {
-			ember: 10,
-			powder: 6,
-			ash_heart: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"blood_rage",
-			"meteor",
-			"brute"
-		],
-		stats: {
-			str: 4,
-			critDamage: 2,
-			crit: 1
-		},
-		description: "Ikke bruk den innendørs."
-	}),
-	n({
-		id: "b_kings",
-		classId: "shaman",
-		name: "Kongens Vedøks",
-		tier: 5,
-		from: ["b_quake", "b_blaze"],
-		materials: {
-			crystal: 5,
-			kings_gold: 1
-		},
-		gold: 6e3,
-		teaches: [
-			"quake",
-			"charge",
-			"blood_rage",
-			"lifesteal"
-		],
-		stats: {
-			str: 5,
-			sta: 3,
-			damage: 3
-		},
-		description: "Kongen hogget ved én gang. Det står i historiebøkene."
-	}),
-	n({
-		id: "w_staff",
-		classId: "mage",
-		name: "Bjørkestav",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: [
-			"fireball",
-			"frost_ring",
-			"arcane_fan"
-		],
-		stats: {},
-		description: "En pinne med ambisjoner."
-	}),
-	n({
-		id: "m_oak",
-		classId: "mage",
-		name: "Eikestav",
-		tier: 2,
-		from: ["w_staff"],
-		materials: {
-			herb: 4,
-			snot: 4
-		},
-		gold: 150,
-		teaches: [
-			"fireball",
-			"frost_ring",
-			"arcane_fan",
-			"kraft_well"
-		],
-		stats: {
-			int: 3,
-			kraftMax: 2,
-			spellPower: 1
-		},
-		description: "Tyngre pinne, større ambisjoner."
-	}),
-	n({
-		id: "m_ember",
-		classId: "mage",
-		name: "Glørstav",
-		tier: 3,
-		from: ["m_oak"],
-		materials: {
-			ember: 8,
-			herb: 2
-		},
-		gold: 600,
-		teaches: [
-			"fireball",
-			"meteor",
-			"brute"
-		],
-		stats: {
-			int: 3,
-			spellPower: 2,
-			damage: 1
-		},
-		description: "Lukter grillkveld."
-	}),
-	n({
-		id: "m_frost",
-		classId: "mage",
-		name: "Isstav",
-		tier: 3,
-		from: ["m_oak"],
-		materials: {
-			crystal: 2,
-			snot: 6
-		},
-		gold: 600,
-		teaches: [
-			"frost_ring",
-			"stoneskin",
-			"thick_skin"
-		],
-		stats: {
-			int: 3,
-			sta: 2,
-			armor: 1
-		},
-		description: "Kald å holde. Ta på votter."
-	}),
-	n({
-		id: "m_star",
-		classId: "mage",
-		name: "Stjernestav",
-		tier: 3,
-		from: ["m_oak"],
-		materials: {
-			crystal: 2,
-			herb: 5
-		},
-		gold: 600,
-		teaches: [
-			"arcane_fan",
-			"blink",
-			"eager_student"
-		],
-		stats: {
-			int: 4,
-			cooldown: 1
-		},
-		description: "Glitrer. Selvfølgelig glitrer den."
-	}),
-	n({
-		id: "m_phoenix",
-		classId: "mage",
-		name: "Føniksstav",
-		tier: 4,
-		from: ["m_ember", "m_star"],
-		materials: {
-			ember: 10,
-			crystal: 3,
-			ash_heart: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"fireball",
-			"meteor",
-			"heal"
-		],
-		stats: {
-			int: 5,
-			spellPower: 3
-		},
-		description: "Brenner opp og kommer tilbake. Som en dårlig vits."
-	}),
-	n({
-		id: "m_glacier",
-		classId: "mage",
-		name: "Brestav",
-		tier: 4,
-		from: ["m_frost"],
-		materials: {
-			crystal: 4,
-			snot: 10,
-			slime_core: 1
-		},
-		gold: 2e3,
-		teaches: [
-			"frost_ring",
-			"blink",
-			"stoneskin"
-		],
-		stats: {
-			int: 4,
-			sta: 3,
-			armor: 1
-		},
-		description: "Rundt staven er det alltid vinter."
-	}),
-	n({
-		id: "m_kings",
-		classId: "mage",
-		name: "Kongens Septer",
-		tier: 5,
-		from: ["m_phoenix", "m_glacier"],
-		materials: {
-			crystal: 5,
-			kings_gold: 1
-		},
-		gold: 6e3,
-		teaches: [
-			"fireball",
-			"frost_ring",
-			"arcane_fan",
-			"meteor"
-		],
-		stats: {
-			int: 5,
-			spellPower: 3,
-			cooldown: 1
-		},
-		description: "Kongen bruker det til å peke på ting han vil ha."
-	}),
-	n({
-		id: "w_hammer",
-		classId: "paladin",
-		name: "Treningshammer",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: ["thick_skin"],
-		stats: {},
-		description: "Laget for å slå inn spiker. Og troll."
-	}),
-	n({
-		id: "w_runeblade",
-		classId: "deathknight",
-		name: "Rustent runeblad",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: ["lifesteal"],
-		stats: {},
-		description: "Runene glør svakt. Det hvisker om lekser."
-	}),
-	n({
-		id: "w_daggers",
-		classId: "rogue",
-		name: "Smørkniver",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: ["sharp_edges"],
-		stats: {},
-		description: "Lånt fra kjøkkenet. Ingen har merket det ennå."
-	}),
-	n({
-		id: "w_nature",
-		classId: "druid",
-		name: "Grenstav",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: ["kraft_well"],
-		stats: {},
-		description: "Det vokser fortsatt blader på den."
-	}),
-	n({
-		id: "w_sceptre",
-		classId: "priest",
-		name: "Lysesepter",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: ["potion_master"],
-		stats: {},
-		description: "Lyser opp rommet og humøret."
-	}),
-	n({
-		id: "w_grimoire",
-		classId: "warlock",
-		name: "Støvete svartebok",
-		tier: 1,
-		from: [],
-		materials: {},
-		gold: 0,
-		teaches: ["kraft_well"],
-		stats: {},
-		description: "Noen har skrevet \"IKKE LES\" på forsiden."
-	})
-];
-for (const node of NODES) node.teaches = node.teaches.filter((id) => !!ABILITIES[id]);
+var NODES = Object.values(FORGE_TREES).flat();
 var WEAPON_NODES = Object.fromEntries(NODES.map((x) => [x.id, x]));
 var WEAPON_NODE_LIST = NODES;
 /** Weapons are stronger than other items: they carry the class. */
@@ -14935,7 +16176,8 @@ var STAT_COST = {
 	cooldown: 150,
 	lifesteal: 200,
 	goldFind: 60,
-	spellPower: 100
+	spellPower: 100,
+	health: 150
 };
 /** Rolls a weapon item for a tree node. */
 function makeWeapon(rng, node, opts = {}) {
@@ -14974,12 +16216,12 @@ function makeWeapon(rng, node, opts = {}) {
 		uid: newUid(rng),
 		base: node.id,
 		name: opts.prefix ? `${opts.prefix} ${node.name.toLowerCase()}` : node.name,
-		slot: "weapon",
+		slot: node.kind === "shield" ? "shield" : "weapon",
 		level,
 		rarity,
 		mods,
 		teaches: [...node.teaches],
-		classId: node.classId,
+		...node.classId ? { classId: node.classId } : {},
 		tags: [`tier${node.tier}`]
 	};
 }
@@ -14987,7 +16229,8 @@ function makeWeapon(rng, node, opts = {}) {
 function weaponProblem(item) {
 	const node = WEAPON_NODES[item.base];
 	if (!node) return `${item.name}: ukjent våpen.`;
-	if (item.classId !== node.classId) return `${item.name}: feil klasse.`;
+	if (node.kind === "shield" !== (item.slot === "shield")) return `${item.name}: feil type.`;
+	if (node.kind === "weapon" && item.classId !== node.classId) return `${item.name}: feil klasse.`;
 	if (item.teaches.some((t) => !node.teaches.includes(t))) return `${item.name}: lærer noe det ikke skal.`;
 	let used = 0;
 	for (const k of Object.keys(item.mods)) used += Math.abs((item.mods[k] ?? 0) * (STAT_COST[k] ?? 100));
@@ -15035,8 +16278,10 @@ function rollWeaponDrops(seed, f, level, knownPlans) {
 	const kills = Object.values(f.killedTypes).reduce((a, b) => a + (b ?? 0), 0);
 	const classes = CLASS_IDS.filter((c) => NODES.some((x) => x.classId === c && x.tier === 2));
 	if (rng.next() < Math.min(.35, kills * .02)) {
+		const shield = rng.next() < .125;
 		const cls = classes[Math.floor(rng.next() * classes.length)];
-		const tier2 = NODES.find((x) => x.classId === cls && x.tier === 2);
+		const pool = NODES.filter((x) => x.tier === 2 && (shield ? x.kind === "shield" : x.classId === cls));
+		const tier2 = pool[Math.floor(rng.next() * pool.length)];
 		const rarity = rng.next() < .2 ? "rare" : rng.next() < .6 ? "uncommon" : "common";
 		weapons.push(makeWeapon(rng, tier2, {
 			level: Math.max(1, Math.min(100, level)),
@@ -15065,12 +16310,17 @@ function rollWeaponDrops(seed, f, level, knownPlans) {
 		plans
 	};
 }
-/** Why a node can't be forged from this weapon now, or null. */
+/** Starter weapons everyone has: the first node of each class tree. */
+function isStarterNode(node) {
+	return node.kind === "weapon" && node.tier === 1 && node.gold === 0;
+}
+/** Why a node can't be forged from this weapon (null = from scratch, for tier 1) now, or null. */
 function forgeProblem(node, from, st) {
-	if (node.tier === 1) return "Startvåpen kan ikke smies.";
+	if (isStarterNode(node)) return "Startvåpenet har du allerede.";
 	if (st.smithyLevel < TIER_SMITHY[node.tier]) return `Smia må være nivå ${TIER_SMITHY[node.tier]}.`;
+	if (st.level !== void 0 && st.level < TIER_HERO_LEVEL[node.tier]) return `Helten må være nivå ${TIER_HERO_LEVEL[node.tier]}.`;
 	if (node.plan && !st.plans.includes(node.id)) return "Du har ikke tegningen.";
-	if (!from || !node.from.includes(from.base)) return `Trenger ${node.from.map((id) => WEAPON_NODES[id]?.name).join(" eller ")}.`;
+	if (node.from.length > 0 && (!from || !node.from.includes(from.base))) return `Trenger ${node.from.map((id) => WEAPON_NODES[id]?.name).join(" eller ")}.`;
 	if (st.gold < node.gold) return `Trenger ${node.gold} gull.`;
 	for (const [m, k] of Object.entries(node.materials)) if ((st.materials[m] ?? 0) < k) return `Trenger ${k} × ${MATERIALS[m]?.name}.`;
 	return null;
@@ -15322,7 +16572,8 @@ function specTalents(h, spec) {
 	return spec.talents[specClass(h, spec)] ?? {};
 }
 function equippedItems(h, spec) {
-	return EQUIP_SLOTS.map((s) => itemByUid(h, spec.equipment[s])).filter((i) => !!i);
+	const shield = CLASS_KITS[specClass(h, spec)].shield;
+	return EQUIP_SLOTS.filter((s) => s !== "offhand" || shield).map((s) => itemByUid(h, spec.equipment[s])).filter((i) => !!i);
 }
 /** Learned for good, or taught by something you wear. */
 function availableAbilities(h, spec) {
@@ -15441,7 +16692,7 @@ function heroProblems(h, level) {
 	if (h.version !== 2 || !Array.isArray(h.items) || !Array.isArray(h.specs) || h.specs.length < 1 || h.specs.length > 2) return ["Ugyldig helt."];
 	if (h.dualSpec === false && h.activeSpec !== 0) out.push("Ugyldig spesialisering.");
 	for (const it of h.items) {
-		if (it.slot === "weapon") {
+		if (it.slot === "weapon" || it.slot === "shield") {
 			if (it.uid.startsWith("w-") && it.level === 1 && Object.keys(it.mods).length === 0 && WEAPON_NODES[it.base]?.tier === 1) continue;
 			const wp = weaponProblem(it);
 			if (wp) out.push(wp);
@@ -19131,17 +20382,19 @@ async function townAction(db, accountId, req, now) {
 		case "forge": {
 			const node = WEAPON_NODES[req.nodeId];
 			if (!node) throw new EconomyError("invalid", "Ukjent våpen.");
-			const starter = req.fromUid.startsWith("w-");
-			const from = starter ? {
+			const scratch = node.from.length === 0;
+			const starter = !scratch && req.fromUid.startsWith("w-");
+			const from = scratch ? null : starter ? {
 				uid: req.fromUid,
 				base: STARTER_BASES[toClassId(req.fromUid.slice(2))]
 			} : await db.ledgerItem(req.playerId, req.fromUid);
-			if (!from) throw new EconomyError("invalid", "Finner ikke våpenet du vil smi fra.");
+			if (!scratch && !from) throw new EconomyError("invalid", "Finner ikke våpenet du vil smi fra.");
 			const why = forgeProblem(node, from, {
 				gold: eco.gold,
 				smithyLevel: town.smithyLevel,
 				materials: town.materials,
-				plans: town.plans
+				plans: town.plans,
+				level: levelForXp(eco.xp)
 			});
 			if (why) throw new EconomyError(why.startsWith("Trenger") && why.includes("gull") ? "not-enough" : "invalid", why);
 			const item = makeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { level: Math.max(1, Math.min(100, levelForXp(eco.xp) + 1)) });
@@ -19150,11 +20403,11 @@ async function townAction(db, accountId, req, now) {
 				materialsDelta: negate(node.materials),
 				bumpForge: true
 			});
-			if (!starter) await db.ledgerRemove(req.playerId, req.fromUid);
+			if (!scratch && !starter) await db.ledgerRemove(req.playerId, req.fromUid);
 			await db.ledgerAdd(req.playerId, [item]);
 			return done({
 				item,
-				...starter ? {} : { removed: req.fromUid }
+				...scratch || starter ? {} : { removed: req.fromUid }
 			});
 		}
 		case "buy": {

@@ -1,23 +1,27 @@
-// The town: Smia (forge weapons along each class's synthesis tree), the
+// The town: Smia (forge weapons and shields along WoW-style forge trees), the
 // shopkeeper (rare, very expensive stock; buys your loot) and your materials.
 // MerchantPanel is the wandering merchant's stand on the result card.
 
 import { useState } from 'react';
 import { CLASSES } from '../core/content';
 import { RARITY_COLORS, RARITY_NAMES, type Item } from '../core/hero/items';
-import { formatMod, type StatKey } from '../core/hero/stats';
+import { formatMod, STAT_NAMES, type StatKey } from '../core/hero/stats';
+import { ABILITIES } from '../core/hero/abilities';
+import { CLASS_FORGE_TREE, FORGE_TREE_NAMES, FORGE_TREES } from '../core/hero/forgeTrees';
+import { heroLevel } from '../core/hero/hero';
 import {
-  classTree,
   forgeProblem,
+  isStarterNode,
   MATERIALS,
   sellValue,
   smithyUpgradeCost,
+  TIER_HERO_LEVEL,
   TIER_SMITHY,
   WEAPON_NODES,
   type Offer,
   type WeaponNode,
 } from '../core/hero/weapons';
-import { CLASS_IDS, toClassId, type ClassId } from '../core/types';
+import { toClassId } from '../core/types';
 import { sfx } from '../game/sound';
 import type { Profile } from '../meta/store';
 import { buyFromMerchant, buyFromShop, forge, merchantOffers, sell, todaysShop, upgradeSmithy } from '../meta/town';
@@ -75,10 +79,15 @@ const SMITH_LINES = [
 ];
 
 function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
-  const [cls, setCls] = useState<ClassId>(profile.classId);
+  const [treeId, setTreeId] = useState<string>(CLASS_FORGE_TREE[profile.classId] ?? 'sword');
   const [line, setLine] = useState(0);
+  const [focus, setFocus] = useState<WeaponNode | null>(null);
   const cost = smithyUpgradeCost(profile.smithyLevel);
-  const tree = classTree(cls);
+  const tree = FORGE_TREES[treeId] ?? [];
+  const byId = new Map(tree.map((n) => [n.id, n]));
+  // Grid: three columns, five tiers. Arrows from each "from" to the node.
+  const cx = (n: WeaponNode) => ((n.col - 0.5) / 3) * 100;
+  const cy = (n: WeaponNode) => ((n.tier - 0.5) / 5) * 100;
   return (
     <div>
       <section className="panel trainer narrow">
@@ -88,7 +97,8 @@ function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null)
             {SMITH_LINES[line]}
           </p>
           <p className="dim small">
-            Smi et våpen om til det neste i treet. Det gamle våpenet går med (startvåpen beholder du). Tegninger trengs fra trinn 3.{' '}
+            Tre grunnvåpen øverst smies fra bunnen av. Pilene viser hva hvert våpen kan smis om til; det gamle våpenet går med (startvåpenet beholder du). Tegninger trengs
+            fra trinn 3, og helten må ha nivå {TIER_HERO_LEVEL[2]}, {TIER_HERO_LEVEL[3]}, {TIER_HERO_LEVEL[4]} og {TIER_HERO_LEVEL[5]} for trinn 2–5.{' '}
             {cost !== null && (
               <button
                 className="go small"
@@ -111,60 +121,87 @@ function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null)
         </div>
       </section>
       <div className="class-tabs">
-        {CLASS_IDS.map((c) => (
-          <button key={c} className={cls === c ? 'selected' : ''} onClick={() => setCls(c)}>
-            {CLASSES[c].name}
+        {Object.keys(FORGE_TREES).map((id) => (
+          <button key={id} className={treeId === id ? 'selected' : ''} onClick={() => setTreeId(id)}>
+            {FORGE_TREE_NAMES[id]}
           </button>
         ))}
       </div>
-      <div className="forge-tree">
-        {[1, 2, 3, 4, 5].map((tier) => (
-          <div className="forge-tier" key={tier}>
-            <div className="tier-label">
-              Trinn {tier}
-              {tier >= 2 && <small> · smie {TIER_SMITHY[tier]}</small>}
-            </div>
-            {tree
-              .filter((n) => n.tier === tier)
-              .map((n) => (
-                <ForgeNode key={n.id} node={n} profile={profile} say={say} />
-              ))}
-          </div>
-        ))}
+      {treeId === 'shield' && <p className="dim small center">Skjold bæres i venstre hånd av krigere, paladiner og sjamaner.</p>}
+      <div className="forge-layout">
+        <div className="forge-grid">
+          <svg className="talent-arrows" viewBox="0 0 100 100" preserveAspectRatio="none">
+            {tree.flatMap((n) =>
+              n.from
+                .map((f) => byId.get(f))
+                .filter((f): f is WeaponNode => !!f)
+                .map((f) => <line key={`${f.id}-${n.id}`} x1={cx(f)} y1={cy(f) + 7} x2={cx(n)} y2={cy(n) - 7} className={profile.hero.items.some((i) => i.base === f.id) ? 'met' : ''} />),
+            )}
+          </svg>
+          {tree.map((n) => (
+            <ForgeNode key={n.id} node={n} profile={profile} say={say} onFocus={setFocus} focused={focus?.id === n.id} />
+          ))}
+        </div>
+        <ForgeDetails node={focus ?? tree[0] ?? null} profile={profile} say={say} />
       </div>
     </div>
   );
 }
 
-function ForgeNode({ node, profile, say }: { node: WeaponNode; profile: Profile; say: (m: string | null) => void }) {
+/** A box in the forge tree: name and whether you have it, know it or can make it. */
+function ForgeNode({ node, profile, onFocus, focused }: { node: WeaponNode; profile: Profile; say: (m: string | null) => void; onFocus: (n: WeaponNode) => void; focused: boolean }) {
+  const owned = profile.hero.items.some((i) => i.base === node.id);
+  const known = !node.plan || profile.plans.includes(node.id) || owned;
+  const sources = profile.hero.items.filter((i) => node.from.includes(i.base));
+  const why = forgeProblem(node, sources[0] ?? null, { gold: profile.gold, smithyLevel: profile.smithyLevel, materials: profile.materials, plans: profile.plans, level: heroLevel(profile.hero) });
+  const state = owned ? 'owned' : !known ? 'unknown' : !why ? 'ready' : 'locked';
+  return (
+    <button className={`forge-box ${state} t${node.tier} ${focused ? 'focused' : ''}`} style={{ gridColumn: node.col, gridRow: node.tier }} onMouseEnter={() => onFocus(node)} onClick={() => onFocus(node)}>
+      <b>{known ? node.name : '?'}</b>
+      <small>{owned ? 'Du har den' : !known ? 'Trenger tegning' : isStarterNode(node) ? 'Startvåpen' : !why ? 'Kan smies!' : `Trinn ${node.tier}`}</small>
+    </button>
+  );
+}
+
+/** Details and the forge button for the chosen box. */
+function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile: Profile; say: (m: string | null) => void }) {
+  const [from, setFrom] = useState<string>('');
+  if (!node) return null;
   const owned = profile.hero.items.filter((i) => i.base === node.id);
   const known = !node.plan || profile.plans.includes(node.id) || owned.length > 0;
   const sources = profile.hero.items.filter((i) => node.from.includes(i.base));
-  const [from, setFrom] = useState<string>(sources[0]?.uid ?? '');
   const source = sources.find((s) => s.uid === from) ?? sources[0] ?? null;
-  const why = node.tier > 1 ? forgeProblem(node, source, { gold: profile.gold, smithyLevel: profile.smithyLevel, materials: profile.materials, plans: profile.plans }) : null;
-
+  const why = forgeProblem(node, source, { gold: profile.gold, smithyLevel: profile.smithyLevel, materials: profile.materials, plans: profile.plans, level: heroLevel(profile.hero) });
   if (!known) {
     return (
-      <div className="forge-node unknown" title="Du trenger en tegning for å se hva dette er.">
-        <b>?</b>
-        <small>Ukjent – trenger tegning</small>
-        <small className="dim">fra {node.from.map((id) => (profile.plans.includes(id) || profile.hero.items.some((i) => i.base === id) || !WEAPON_NODES[id]?.plan ? WEAPON_NODES[id]?.name : '?')).join(' / ')}</small>
-      </div>
+      <section className="panel forge-details">
+        <h3>Ukjent våpen</h3>
+        <p className="dim">Du trenger en tegning for å se hva dette er. Kjøpmannen selger noen, Gubben Gnom har dem billigere, og en sjelden gang finner du en i et raid.</p>
+        <small className="dim">Smies av {node.from.map((id) => (profile.plans.includes(id) || profile.hero.items.some((i) => i.base === id) || !WEAPON_NODES[id]?.plan ? WEAPON_NODES[id]?.name : '?')).join(' eller ')}</small>
+      </section>
     );
   }
   return (
-    <div className={`forge-node ${owned.length > 0 ? 'owned' : ''}`}>
-      <b>{node.name}</b>
-      <small className="desc">{node.description}</small>
-      {node.tier > 1 && (
+    <section className="panel forge-details">
+      <h3>{node.name}</h3>
+      <p className="dim small">
+        Trinn {node.tier} · smie {TIER_SMITHY[node.tier]} · helt nivå {TIER_HERO_LEVEL[node.tier]}
+        {node.plan ? ' · trenger tegning' : ''}
+      </p>
+      <p className="desc">{node.description}</p>
+      <p className="small">
+        Gir: {Object.keys(node.stats).length > 0 ? Object.keys(node.stats).map((k) => STAT_NAMES[k as StatKey].toLowerCase()).join(', ') : 'ingenting ekstra'}
+        {node.teaches.length > 0 && <> · lærer {node.teaches.map((t) => ABILITIES[t]?.name).join(' og ')}</>}
+      </p>
+      {node.from.length > 0 && <p className="small">Smies av: {node.from.map((id) => WEAPON_NODES[id]?.name).join(' eller ')}</p>}
+      {!isStarterNode(node) && (
         <>
-          <small>
+          <p className="small">
             {Object.entries(node.materials)
-              .map(([m, k]) => `${k} × ${MATERIALS[m]?.name} (${profile.materials[m] ?? 0})`)
+              .map(([m, k]) => `${k} × ${MATERIALS[m]?.name} (har ${profile.materials[m] ?? 0})`)
               .join(' · ')}
             {node.gold > 0 && ` · ${node.gold} 💰`}
-          </small>
+          </p>
           {sources.length > 1 && (
             <select value={source?.uid} onChange={(e) => setFrom(e.target.value)}>
               {sources.map((s) => (
@@ -175,13 +212,11 @@ function ForgeNode({ node, profile, say }: { node: WeaponNode; profile: Profile;
             </select>
           )}
           <button
-            className="go small"
+            className="go"
             disabled={!!why}
-            title={why ?? ''}
             onClick={() => {
-              if (!source) return;
-              if (!source.uid.startsWith('w-') && !window.confirm(`Smi ${source.name} om til ${node.name}? Det gamle våpenet går med.`)) return;
-              forge(profile, node.id, source.uid).then(
+              if (source && !source.uid.startsWith('w-') && !window.confirm(`Smi ${source.name} om til ${node.name}? Det gamle våpenet går med.`)) return;
+              forge(profile, node.id, source?.uid ?? '').then(
                 (item) => {
                   sfx.fanfare();
                   say(`Smeden ga deg ${item.name}! Ta det på under Helten → Utstyr.`);
@@ -192,11 +227,11 @@ function ForgeNode({ node, profile, say }: { node: WeaponNode; profile: Profile;
           >
             Smi
           </button>
-          {why && <small className="dim">{why}</small>}
+          {why && <small className="dim"> {why}</small>}
         </>
       )}
-      {owned.length > 0 && <small className="ok">Du har {owned.length}</small>}
-    </div>
+      {owned.length > 0 && <p className="ok small">Du har {owned.length}.</p>}
+    </section>
   );
 }
 
@@ -221,7 +256,7 @@ function OfferView({ offer, profile, onBuy, bought }: { offer: Offer; profile: P
           <>
             <b>Tegning: {WEAPON_NODES[offer.plan]?.name}</b>
             <small className="item-details">
-              {CLASSES[WEAPON_NODES[offer.plan]!.classId].name}, trinn {WEAPON_NODES[offer.plan]?.tier}
+              {WEAPON_NODES[offer.plan]!.classId ? CLASSES[WEAPON_NODES[offer.plan]!.classId!].name : 'Skjold'}, trinn {WEAPON_NODES[offer.plan]?.tier}
               {profile.plans.includes(offer.plan) ? ' · du har den allerede' : ''}
             </small>
           </>
@@ -242,6 +277,7 @@ function OfferView({ offer, profile, onBuy, bought }: { offer: Offer; profile: P
     </li>
   );
 }
+
 
 function ShopTab({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
   const { day, offers } = todaysShop(profile);

@@ -49,8 +49,8 @@ export async function forge(profile: Profile, nodeId: string, fromUid: string): 
   const p = latest(profile);
   const node = WEAPON_NODES[nodeId];
   if (!node) throw new Error('Ukjent våpen.');
-  const from = p.hero.items.find((i) => i.uid === fromUid) ?? null;
-  const why = forgeProblem(node, from, { gold: p.gold, smithyLevel: p.smithyLevel, materials: p.materials, plans: p.plans });
+  const from = node.from.length === 0 ? null : (p.hero.items.find((i) => i.uid === fromUid) ?? null);
+  const why = forgeProblem(node, from, { gold: p.gold, smithyLevel: p.smithyLevel, materials: p.materials, plans: p.plans, level: heroLevel(p.hero) });
   if (why) throw new Error(why);
   if (p.hero.specs.some((s) => Object.values(s.equipment).includes(fromUid)) && !fromUid.startsWith('w-')) throw new Error('Ta av våpenet før du smir det om.');
   if (useServer(p)) {
@@ -66,7 +66,7 @@ export async function forge(profile: Profile, nodeId: string, fromUid: string): 
     gold: q.gold - node.gold,
     materials: addMaterials(q.materials, negative),
     forgeCounter: q.forgeCounter + 1,
-    hero: { ...q.hero, items: [...q.hero.items.filter((i) => fromUid.startsWith('w-') || i.uid !== fromUid), item] },
+    hero: { ...q.hero, items: [...q.hero.items.filter((i) => !from || fromUid.startsWith('w-') || i.uid !== fromUid), item] },
   }));
   recordQuestEvent(p, { kind: 'forge' });
   return item;
