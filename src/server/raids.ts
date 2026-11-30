@@ -8,9 +8,9 @@ import { castleProblems, makeValidation, validationState } from '../core/buildin
 import { RULES, TICK_RATE } from '../core/rules';
 import { decodeInputs } from '../core/sim/input';
 import { RaidSim, type RaidOutcome } from '../core/sim/raidSim';
-import type { Castle, ClassId, ProfileType, Validation } from '../core/types';
+import { toClassId, type Castle, type ClassId, type ProfileType, type Validation } from '../core/types';
 import { lockedInCastle } from '../core/economy';
-import { defaultLoadout, heroProblems, levelForXp, raidLoadouts, raidXp, type HeroData, type Loadout } from '../core/hero/hero';
+import { defaultLoadout, heroProblems, levelForXp, migrateHero, raidLoadouts, raidXp, type HeroData, type Loadout } from '../core/hero/hero';
 import { settleRaid, type RaidSettlement } from './economy';
 import type { TownDb } from './town';
 import { rollWeaponDrops } from '../core/hero/weapons';
@@ -144,10 +144,12 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
   }
 
   // The hero: trust the equipment within reason, but XP and dual spec are ours.
-  let loadouts: Loadout[] = [defaultLoadout(me.classId)];
+  let loadouts: Loadout[] = [defaultLoadout(toClassId(me.classId))];
   if (req.hero) {
     const eco = await db.economy(me.id);
-    const hero: HeroData = { ...req.hero, xp: eco?.xp ?? 0, dualSpec: !!req.hero.dualSpec && !!eco?.dualSpec };
+    // Old clients send heroes from before ten classes: bring them up to date first.
+    const sent = migrateHero(req.hero);
+    const hero: HeroData = { ...sent, xp: eco?.xp ?? 0, dualSpec: !!sent.dualSpec && !!eco?.dualSpec };
     if (!hero.dualSpec) hero.activeSpec = 0;
     const problems = heroProblems(hero, levelForXp(hero.xp));
     if (problems.length > 0) throw new RaidError('invalid', `Helten ser ikke riktig ut: ${problems[0]}`);
@@ -180,11 +182,13 @@ export interface FinishRaidResponse {
 /** Replays a raid. Exported for tests and for the client to double-check itself. */
 export function replay(raid: Pick<RaidRow, 'castleSnapshot' | 'seed' | 'profileType' | 'classId' | 'mode'> & { loadouts?: Loadout[] | null }, inputs: string): RaidSim {
   const decoded = decodeInputs(inputs);
+  // Raids started before the combat rework have loadouts without an action bar: replay those plainly.
+  const loadouts = (raid.loadouts ?? []).filter((l) => Array.isArray((l as Partial<Loadout>).bar));
   const sim = new RaidSim(raid.castleSnapshot, {
     seed: raid.seed,
     profile: raid.profileType,
-    classId: raid.classId,
-    ...(raid.loadouts && raid.loadouts.length > 0 ? { loadouts: raid.loadouts } : {}),
+    classId: toClassId(raid.classId),
+    ...(loadouts.length > 0 ? { loadouts } : {}),
     ...(raid.mode === 'validate' ? { timeLimitSeconds: RULES.validationTimeLimitSeconds } : {}),
   });
   if (decoded.length > sim.timeLimitTicks + 1) throw new RaidError('bad-replay', 'Opptaket er lengre enn tidsgrensen.');

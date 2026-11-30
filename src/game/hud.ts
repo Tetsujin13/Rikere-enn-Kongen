@@ -1,7 +1,8 @@
 // DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
-import { CLASSES, ELITE, MONSTERS } from '../core/content';
-import { swapBlocked } from '../core/sim/abilityLogic';
+import { RESOURCE_COLORS, RESOURCE_NAMES } from '../core/combat/types';
+import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
+import { activeResource, manaMax, SWAP, spellBlocked, spellInRange, swapBlocked } from '../core/sim/combat';
 import { TICK_RATE } from '../core/rules';
 import type { RaidSim, SimEvent } from '../core/sim/raidSim';
 
@@ -51,7 +52,17 @@ export class Hud {
   private abilityBar = $('.ability-bar');
   private swapCast = $('.swap-cast');
   private swapFill = $('.swap-fill');
-  private abilityButtons: { el: HTMLElement; cd: HTMLElement; slot: number }[] = [];
+  private abilityButtons: { el: HTMLElement; cd: HTMLElement; cdText: HTMLElement; gcd: HTMLElement; slot: number }[] = [];
+  private pips = $('.res-pips');
+  private pipsKey = '';
+  private targetFrame = $('.target-frame');
+  private tfName = $('.tf-name');
+  private tfFill = $('.tf-hp-fill');
+  private tfText = $('.tf-hp-text');
+  private tfDebuffs = $('.tf-debuffs');
+  private castBar = $('.cast-bar');
+  private castFill = $('.cast-fill');
+  private castName = $('.cast-name');
   private swapButton: HTMLElement | null = null;
   private floaters = $('#floaters');
   private bossBar = $('.boss-bar');
@@ -71,30 +82,38 @@ export class Hud {
     this.buildAbilityBar();
   }
 
-  /** One button per active ability (keys 1–5), plus the spec swap with dual spec. */
+  /** The action bar: ten slots (keys 1–0), plus the spec swap with dual spec. */
   private buildAbilityBar(): void {
     const sim = this.sim;
     this.abilityBar.innerHTML = '';
     this.abilityButtons = [];
-    sim.loadout.actives.forEach((a, i) => {
+    sim.loadout.bar.forEach((a, i) => {
       const el = document.createElement('button');
-      el.className = `ability ${a.kind}`;
+      el.className = 'ability';
       el.dataset.slot = String(i + 1);
-      el.title = a.name;
+      const costText = costLabel(a.cost);
+      el.title = `${a.name}${a.cast > 0 ? ` · ${a.cast} s` : ' · øyeblikkelig'}${a.cooldown > 0 ? ` · ${a.cooldown} s ventetid` : ''}${costText ? ` · ${costText}` : ''}`;
+      const icon = document.createElement('span');
+      icon.className = 'icon';
+      icon.textContent = a.icon;
       const label = document.createElement('span');
       label.className = 'label';
       label.textContent = a.name;
       const key = document.createElement('span');
       key.className = 'key';
-      key.textContent = String(i + 1);
+      key.textContent = String((i + 1) % 10);
       const cost = document.createElement('span');
       cost.className = 'cost';
-      cost.textContent = a.cost > 0 ? String(a.cost) : '';
+      cost.textContent = costText;
       const cd = document.createElement('span');
       cd.className = 'cd';
-      el.append(label, key, cost, cd);
+      const gcd = document.createElement('span');
+      gcd.className = 'gcd hidden';
+      const cdText = document.createElement('span');
+      cdText.className = 'cd-text';
+      el.append(icon, label, key, cost, cd, gcd, cdText);
       this.abilityBar.append(el);
-      this.abilityButtons.push({ el, cd, slot: i });
+      this.abilityButtons.push({ el, cd, cdText, gcd, slot: i });
     });
     this.swapButton = null;
     if (sim.hero.loadouts.length > 1) {
@@ -103,10 +122,11 @@ export class Hud {
       el.className = 'ability swap';
       el.dataset.swap = '';
       el.title = 'Bytt spesialisering (X)';
-      el.innerHTML = `<span class="label">⇄ ${CLASSES[other.classId].name}</span><span class="key">X</span>`;
+      el.innerHTML = `<span class="icon">⇄</span><span class="label">${CLASSES[other.classId].name}</span><span class="key">X</span>`;
       this.abilityBar.append(el);
       this.swapButton = el;
     }
+    this.pipsKey = '';
   }
 
   handleEvents(events: SimEvent[]): void {
@@ -170,7 +190,26 @@ export class Hud {
           break;
         }
         case 'noKraft':
-          this.float(h.x, h.y - 0.5, 'Ikke nok Kraft', 'blocked');
+          this.float(h.x, h.y - 0.5, `Ikke nok ${RESOURCE_NAMES[activeResource(sim)].toLowerCase()}`, 'blocked');
+          break;
+        case 'outOfRange':
+          this.float(h.x, h.y - 0.5, 'For langt unna', 'blocked');
+          break;
+        case 'noTarget':
+          this.float(h.x, h.y - 0.5, 'Velg et mål (Tab)', 'blocked');
+          break;
+        case 'notReady':
+          this.float(h.x, h.y - 0.5, 'Ikke klar ennå', 'blocked');
+          break;
+        case 'castInterrupted':
+          this.float(h.x, h.y - 0.5, 'Avbrutt', 'hurt');
+          break;
+        case 'absorbed':
+          this.float(h.x, h.y - 0.3, `(${e.amount} tatt av skjoldet)`, 'blocked');
+          break;
+        case 'formChanged':
+          this.float(h.x, h.y - 0.6, e.form === 'bear' ? 'Bjørneham!' : e.form === 'cat' ? 'Katteham!' : 'Druide', 'gold');
+          this.pipsKey = '';
           break;
         case 'swapped':
           this.float(h.x, h.y - 0.6, CLASSES[e.classId].name, 'gold');
@@ -205,10 +244,7 @@ export class Hud {
     const lo = sim.loadout;
     this.hpFill.style.width = `${(h.hp / h.maxHp) * 100}%`;
     this.hpText.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
-    const usesKraft = lo.actives.some((a) => a.cost > 0);
-    this.kraftFill.parentElement?.classList.toggle('hidden', !usesKraft);
-    this.kraftFill.style.width = `${(h.kraft / lo.stats.kraftMax) * 100}%`;
-    this.kraftText.textContent = `${Math.floor(h.kraft)} Kraft`;
+    this.updateResource();
     this.gold.textContent = String(sim.roomGold);
     this.deaths.textContent = String(sim.deaths);
     this.potions.textContent = String(h.potions);
@@ -225,15 +261,24 @@ export class Hud {
     this.dashCd.style.height = `${(h.dashCooldown / dashTotal) * 100}%`;
     this.setState(this.dashState, h.dashCooldown);
     for (const b of this.abilityButtons) {
-      const a = lo.actives[b.slot];
+      const a = lo.bar[b.slot];
       if (!a) continue;
-      const cd = h.abilityCooldowns[b.slot] ?? 0;
-      b.cd.style.height = `${(cd / (a.cooldown * TICK_RATE)) * 100}%`;
-      b.el.classList.toggle('no-kraft', h.kraft < a.cost);
+      const cd = h.cooldowns[b.slot] ?? 0;
+      const total = Math.max(1, a.cooldown * lo.stats.cooldownMult * TICK_RATE);
+      b.cd.style.height = `${Math.min(100, (cd / total) * 100)}%`;
+      b.cdText.textContent = cd > TICK_RATE ? String(Math.ceil(cd / TICK_RATE)) : '';
+      b.gcd.classList.toggle('hidden', a.offGcd === true || h.gcd === 0);
+      const why = spellBlocked(sim, b.slot);
+      b.el.classList.toggle('no-kraft', !!why && cd === 0);
+      b.el.classList.toggle('out-of-range', a.range !== 'self' && !!h.target && !spellInRange(sim, b.slot, h.target));
+      b.el.classList.toggle('queued', h.queued === b.slot);
+      b.el.classList.toggle('casting', h.cast?.slot === b.slot);
     }
+    this.updateTargetFrame();
+    this.updateCastBar();
     if (this.swapButton) this.swapButton.classList.toggle('blocked', swapBlocked(sim) !== null);
     this.swapCast.classList.toggle('hidden', h.swapTicks === 0);
-    if (h.swapTicks > 0) this.swapFill.style.width = `${(1 - h.swapTicks / (3 * TICK_RATE)) * 100}%`;
+    if (h.swapTicks > 0) this.swapFill.style.width = `${(1 - h.swapTicks / (SWAP.castSeconds * TICK_RATE)) * 100}%`;
 
     this.updateBossBar();
 
@@ -243,6 +288,85 @@ export class Hud {
     } else {
       this.banner.classList.add('hidden');
     }
+  }
+
+  /** The resource bar (rage, energy, mana, focus, runic power) and pips (combo points, runes, shards). */
+  private updateResource(): void {
+    const sim = this.sim;
+    const h = sim.hero;
+    const r = activeResource(sim);
+    const max = r === 'mana' ? manaMax(sim) : 100;
+    const value = r === 'mana' ? h.res.mana : h.res[r];
+    this.kraftFill.style.width = `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
+    this.kraftFill.style.background = RESOURCE_COLORS[r];
+    this.kraftText.textContent = `${Math.floor(value)} ${RESOURCE_NAMES[r].toLowerCase()}`;
+    const lo = sim.loadout;
+    const combo = r === 'energy';
+    const runes = lo.classId === 'deathknight';
+    const shards = lo.classId === 'warlock';
+    const key = `${combo}:${runes}:${shards}`;
+    if (key !== this.pipsKey) {
+      this.pipsKey = key;
+      this.pips.innerHTML = '';
+      const n = combo ? 5 : runes ? 6 : shards ? 3 : 0;
+      for (let i = 0; i < n; i++) {
+        const el = document.createElement('span');
+        el.className = `pip${runes ? ' rune' : shards ? ' shard' : ''}`;
+        this.pips.append(el);
+      }
+    }
+    const els = this.pips.children;
+    for (let i = 0; i < els.length; i++) {
+      const on = combo ? i < h.res.combo : runes ? (h.res.runes[i] ?? 1) === 0 : i < h.res.shards;
+      els[i]!.classList.toggle('on', on);
+    }
+  }
+
+  private updateTargetFrame(): void {
+    const sim = this.sim;
+    const t = sim.hero.target;
+    const m = t?.kind === 'monster' ? sim.monsters[t.id] : undefined;
+    const trap = t?.kind === 'trap' ? sim.traps[t.id] : undefined;
+    if (!m && !trap) {
+      this.targetFrame.classList.add('hidden');
+      return;
+    }
+    this.targetFrame.classList.remove('hidden');
+    if (m) {
+      const name = MONSTERS[m.type].name;
+      this.tfName.textContent = m.elite ? `${ELITE.namePrefix} ${name}` : name;
+      this.tfFill.style.width = `${(m.hp / m.maxHp) * 100}%`;
+      this.tfText.textContent = `${Math.ceil(m.hp)} / ${Math.round(m.maxHp)}`;
+      const marks: string[] = [];
+      if (m.stunTicks > 0) marks.push('💫');
+      if (m.rootTicks > 0) marks.push('🌿');
+      if (m.slowTicks > 0) marks.push('🐌');
+      for (const d of m.dots) marks.push(d.school === 'fire' ? '🔥' : d.school === 'shadow' ? '🟣' : d.school === 'nature' ? '🐍' : d.school === 'frost' ? '❄️' : '🩸');
+      this.tfDebuffs.textContent = marks.join(' ');
+    } else if (trap) {
+      this.tfName.textContent = TRAPS[trap.type].name;
+      const b = TRAPS[trap.type].behaviour;
+      const max = b.kind === 'barricade' ? b.hp : 1;
+      this.tfFill.style.width = `${(trap.hp / max) * 100}%`;
+      this.tfText.textContent = `${Math.ceil(trap.hp)}`;
+      this.tfDebuffs.textContent = '';
+    }
+  }
+
+  private updateCastBar(): void {
+    const sim = this.sim;
+    const c = sim.hero.cast;
+    if (!c) {
+      this.castBar.classList.add('hidden');
+      return;
+    }
+    const s = sim.loadout.bar[c.slot];
+    const channel = !!s?.channel;
+    this.castBar.classList.remove('hidden');
+    this.castBar.classList.toggle('channel', channel);
+    const k = 1 - c.ticks / Math.max(1, c.total);
+    this.castFill.style.width = `${(channel ? 1 - k : k) * 100}%`;
+    this.castName.textContent = `${s?.name ?? ''} ${(c.ticks / TICK_RATE).toFixed(1)} s`;
   }
 
   /** Big bar for the final boss, or for an elite fighting the hero in its room. */
@@ -294,4 +418,15 @@ export class Hud {
     this.root.classList.add('hidden');
     this.bossBar.classList.add('hidden');
   }
+}
+
+function costLabel(c: { mana?: number; rage?: number; energy?: number; focus?: number; runic?: number; runes?: number; shards?: number }): string {
+  if (c.mana) return `${Math.round(c.mana * 100)} %`;
+  if (c.rage) return `${Math.round(c.rage)}`;
+  if (c.energy) return `${Math.round(c.energy)}`;
+  if (c.focus) return `${Math.round(c.focus)}`;
+  if (c.runic) return `${Math.round(c.runic)}`;
+  if (c.runes) return '◆'.repeat(c.runes);
+  if (c.shards) return '◈';
+  return '';
 }

@@ -5,8 +5,8 @@
 
 import { starterCastle } from '../core/building';
 import { grandfatheredUnlocks, STARTER_UNLOCKS } from '../core/economy';
-import { newHero, specClass, type HeroData } from '../core/hero/hero';
-import type { Castle, ClassId, ProfileType } from '../core/types';
+import { migrateHero, newHero, specClass, type HeroData } from '../core/hero/hero';
+import { toClassId, type Castle, type ClassId, type ProfileType } from '../core/types';
 
 export interface RaidRecord {
   stars: number;
@@ -54,7 +54,6 @@ export function activeClass(p: Profile): Profile['classId'] {
 /** Fills in fields added after a profile was saved. */
 function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'type' | 'castle'>): Profile {
   return {
-    classId: 'knight',
     createdAt: Date.now(),
     gold: 0,
     crowns: 0,
@@ -62,13 +61,15 @@ function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'typ
     mineCollectedAt: Date.now(),
     shieldUntil: null,
     tutorial: [],
-    hero: newHero(p.classId ?? 'knight'),
     materials: {},
     plans: [],
     smithyLevel: 1,
     forgeCounter: 0,
     quests: { progress: {}, claimed: [] },
     ...p,
+    classId: toClassId(p.classId),
+    // Heroes from before ten classes are reset (weapons and talents); the rest is kept.
+    hero: p.hero ? migrateHero(p.hero) : newHero(toClassId(p.classId)),
   } as Profile;
 }
 
@@ -133,7 +134,7 @@ class Store {
       id,
       name,
       type,
-      classId: 'knight',
+      classId: 'warrior',
       castle: starterCastle(id, `${name}s borg`),
       createdAt: Date.now(),
       gold: 150,
@@ -142,7 +143,7 @@ class Store {
       mineCollectedAt: Date.now(),
       shieldUntil: null,
       tutorial: [],
-      hero: newHero('knight'),
+      hero: newHero('warrior'),
       materials: {},
       plans: [],
       smithyLevel: 1,

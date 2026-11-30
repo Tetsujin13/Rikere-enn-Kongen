@@ -1,29 +1,36 @@
-// The hero: equipment (13 slots), the ability menu (4 kinds with slots),
-// talent trees per class, and the hero trainer (dual spec).
+// The hero: equipment (13 slots), the spellbook and action bar, passive
+// abilities, WoW-style talent trees for the spec's class, and the hero
+// trainer (dual spec).
 
 import { useState } from 'react';
 import { CLASSES } from '../core/content';
-import { ABILITIES, ABILITY_KIND_NAMES, ABILITY_LIST, ABILITY_SLOTS, isActive, usableBy, type Ability, type AbilityKind } from '../core/hero/abilities';
+import { BAR_SIZE } from '../core/combat/loadout';
+import { RESOURCE_NAMES, type SpellDef, type TalentDef, type TalentTreeDef } from '../core/combat/types';
+import { CLASS_KITS } from '../core/classes';
+import { ABILITIES, ABILITY_KIND_NAMES, ABILITY_LIST, ABILITY_SLOTS, type Ability, type AbilityKind } from '../core/hero/abilities';
 import {
+  actionBar,
   availableAbilities,
   buildLoadout,
   DUAL_SPEC_COST,
   heroLevel,
   itemByUid,
+  knownSpells,
   learningAbilities,
   specClass,
+  specTalents,
   TALENT_RESET_COST,
   xpForLevel,
 } from '../core/hero/hero';
 import { EQUIP_SLOTS, itemSlotOf, RARITY_COLORS, RARITY_NAMES, SLOT_NAMES, type EquipSlot, type Item } from '../core/hero/items';
 import { formatMod, type StatKey } from '../core/hero/stats';
-import { cannotAdd, MAX_LEVEL, pointsAvailable, pointsSpent, POINTS_PER_TIER, TALENT_TREES, treePoints } from '../core/hero/talents';
+import { cannotAdd, cannotRemove, FIRST_TALENT_LEVEL, MAX_LEVEL, pointsAvailable, pointsSpent, rowRequirement, TALENT_ROWS, treePoints, type TalentPoints } from '../core/hero/talents';
 import { CLASS_IDS, type ClassId } from '../core/types';
 import { sfx } from '../game/sound';
-import { addTalent, buyDualSpec, discardItem, equip, moveAbility, resetTalents, setActiveSpec, slotAbility } from '../meta/heroActions';
+import { addTalent, buyDualSpec, discardItem, equip, moveAbility, removeTalent, resetTalents, setActiveSpec, setBarSlot, slotAbility } from '../meta/heroActions';
 import type { Profile } from '../meta/store';
 
-type Tab = 'gear' | 'abilities' | 'talents' | 'trainer';
+type Tab = 'gear' | 'spells' | 'abilities' | 'talents' | 'trainer';
 
 export function HeroScreen({ profile, onClose }: { profile: Profile; onClose: () => void }) {
   const h = profile.hero;
@@ -76,6 +83,7 @@ export function HeroScreen({ profile, onClose }: { profile: Profile; onClose: ()
         {(
           [
             ['gear', 'Utstyr'],
+            ['spells', 'Trolldom'],
             ['abilities', 'Evner'],
             ['talents', 'Talenter'],
             ['trainer', 'Heltetreneren'],
@@ -93,8 +101,9 @@ export function HeroScreen({ profile, onClose }: { profile: Profile; onClose: ()
       )}
 
       {tab === 'gear' && <GearTab profile={profile} specIndex={specIndex} say={say} lo={lo} />}
+      {tab === 'spells' && <SpellsTab profile={profile} specIndex={specIndex} say={say} />}
       {tab === 'abilities' && <AbilitiesTab profile={profile} specIndex={specIndex} say={say} />}
-      {tab === 'talents' && <TalentsTab profile={profile} initialClass={classId} say={say} />}
+      {tab === 'talents' && <TalentsTab profile={profile} specIndex={specIndex} classId={classId} say={say} />}
       {tab === 'trainer' && <TrainerTab profile={profile} say={say} />}
     </div>
   );
@@ -240,13 +249,142 @@ function GearTab({ profile, specIndex, say, lo }: { profile: Profile; specIndex:
 
 // ------------------------------------------------------------- abilities
 
-function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex: number; say: (m: string | null) => void }) {
+// --------------------------------------------------------------- spells
+
+const fmtSeconds = (v: number) => `${Math.round(v * 10) / 10} s`;
+
+export function spellCostText(s: SpellDef, classId: ClassId): string {
+  const c = s.cost;
+  const parts: string[] = [];
+  if (c.mana) parts.push(`${Math.round(c.mana * 100)} % mana`);
+  if (c.rage) parts.push(`${c.rage} raseri`);
+  if (c.energy) parts.push(`${c.energy} energi`);
+  if (c.focus) parts.push(`${c.focus} fokus`);
+  if (c.runic) parts.push(`${c.runic} runekraft`);
+  if (c.runes) parts.push(`${c.runes} rune${c.runes > 1 ? 'r' : ''}`);
+  if (c.shards) parts.push(`${c.shards} sjelesplint`);
+  if (parts.length === 0) parts.push('gratis');
+  void classId;
+  return parts.join(' + ');
+}
+
+function spellMeta(s: SpellDef, classId: ClassId): string {
+  const bits = [spellCostText(s, classId), s.cast > 0 ? (s.channel ? `kanaliseres ${fmtSeconds(s.cast)}` : `${fmtSeconds(s.cast)} kasting`) : 'øyeblikkelig'];
+  if (s.cooldown > 0) bits.push(`${fmtSeconds(s.cooldown)} ventetid`);
+  bits.push(s.range === 'self' ? 'på deg selv' : s.range === 'melee' ? 'nærkamp' : `${s.range} m`);
+  if (s.finisher) bits.push('avslutter');
+  if (s.forms) bits.push(s.forms.map((f) => (f === 'cat' ? 'katteham' : f === 'bear' ? 'bjørneham' : 'druideham')).join('/'));
+  return bits.join(' · ');
+}
+
+function SpellsTab({ profile, specIndex, say }: { profile: Profile; specIndex: number; say: (m: string | null) => void }) {
   const h = profile.hero;
   const spec = h.specs[specIndex]!;
   const classId = specClass(h, spec);
+  const kit = CLASS_KITS[classId];
+  const level = heroLevel(h);
+  const points = specTalents(h, spec);
+  const known = knownSpells(classId, level, points);
+  const bar = actionBar(h, spec, level);
+  while (bar.length < BAR_SIZE) bar.push(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const upcoming = kit.spells.filter((x) => x.level > level).slice(0, 4);
+  const fromTalents = kit.spells.filter((x) => x.level === 0 && !known.includes(x));
+  return (
+    <div className="home-grid">
+      <section className="panel wide">
+        <h2>
+          Handlingslinja <small className="dim">tast 1–0 · {RESOURCE_NAMES[kit.resource]}{kit.formResources ? ' (raseri i bjørneham, energi i katteham)' : ''}</small>
+        </h2>
+        <div className="bar-editor">
+          {bar.map((id, i) => {
+            const sp = id ? known.find((x) => x.id === id) : undefined;
+            return (
+              <button key={i} className={`bar-slot ${picked === i ? 'picked' : ''} ${sp ? '' : 'empty'}`} onClick={() => setPicked(picked === i ? null : i)} title={sp?.name ?? 'Tom plass'}>
+                <span className="key">{(i + 1) % 10}</span>
+                <span className="icon">{sp?.icon ?? '＋'}</span>
+                <span className="label">{sp?.name ?? ''}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="dim small">
+          {picked === null ? 'Trykk på en plass, og så på en trolldom under for å sette den der.' : `Plass ${(picked + 1) % 10}: velg en trolldom under, eller `}
+          {picked !== null && (
+            <button
+              className="link"
+              onClick={() => {
+                say(setBarSlot(profile, specIndex, picked, null));
+                setPicked(null);
+              }}
+            >
+              tøm plassen
+            </button>
+          )}
+        </p>
+      </section>
+      <section className="panel wide">
+        <h2>
+          Trolldomsboka <small className="dim">{kit.name.toLowerCase()} · nivå {level}</small>
+        </h2>
+        <ul className="spell-list">
+          {known.map((sp) => (
+            <li key={sp.id} className={bar.includes(sp.id) ? 'on' : ''}>
+              <span className="spell-icon">{sp.icon}</span>
+              <div>
+                <b>{sp.name}</b>
+                {sp.level === 0 && <span className="tag">talent</span>}
+                <small className="dim">{spellMeta(sp, classId)}</small>
+                <small className="desc">{sp.description}</small>
+              </div>
+              <button
+                className="go small"
+                onClick={() => {
+                  const slot = picked ?? bar.findIndex((x) => x === null);
+                  if (slot < 0) {
+                    say('Linja er full. Trykk på en plass først.');
+                    return;
+                  }
+                  say(setBarSlot(profile, specIndex, slot, sp.id));
+                  setPicked(null);
+                  sfx.click();
+                }}
+              >
+                {picked !== null ? `Til plass ${(picked + 1) % 10}` : bar.includes(sp.id) ? 'På linja' : 'Legg til'}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {upcoming.length > 0 && (
+          <>
+            <h3 className="dim small">Lærer snart</h3>
+            <ul className="spell-list future">
+              {upcoming.map((sp) => (
+                <li key={sp.id}>
+                  <span className="spell-icon">{sp.icon}</span>
+                  <div>
+                    <b>{sp.name}</b> <small className="dim">nivå {sp.level}</small>
+                    <small className="desc">{sp.description}</small>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {fromTalents.length > 0 && <p className="dim small">Fra talenter: {fromTalents.map((x) => x.name).join(', ')}.</p>}
+      </section>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- passives
+
+function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex: number; say: (m: string | null) => void }) {
+  const h = profile.hero;
+  const spec = h.specs[specIndex]!;
   const available = availableAbilities(h, spec);
   const learning = new Set(learningAbilities(h, spec));
-  const kinds: AbilityKind[] = ['attack', 'spell', 'skill', 'trait'];
+  const kinds: AbilityKind[] = ['skill', 'trait'];
 
   const status = (a: Ability) => {
     if (h.learned.includes(a.id)) return 'Lært';
@@ -259,20 +397,19 @@ function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex
     <div className="home-grid">
       <section className="panel wide">
         <p className="dim small">
-          Utstyr lærer deg evner. Mens du har tingen på deg kan du bruke evnen, og hvert raid gir AP. Når baren er full, kan du den for alltid. Angrep hører til våpenet;
-          trylleformler, ferdigheter og evner kan alle bruke.
+          Utstyr lærer deg passive evner. Mens du har tingen på deg kan du bruke evnen, og hvert raid gir AP. Når baren er full, kan du den for alltid. Trolldom kommer fra
+          klassen og nivået ditt.
         </p>
       </section>
       {kinds.map((kind) => {
         const slotted = spec.abilities[kind];
-        // Only what the class you're playing can use: no Fireball in the knight's menu.
-        const known = ABILITY_LIST.filter((a) => a.kind === kind && usableBy(a, classId) && (available.has(a.id) || (h.ap[a.id] ?? 0) > 0));
+        const known = ABILITY_LIST.filter((a) => a.kind === kind && (available.has(a.id) || (h.ap[a.id] ?? 0) > 0));
         return (
           <section className="panel" key={kind}>
             <h2>
               {ABILITY_KIND_NAMES[kind]}{' '}
               <small className="dim">
-                {slotted.length}/{ABILITY_SLOTS[kind]} plasser{isActive({ kind } as Ability) ? ' · knapper i raid' : ' · alltid på'}
+                {slotted.length}/{ABILITY_SLOTS[kind]} plasser · alltid på
               </small>
             </h2>
             {slotted.length > 0 && (
@@ -296,17 +433,12 @@ function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex
             )}
             <ul className="ability-list">
               {known.map((a) => {
-                const usable = available.has(a.id) && (!isActive(a) || usableBy(a, classId));
+                const usable = available.has(a.id);
                 const isSlotted = slotted.includes(a.id);
                 return (
                   <li key={a.id} className={`${isSlotted ? 'on' : ''} ${usable ? '' : 'off'}`}>
                     <div>
                       <b>{a.name}</b>
-                      {isActive(a) && (
-                        <small className="dim">
-                          {a.cost > 0 ? `${a.cost} Kraft` : 'gratis'} · {a.cooldown} s{a.kind === 'attack' && a.classes ? ` · ${a.classes.map((c) => CLASSES[c].name).join('/')}` : ''}
-                        </small>
-                      )}
                       <small className="desc">{a.description}</small>
                       <small className={h.learned.includes(a.id) ? 'ok' : 'dim'}>{status(a)}</small>
                       {!h.learned.includes(a.id) && (
@@ -334,29 +466,26 @@ function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex
 
 // --------------------------------------------------------------- talents
 
-function TalentsTab({ profile, initialClass, say }: { profile: Profile; initialClass: ClassId; say: (m: string | null) => void }) {
+const TALENT_COLS = 4;
+
+function TalentsTab({ profile, specIndex, classId, say }: { profile: Profile; specIndex: number; classId: ClassId; say: (m: string | null) => void }) {
   const h = profile.hero;
-  const [cls, setCls] = useState<ClassId>(initialClass);
+  const spec = h.specs[specIndex]!;
   const level = heroLevel(h);
-  const points = h.talents[cls] ?? {};
+  const points = specTalents(h, spec);
   const free = pointsAvailable(level) - pointsSpent(points);
+  const trees = CLASS_KITS[classId].trees;
   return (
     <div>
-      <div className="class-tabs">
-        {CLASS_IDS.map((c) => (
-          <button key={c} className={cls === c ? 'selected' : ''} onClick={() => setCls(c)}>
-            {CLASSES[c].name}
-          </button>
-        ))}
-      </div>
       <p className="dim small center">
-        {free} ledige poeng for {CLASSES[cls].name.toLowerCase()} (ett per nivå). Hver klasse har sine egne poeng. Et nytt lag åpner seg for hvert {POINTS_PER_TIER}. poeng i treet.{' '}
+        {level < FIRST_TALENT_LEVEL ? `Talenter åpner på nivå ${FIRST_TALENT_LEVEL}.` : `${free} ledige poeng`} · {CLASSES[classId].name} · én rad åpner seg for hvert 5. poeng i
+        treet · pilene viser hva som må fylles først · høyreklikk (eller trykk lenge) for å ta ut et poeng.{' '}
         <button
           className="link"
           disabled={pointsSpent(points) === 0}
           onClick={() => {
-            if (window.confirm(`Nullstille talentene for ${CLASSES[cls].name.toLowerCase()} for ${TALENT_RESET_COST} gull?`))
-              resetTalents(profile, cls).then(
+            if (window.confirm(`Nullstille talentene for ${TALENT_RESET_COST} gull?`))
+              resetTalents(profile, specIndex).then(
                 () => say('Talentene er nullstilt.'),
                 (e: unknown) => say(e instanceof Error ? e.message : String(e)),
               );
@@ -365,40 +494,73 @@ function TalentsTab({ profile, initialClass, say }: { profile: Profile; initialC
           Nullstill ({TALENT_RESET_COST} 💰)
         </button>
       </p>
-      <div className="trees">
-        {TALENT_TREES[cls].map((tree) => (
-          <section className="panel tree" key={tree.id}>
-            <h2>
-              {tree.name} <small className="dim">{treePoints(tree, points)}</small>
-            </h2>
-            {tree.talents.map((t) => {
-              const rank = points[t.id] ?? 0;
-              const why = cannotAdd(cls, level, points, t.id);
-              return (
-                <button
-                  key={t.id}
-                  className={`talent ${rank > 0 ? 'has' : ''} ${rank >= t.maxRank ? 'full' : ''} ${why && rank === 0 ? 'locked' : ''}`}
-                  onClick={() => {
-                    const r = addTalent(profile, cls, t.id);
-                    say(r);
-                    if (!r) sfx.click();
-                  }}
-                  title={why ?? ''}
-                >
-                  <span className="talent-head">
-                    <b>{t.name}</b>
-                    <span className="rank">
-                      {rank}/{t.maxRank}
-                    </span>
-                  </span>
-                  <small>{t.description}</small>
-                </button>
-              );
-            })}
-          </section>
+      {trees.length === 0 && <p className="center dim">Talenttrærne for {CLASSES[classId].name.toLowerCase()} blir plantet akkurat nå. Kom tilbake snart!</p>}
+      <div className="trees wow">
+        {trees.map((tree) => (
+          <TalentTree key={tree.id} tree={tree} classId={classId} level={level} points={points} profile={profile} specIndex={specIndex} say={say} />
         ))}
       </div>
     </div>
+  );
+}
+
+function TalentTree({ tree, classId, level, points, profile, specIndex, say }: { tree: TalentTreeDef; classId: ClassId; level: number; points: TalentPoints; profile: Profile; specIndex: number; say: (m: string | null) => void }) {
+  const spent = treePoints(tree, points);
+  const byId = new Map(tree.talents.map((t) => [t.id, t]));
+  // Cell centres in percent, for the arrows.
+  const cx = (t: TalentDef) => ((t.col - 0.5) / TALENT_COLS) * 100;
+  const cy = (t: TalentDef) => ((t.row - 0.5) / TALENT_ROWS) * 100;
+  return (
+    <section className="panel tree">
+      <h2>
+        {tree.icon} {tree.name} <small className="dim">{spent} poeng</small>
+      </h2>
+      <p className="dim small">{tree.role}</p>
+      <div className="talent-grid" style={{ gridTemplateColumns: `repeat(${TALENT_COLS}, 1fr)`, gridTemplateRows: `repeat(${TALENT_ROWS}, 1fr)` }}>
+        <svg className="talent-arrows" viewBox="0 0 100 100" preserveAspectRatio="none">
+          {tree.talents
+            .filter((t) => t.requires && byId.has(t.requires))
+            .map((t) => {
+              const from = byId.get(t.requires!)!;
+              const met = (points[from.id] ?? 0) >= from.ranks;
+              return <line key={t.id} x1={cx(from)} y1={cy(from) + 3} x2={cx(t)} y2={cy(t) - 3} className={met ? 'met' : ''} markerEnd="url(#arrowhead)" />;
+            })}
+          <defs>
+            <marker id="arrowhead" markerWidth="4" markerHeight="4" refX="2" refY="2" orient="auto">
+              <path d="M0,0 L4,2 L0,4 z" fill="currentColor" />
+            </marker>
+          </defs>
+        </svg>
+        {tree.talents.map((t) => {
+          const rank = points[t.id] ?? 0;
+          const why = cannotAdd(classId, level, points, t.id);
+          const rowOpen = spent >= rowRequirement(t.row);
+          const state = rank >= t.ranks ? 'full' : rank > 0 ? 'has' : !why ? 'open' : rowOpen ? 'blocked' : 'locked';
+          return (
+            <button
+              key={t.id}
+              className={`wow-talent ${state} ${t.effect.grants ? 'grants' : ''}`}
+              style={{ gridColumn: t.col, gridRow: t.row }}
+              title={`${t.name} (${rank}/${t.ranks})\n${t.description}${why && rank < t.ranks ? `\n\n${why}` : ''}`}
+              onClick={() => {
+                const r = addTalent(profile, specIndex, t.id);
+                say(r);
+                if (!r) sfx.click();
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                say(cannotRemove(classId, points, t.id) ?? removeTalent(profile, specIndex, t.id));
+              }}
+            >
+              <span className="t-icon">{t.icon}</span>
+              <span className="t-rank">
+                {rank}/{t.ranks}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

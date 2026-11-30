@@ -9,7 +9,7 @@ import { collectMine, isShielded, markTutorial, upgradeHeart } from '../meta/wal
 import { currentQuests, questProgress } from '../meta/quests';
 import { online, type LeaderRow } from '../net/online';
 import { CLASSES } from '../core/content';
-import { buildLoadout, heroLevel, learningAbilities, xpForLevel } from '../core/hero/hero';
+import { buildLoadout, heroLevel, learningAbilities, specTalents, xpForLevel } from '../core/hero/hero';
 import { MAX_LEVEL, pointsAvailable, pointsSpent } from '../core/hero/talents';
 import { ABILITIES } from '../core/hero/abilities';
 
@@ -20,8 +20,8 @@ export function HeroSummary({ profile, onOpen }: { profile: Profile; onOpen: () 
   const from = xpForLevel(level);
   const to = xpForLevel(level + 1);
   const pct = level >= MAX_LEVEL ? 100 : ((h.xp - from) / (to - from)) * 100;
-  const free = pointsAvailable(level) - pointsSpent(h.talents[lo.classId] ?? {});
   const spec = h.specs[h.activeSpec]!;
+  const free = pointsAvailable(level) - pointsSpent(specTalents(h, spec));
   const learning = learningAbilities(h, spec);
   return (
     <section className="panel">
@@ -32,7 +32,7 @@ export function HeroSummary({ profile, onOpen }: { profile: Profile; onOpen: () 
         <div className="xp-fill" style={{ width: `${pct}%` }} />
       </div>
       <p className="dim small">
-        {CLASSES[lo.classId].weapon} · {lo.stats.maxHp} liv · {Math.round((lo.stats.damageMult - 1) * 100)} % ekstra skade · {lo.actives.map((a) => a.name).join(', ') || 'ingen evner'}
+        {CLASSES[lo.classId].weapon} · {lo.stats.maxHp} liv · {Math.round((lo.stats.damageMult - 1) * 100)} % ekstra skade · {lo.bar.length} trolldommer på linja
       </p>
       {free > 0 && <p className="status needs-validation">{free} ledige talentpoeng!</p>}
       {learning.length > 0 && (

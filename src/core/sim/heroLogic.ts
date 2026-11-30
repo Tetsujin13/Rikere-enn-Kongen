@@ -1,8 +1,9 @@
-// The hero's tick: timers, potion, dash, movement, abilities and attack.
+// The hero's tick: timers, potion, dash, movement, then combat (targets,
+// auto-attack, spells; see combat.ts).
 
-import { CLASSES, DASH, HERO_RADIUS, MONSTERS, POTIONS } from '../content';
-import { startSwap, stepAbilityMotion, stepHeroResources, useAbility } from './abilityLogic';
+import { DASH, HERO_RADIUS, POTIONS } from '../content';
 import { RULES, TICK_SECONDS, ticks } from '../rules';
+import { startSwap, stepCombat } from './combat';
 import { moveBody } from './geometry';
 import type { TickInput } from './input';
 import type { RaidSim } from './raidSim';
@@ -10,11 +11,9 @@ import type { SimEvent } from './state';
 
 export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): void {
   const h = sim.hero;
-  const cls = CLASSES[h.classId];
   const stats = sim.loadout.stats;
-  if (h.attackCooldown > 0) h.attackCooldown--;
   if (h.swingTicks > 0) h.swingTicks--;
-  stepHeroResources(sim, events);
+  if (h.whirlTicks > 0) h.whirlTicks--;
   if (h.dashCooldown > 0) h.dashCooldown--;
   if (h.invulnerableTicks > 0) h.invulnerableTicks--;
   if (h.potionCooldown > 0) h.potionCooldown--;
@@ -22,6 +21,7 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
   if (h.rootTicks > 0) h.rootTicks--;
 
   if (h.dead) {
+    stepCombat(sim, input, false, events);
     if (--h.respawnTicks <= 0) {
       h.dead = false;
       h.hp = h.maxHp;
@@ -52,7 +52,7 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
     my /= mlen;
   }
 
-  // Facing: aim if given, otherwise the way you walk.
+  // Facing: aim if given, otherwise the way you walk (combat turns you to your target).
   const alen = Math.sqrt(input.aimX * input.aimX + input.aimY * input.aimY);
   if (alen > 0) {
     h.fx = input.aimX / alen;
@@ -67,7 +67,8 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
   if (input.swap && h.swapTicks === 0) startSwap(sim, events);
   const swapping = h.swapTicks > 0;
 
-  // Dash (not while rooted).
+  // Dash (not while rooted). Breaks casts.
+  let moved = false;
   if (input.dash && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
     const dx = mlen > 0.1 ? mx : h.fx;
     const dy = mlen > 0.1 ? my : h.fy;
@@ -77,8 +78,6 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
     h.dashTicks = ticks(DASH.duration);
     h.dashCooldown = ticks(stats.dashCooldown);
     h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(DASH.duration));
-    h.whirlTicks = 0;
-    h.whirl = null;
     events.push({ type: 'dash' });
   }
 
@@ -86,68 +85,23 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
     h.dashTicks--;
     const step = DASH.distance / ticks(DASH.duration);
     moveBody(sim.grid, h, h.dashX * step, h.dashY * step, HERO_RADIUS);
-  } else if (h.rootTicks === 0 && !swapping && !h.charge) {
+    moved = true;
+  } else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > 0.05) {
     let speed = sim.heroSpeed();
     if (h.slowTicks > 0) speed *= 0.5;
-    if (h.whirlTicks > 0 && h.whirl) speed *= h.whirl.moveFactor;
     const step = speed * TICK_SECONDS;
+    const ox = h.x;
+    const oy = h.y;
     moveBody(sim.grid, h, mx * step, my * step, HERO_RADIUS);
+    moved = h.x !== ox || h.y !== oy || mlen > 0.3;
+  }
+  // Swapping breaks on moving too.
+  if (swapping && mlen > 0.3) {
+    h.swapTicks = 0;
+    events.push({ type: 'swapInterrupted' });
   }
 
-  // Abilities: slot from the input (the old "skill" button is slot 1).
-  const slot = input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
-  if (slot >= 0 && !swapping) useAbility(sim, slot, events);
-  stepAbilityMotion(sim, events);
-
-  // Basic attack.
-  if (input.attack && !swapping && !h.charge && h.attackCooldown === 0 && h.dashTicks === 0 && h.whirlTicks === 0) {
-    const atk = cls.attack;
-    h.attackCooldown = ticks(atk.cooldown / sim.heroAttackSpeed());
-    h.swingTicks = ticks(0.2);
-    if (atk.kind === 'melee') {
-      events.push({ type: 'swing' });
-      const inArc = (tx: number, ty: number, r: number) => {
-        const dx = tx - h.x;
-        const dy = ty - h.y;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        if (d > atk.range + r) return false;
-        return d < 1e-4 || (dx * h.fx + dy * h.fy) / d >= atk.arcCos;
-      };
-      for (const m of sim.monsters) {
-        if (m.mode === 'dead') continue;
-        const def = MONSTERS[m.type];
-        if (!inArc(m.x, m.y, def.radius)) continue;
-        const p = sim.heroPower(atk.damage, false);
-        sim.heroDamageMonster(m, p.amount, h.x, h.y, events, p.crit);
-        const dx = m.x - h.x;
-        const dy = m.y - h.y;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        // Bosses and shield guards are too heavy to push around.
-        if (m.hp > 0 && d > 1e-4 && m.mode !== 'dormant' && !m.boss && def.behaviour.kind !== 'guard') {
-          sim.moveMonster(m, (dx / d) * atk.knockback, (dy / d) * atk.knockback);
-        }
-      }
-      for (const t of sim.traps) {
-        if (t.mode !== 'gone' && inArc(t.tx + 0.5, t.ty + 0.5, 0.45)) sim.damageTrap(t, atk.damage, events);
-      }
-    } else {
-      const p = sim.heroPower(atk.damage, false);
-      sim.spawnProjectile({
-        kind: atk.projectile,
-        fromHero: true,
-        x: h.x + h.fx * 0.4,
-        y: h.y + h.fy * 0.4,
-        vx: h.fx * atk.speed,
-        vy: h.fy * atk.speed,
-        damage: p.amount,
-        ticksLeft: ticks(atk.range / atk.speed),
-        tx: 0,
-        ty: 0,
-        blastRadius: atk.blast,
-      });
-      events.push({ type: 'shot', from: 'hero', id: -1 });
-    }
-  }
+  stepCombat(sim, input, moved, events);
 
   // Room change sets the respawn checkpoint.
   const room = sim.roomAt(h.x, h.y);

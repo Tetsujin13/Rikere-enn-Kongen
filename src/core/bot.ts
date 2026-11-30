@@ -4,8 +4,10 @@
 // (v2) to measure target times for AI castles.
 
 import { floodDistances, Tile, walkMask } from './castleMap';
-import { CLASSES, HERO_RADIUS, MONSTERS, TRAPS } from './content';
-import { hasClearPath, hasLineOfSight } from './sim/geometry';
+import type { BarSpell } from './combat/loadout';
+import { HERO_RADIUS, MONSTERS, TRAPS } from './content';
+import { encodeTarget, spellBlocked, spellInRange } from './sim/combat';
+import { circleHitsWall, hasClearPath, hasLineOfSight } from './sim/geometry';
 import { makeInput, NO_INPUT, type TickInput } from './sim/input';
 import type { MonsterState, RaidSim } from './sim/raidSim';
 
@@ -42,13 +44,37 @@ export class Bot {
     const raw = this.decide();
     const sim = this.sim;
     const h = sim.hero;
-    // Dodging may step out briefly: the fight only resets after a while outside.
-    if (this.dodging || (raw.moveX === 0 && raw.moveY === 0)) return raw;
+    if (raw.moveX === 0 && raw.moveY === 0) return raw;
     const guard = sim.monsters.find((m) => (m.boss || m.elite) && m.mode !== 'dead' && m.aware && m.homeRoom === h.room);
-    if (!guard) return raw;
     const len = Math.hypot(raw.moveX, raw.moveY);
     const look = 0.8;
-    if (sim.roomAt(h.x + (raw.moveX / len) * look, h.y + (raw.moveY / len) * look) === h.room) return raw;
+    const stays = (x: number, y: number) => !guard || sim.roomAt(h.x + (x / len) * look, h.y + (y / len) * look) === h.room;
+    // Dodging: pick the open direction closest to "away" (not into a wall, not out of a guarded room).
+    if (this.dodging) {
+      const free = (x: number, y: number) => {
+        const l = Math.hypot(x, y) || 1;
+        return !circleHitsWall(sim.grid, h.x + (x / l) * 0.6, h.y + (y / l) * 0.6, HERO_RADIUS) && stays(x, y);
+      };
+      if (free(raw.moveX, raw.moveY)) return raw;
+      let best: { x: number; y: number } | null = null;
+      let bestDot = -Infinity;
+      for (let k = 1; k < 16; k++) {
+        const ang = (k * Math.PI) / 8;
+        const c = Math.cos(ang);
+        const sn = Math.sin(ang);
+        const x = (raw.moveX * c - raw.moveY * sn) / len;
+        const y = (raw.moveX * sn + raw.moveY * c) / len;
+        if (!free(x, y)) continue;
+        const dot = c;
+        if (dot > bestDot) {
+          bestDot = dot;
+          best = { x, y };
+        }
+      }
+      return best ? { ...raw, ...this.towards(best.x, best.y) } : raw;
+    }
+    if (!guard) return raw;
+    if (stays(raw.moveX, raw.moveY)) return raw;
     // Would leave: slide along the room instead, towards its middle.
     const c = this.roomCentre(h.room);
     return { ...raw, ...this.towards(c.x - h.x, c.y - h.y) };
@@ -84,21 +110,27 @@ export class Bot {
     const sim = this.sim;
     const h = sim.hero;
     if (h.dead || sim.status !== 'running') return NO_INPUT;
-    const cls = CLASSES[h.classId];
     this.trackProgress();
     const pushing = sim.tick < this.pushUntil;
-    const ranged = cls.attack.kind === 'shot';
+    const ranged = sim.auto.ranged;
+    const meleeReach = 1.2;
     const potion = h.hp < h.maxHp * 0.35 && h.potions > 0;
 
     // Dodge telegraphed attacks first: boss blasts and charges, fireball landing spots.
-    const dodge = this.dodge();
+    // Almost done casting: finish the spell first, then dodge.
+    const boss0 = sim.boss;
+    const finishing = !!h.cast && (h.cast.ticks <= 4 || (!!boss0 && boss0.mode === 'windup' && h.cast.ticks + 10 < boss0.modeTicks));
+    const dodge = finishing ? null : this.dodge();
     if (dodge) {
       this.dodging = true;
-      return makeInput(dodge.x, dodge.y, 0, 0, { potion, dash: dodge.dash });
+      // Instants still work on the move.
+      const t = h.target;
+      const ability = t && t.kind === 'monster' ? this.pickSpell({ kind: 'monster', id: t.id }, true, 0, true, true) : 0;
+      return makeInput(dodge.x, dodge.y, 0, 0, { potion, dash: dodge.dash, ability, attack: !!t });
     }
 
     // Fight the nearest awake monster that is close enough to matter.
-    let target: { x: number; y: number; dist: number; reach: number; boss?: boolean } | null = null;
+    let target: { x: number; y: number; dist: number; reach: number; boss?: boolean; id: number } | null = null;
     let near = 0;
     for (const m of sim.monsters) {
       if (m.mode === 'dead' || m.mode === 'dormant' || !m.aware) continue;
@@ -108,8 +140,8 @@ export class Bot {
       if (dist < 2.2) near++;
       const lookout = ranged ? 7 : 4;
       if (dist > lookout || !hasLineOfSight(sim.grid, h.x, h.y, m.x, m.y)) continue;
-      const reach = ranged ? (pushing ? 2.2 : 7) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[m.type].radius;
-      if (!target || dist < target.dist) target = { x: m.x, y: m.y, dist, reach };
+      const reach = ranged ? (pushing ? 2.2 : 7) : meleeReach + MONSTERS[m.type].radius;
+      if (!target || dist < target.dist) target = { x: m.x, y: m.y, dist, reach, id: m.id };
     }
     if (target) {
       const picked = sim.monsters.find((m) => m.x === target!.x && m.y === target!.y) ?? null;
@@ -118,14 +150,14 @@ export class Bot {
     } else if (this.engaged && sim.tick < this.engagedUntil && this.engaged.mode !== 'dead' && this.engaged.mode !== 'dormant') {
       const m = this.engaged;
       const dist = Math.hypot(m.x - h.x, m.y - h.y);
-      if (dist < 10) target = { x: m.x, y: m.y, dist, reach: ranged ? (pushing ? 2.2 : 7) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[m.type].radius };
+      if (dist < 10) target = { x: m.x, y: m.y, dist, reach: ranged ? (pushing ? 2.2 : 7) : meleeReach + MONSTERS[m.type].radius, id: m.id };
     }
     // The vault is sealed: go after the final boss wherever it is in its room.
     const boss = sim.boss;
     if (!target && boss && (boss.aware || h.room === boss.homeRoom)) {
       const dist = Math.hypot(boss.x - h.x, boss.y - h.y);
-      const reach = ranged ? (pushing ? 2.5 : 6) : (cls.attack.kind === 'melee' ? cls.attack.range : 1) + MONSTERS[boss.type].radius;
-      target = { x: boss.x, y: boss.y, dist, reach, boss: true };
+      const reach = ranged ? (pushing ? 2.5 : 6) : meleeReach + MONSTERS[boss.type].radius;
+      target = { x: boss.x, y: boss.y, dist, reach, boss: true, id: boss.id };
     }
     if (target) {
       const ax = target.x - h.x;
@@ -135,20 +167,14 @@ export class Bot {
       const guard = sim.monsters.find((m) => (m.boss || m.elite) && m.mode !== 'dead' && Math.abs(m.x - target!.x) < 1e-9 && Math.abs(m.y - target!.y) < 1e-9);
       const outside = !!guard && h.room !== guard.homeRoom;
       const inReach = !outside && target.dist <= target.reach * 0.9;
-      // Abilities: area moves when crowded, the rest when in reach; heal when low.
-      const actives = sim.loadout.actives;
-      let ability = 0;
-      for (let i = 0; i < actives.length && ability === 0; i++) {
-        const a = actives[i]!;
-        if ((h.abilityCooldowns[i] ?? 0) > 0 || h.kraft < a.cost) continue;
-        const k = a.effect.kind;
-        const want =
-          k === 'whirl' || k === 'nova' ? near >= 2 || (target.boss && target.dist < 2.2) : k === 'heal' ? h.hp < h.maxHp * 0.5 : k === 'blink' ? false : k === 'buff' ? inReach : inReach;
-        if (want) ability = i + 1;
-      }
+      const ref = { kind: 'monster' as const, id: target.id };
+      const hunterClass = sim.loadout.resource === 'focus';
+      const keepAway = ranged && (hunterClass ? target.dist < 3.2 : !!target.boss && target.dist < 2.4);
+      const ability = this.pickSpell(ref, inReach, near, !!target.boss || !!guard, keepAway);
       const skill = false;
-      // Hunters back off when monsters get close; knights close in.
-      const tooClose = ranged && !pushing && target.dist < 2.5;
+      // Hunters back off when monsters get close (casters stand and cast); melee closes in.
+      // Hunters kite everything; casters stand and cast, but keep away from bosses.
+      const tooClose = ranged && !pushing && !h.cast && (hunterClass ? target.dist < 2.5 : !!target.boss && target.dist < 2.4);
       let mx = tooClose ? -ax : inReach ? 0 : ax;
       let my = tooClose ? -ay : inReach ? 0 : ay;
       // Pillar or wall in the way: walk around it along the floor instead.
@@ -168,7 +194,13 @@ export class Bot {
           my = step.y - h.y;
         }
       }
-      return makeInput(mx, my, ax, ay, { attack: inReach && clearShot && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y), skill, ability, potion });
+      // Standing still to cast: don't walk off mid-spell unless something is too close.
+      if (h.cast) {
+        mx = 0;
+        my = 0;
+      }
+      const attack = inReach && clearShot && hasLineOfSight(sim.grid, h.x, h.y, target.x, target.y);
+      return makeInput(mx, my, ax, ay, { attack, skill, ability, potion, target: this.pickTarget(ref) });
     }
 
     // Walk towards the vault: around blockers if possible, through them if not.
@@ -204,13 +236,75 @@ export class Bot {
           const ax = blocker.tx + 0.5 - h.x;
           const ay = blocker.ty + 0.5 - h.y;
           const d = Math.sqrt(ax * ax + ay * ay);
-          const reach = ranged ? 6 : 1.3;
+          const reach = ranged ? 6 : 1.5;
           const close = d <= reach;
-          return makeInput(close ? 0 : ax, close ? 0 : ay, ax, ay, { attack: close, potion });
+          return makeInput(close ? 0 : ax, close ? 0 : ay, ax, ay, { attack: close, potion, target: close ? this.pickTarget({ kind: 'trap', id: blocker.id }) : 0 });
         }
       }
     }
     return makeInput(bx - h.x, by - h.y, 0, 0, { potion });
+  }
+
+  /** Something telegraphed is coming our way: don't start a long cast. */
+  private danger(): boolean {
+    const sim = this.sim;
+    const h = sim.hero;
+    const boss = sim.boss;
+    if (boss && boss.mode === 'windup' && Math.hypot(boss.x - h.x, boss.y - h.y) < 6) return true;
+    return sim.projectiles.some((p) => p.kind === 'fireball' && Math.hypot(p.tx - h.x, p.ty - h.y) < p.blastRadius + 1.5);
+  }
+
+  /** Target byte for the input: only when it changes. */
+  private pickTarget(ref: { kind: 'monster' | 'trap'; id: number }): number {
+    const t = this.sim.hero.target;
+    return t && t.kind === ref.kind && t.id === ref.id ? 0 : encodeTarget(ref);
+  }
+
+  /** A simple rotation: heal when low, defend when crowded, otherwise the first useful spell on the bar. */
+  private pickSpell(ref: { kind: 'monster'; id: number }, inReach: boolean, near: number, bigFight: boolean, noCasts: boolean): number {
+    const sim = this.sim;
+    const h = sim.hero;
+    const bar = sim.loadout.bar;
+    const m = sim.monsters[ref.id];
+    const hpFrac = h.hp / Math.max(1, h.maxHp);
+    const has = (k: BarSpell['effects'][number]['k'], s: BarSpell) => s.effects.some((f) => f.k === k);
+    let best = 0;
+    let bestScore = 0;
+    for (let i = 0; i < bar.length; i++) {
+      const s = bar[i]!;
+      if (spellBlocked(sim, i)) continue;
+      if (s.forms && !s.forms.includes(h.form)) continue; // the bot stays in its form
+      if (has('form', s) || has('blink', s)) continue;
+      if ((noCasts || this.danger()) && s.cast > 0) continue;
+      const selfOnly = s.range === 'self';
+      let score = 0;
+      const heals = has('heal', s) || has('hot', s);
+      const damages = s.effects.some((f) => f.k === 'strike' || f.k === 'damage' || f.k === 'missile' || f.k === 'dot' || f.k === 'meteor' || (f.k === 'aoe' && (f.amount || f.weapon)));
+      if (has('selfDamage', s)) score = h.res.mana < sim.loadout.stats.kraftMax * 0.3 && hpFrac > 0.6 ? 5 : 0;
+      else if (heals && !damages) {
+        const hot = s.effects.find((f) => f.k === 'hot');
+        if (hot && h.hots.some((x) => x.id === (hot as { id: string }).id)) score = 0;
+        else score = hpFrac < 0.45 ? 10 : hpFrac < 0.7 && hot ? 4 : 0;
+      } else if (has('absorb', s) && !damages) score = (near >= 2 || bigFight) && h.absorb <= 0 && hpFrac < 0.8 ? 7 : 0;
+      else if (has('summon', s) && !damages) {
+        const ally = s.effects.find((f) => f.k === 'summon') as { ally: { id: string } } | undefined;
+        score = inReach && !sim.allies.some((a) => a.def.id === ally?.ally.id) ? 6 : 0;
+      } else if (has('buff', s) && !damages) score = inReach && (bigFight || near >= 2) && !h.buffs.some((b) => s.effects.some((f) => f.k === 'buff' && f.id === b.id)) ? 5 : 0;
+      else if (has('charge', s)) score = m && Math.hypot(m.x - h.x, m.y - h.y) > 3 && spellInRange(sim, i, ref) ? 6 : 0;
+      else if (selfOnly && has('aoe', s)) score = near >= 2 || (bigFight && inReach) ? 6 : 0;
+      else if (damages) {
+        if (!inReach || !spellInRange(sim, i, ref)) continue;
+        const d = s.effects.find((f) => f.k === 'dot') as { id: string } | undefined;
+        if (d && m?.dots.some((x) => x.id === d.id)) continue;
+        if (s.finisher && h.res.combo < 3 && !(m && m.hp < m.maxHp * 0.25)) continue;
+        score = 3 + (s.cooldown > 0 ? 1 : 0) + (d ? 0.5 : 0);
+      } else if (has('debuff', s)) score = inReach && spellInRange(sim, i, ref) && m && !m.boss && m.stunTicks === 0 && near >= 2 ? 2 : 0;
+      if (score > bestScore) {
+        bestScore = score;
+        best = i + 1;
+      }
+    }
+    return best;
   }
 
   private trackProgress(): void {

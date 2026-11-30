@@ -46,8 +46,8 @@ export const STAT_NAMES: Record<StatKey, string> = {
   armor: 'Rustning',
   crit: 'Kritisk sjanse',
   critDamage: 'Kritisk skade',
-  kraftMax: 'Kraft',
-  kraftRegen: 'Kraft per sekund',
+  kraftMax: 'Mana',
+  kraftRegen: 'Mana-flyt',
   cooldown: 'Kortere ventetid',
   lifesteal: 'Livstyveri',
   potions: 'Drikker',
@@ -99,7 +99,18 @@ export interface HeroStats {
   apBonus: number;
 }
 
-export const CLASS_MAIN: Record<ClassId, Attribute> = { knight: 'str', barbarian: 'str', hunter: 'agi', mage: 'int' };
+export const CLASS_MAIN: Record<ClassId, Attribute> = {
+  warrior: 'str',
+  paladin: 'str',
+  deathknight: 'str',
+  shaman: 'int',
+  hunter: 'agi',
+  rogue: 'agi',
+  druid: 'int',
+  priest: 'int',
+  mage: 'int',
+  warlock: 'int',
+};
 
 /** Attribute points gained per level after the first. */
 export const GROWTH = { main: 2, sta: 2, other: 1 };
@@ -121,9 +132,9 @@ export function resolveStats(classId: ClassId, mods: StatMods): HeroStats {
     attackSpeedMult: 1 + agi * 0.003 + (mods.attackSpeed ?? 0),
     speed: cls.speed * (1 + Math.min(0.5, mods.speed ?? 0)),
     armor: Math.min(0.6, Math.max(0, mods.armor ?? 0)),
-    crit: Math.min(0.5, agi * 0.002 + (mods.crit ?? 0)),
+    crit: Math.min(0.6, agi * 0.001 + mainValue * 0.001 + (mods.crit ?? 0)),
     critMult: 1.5 + (mods.critDamage ?? 0),
-    kraftMax: Math.round(BASE_KRAFT.max + int + (mods.kraftMax ?? 0)),
+    kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0)),
     kraftRegen: BASE_KRAFT.regen + (mods.kraftRegen ?? 0),
     cooldownMult: 1 - Math.min(0.4, mods.cooldown ?? 0),
     lifesteal: Math.min(0.3, mods.lifesteal ?? 0),
@@ -131,7 +142,8 @@ export function resolveStats(classId: ClassId, mods: StatMods): HeroStats {
     potionHeal: POTIONS.heal + (mods.potionHeal ?? 0),
     dashCooldown: Math.max(1.5, DASH.cooldown + (mods.dashCooldown ?? 0)),
     goldFind: 1 + (mods.goldFind ?? 0),
-    spellPower: 1 + int * 0.01 + (mods.spellPower ?? 0),
+    // Spells scale with the class's main attribute (a paladin's holy strikes with strength).
+    spellPower: 1 + mainValue * 0.01 + (mods.spellPower ?? 0),
     xpBonus: 1 + (mods.xpBonus ?? 0),
     apBonus: 1 + (mods.apBonus ?? 0),
   };

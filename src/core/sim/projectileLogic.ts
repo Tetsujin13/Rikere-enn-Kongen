@@ -3,6 +3,7 @@
 
 import { HERO_RADIUS, MONSTERS } from '../content';
 import { TICK_SECONDS } from '../rules';
+import { landMissile, targetSpot } from './combat';
 import { transparent } from './geometry';
 import type { RaidSim } from './raidSim';
 import type { Projectile, SimEvent } from './state';
@@ -19,6 +20,7 @@ export function stepProjectiles(sim: RaidSim, events: SimEvent[]): void {
 
 /** Moves one projectile; returns false when it is used up. */
 function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
+  if (p.homing) return home(sim, p, events);
   const h = sim.hero;
   const sx = p.vx * TICK_SECONDS;
   const sy = p.vy * TICK_SECONDS;
@@ -31,8 +33,6 @@ function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
     const tx = Math.floor(p.x);
     const ty = Math.floor(p.y);
 
-    // Hero bolts with a blast burst on whatever they hit.
-    const heroBlast = p.fromHero && p.blastRadius > 0;
     // Fireballs burst on arrival at their target point.
     if (p.kind === 'fireball' && (p.x - p.tx) * p.vx + (p.y - p.ty) * p.vy >= 0) {
       sim.explode(p.tx, p.ty, p.blastRadius, p.damage, events);
@@ -44,34 +44,14 @@ function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
     if (blocker) {
       if (p.kind === 'fireball') sim.explode(p.x - sx / steps, p.y - sy / steps, p.blastRadius, p.damage, events);
       else sim.damageTrap(blocker, p.damage, events);
-      if (heroBlast) heroBurst(sim, p, p.x - sx / steps, p.y - sy / steps, -1, events);
       return false;
     }
     if (!transparent(sim.grid, tx, ty)) {
       if (p.kind === 'fireball') sim.explode(p.x - sx / steps, p.y - sy / steps, p.blastRadius, p.damage, events);
-      if (heroBlast) heroBurst(sim, p, p.x - sx / steps, p.y - sy / steps, -1, events);
       return false;
     }
 
-    if (p.fromHero) {
-      for (const m of sim.monsters) {
-        if (m.mode === 'dead') continue;
-        const r = MONSTERS[m.type].radius + PROJECTILE_RADIUS;
-        if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 <= r * r) {
-          if (p.pierce) {
-            if (p.pierce.includes(m.id)) continue;
-            p.pierce.push(m.id);
-          }
-          sim.heroDamageMonster(m, p.damage, p.x - p.vx * 0.05, p.y - p.vy * 0.05, events);
-          if (p.rootTicks && m.hp > 0 && !m.boss) m.rootTicks = Math.max(m.rootTicks, p.rootTicks);
-          if (heroBlast) {
-            heroBurst(sim, p, p.x, p.y, m.id, events);
-            return false;
-          }
-          if (!p.pierce) return false;
-        }
-      }
-    } else {
+    if (!p.fromHero) {
       if (p.kind !== 'fireball' && !h.dead && h.dashTicks === 0) {
         const r = HERO_RADIUS + PROJECTILE_RADIUS;
         if ((h.x - p.x) ** 2 + (h.y - p.y) ** 2 <= r * r) {
@@ -95,18 +75,29 @@ function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
 
   if (--p.ticksLeft <= 0) {
     if (p.kind === 'fireball') sim.explode(p.x, p.y, p.blastRadius, p.damage, events);
-    if (p.fromHero && p.blastRadius > 0) heroBurst(sim, p, p.x, p.y, -1, events);
     return false;
   }
   return true;
 }
 
-/** A hero bolt bursting: half damage to everything else nearby (never the hero). */
-function heroBurst(sim: RaidSim, p: Projectile, x: number, y: number, skipId: number, events: SimEvent[]): void {
-  events.push({ type: 'explosion', x, y, radius: p.blastRadius });
-  for (const m of sim.monsters) {
-    if (m.mode === 'dead' || m.id === skipId) continue;
-    const r = p.blastRadius + MONSTERS[m.type].radius;
-    if ((m.x - x) ** 2 + (m.y - y) ** 2 <= r * r) sim.heroDamageMonster(m, p.damage * 0.5, x, y, events, false, true);
+/** Hero missiles home in on their target (line of sight was checked at cast) and land there. */
+function home(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
+  const spot = targetSpot(sim, p.homing ?? null);
+  if (!spot) return false;
+  const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+  const dx = spot.x - p.x;
+  const dy = spot.y - p.y;
+  const d = Math.sqrt(dx * dx + dy * dy);
+  const step = speed * TICK_SECONDS;
+  if (d <= step + spot.r * 0.5 || --p.ticksLeft <= 0) {
+    p.x = spot.x;
+    p.y = spot.y;
+    landMissile(sim, p, events);
+    return false;
   }
+  p.vx = (dx / d) * speed;
+  p.vy = (dy / d) * speed;
+  p.x += (dx / d) * step;
+  p.y += (dy / d) * step;
+  return true;
 }

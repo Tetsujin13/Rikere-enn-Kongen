@@ -8,7 +8,7 @@ const raid = (over: Partial<Extract<QuestEvent, { kind: 'raid' }>> = {}): QuestE
   won: true,
   stars: 3,
   deaths: 0,
-  classId: 'knight',
+  classId: 'warrior',
   killedTypes: { snotling: 4, troll_chieftain: 1 },
   bossKilled: true,
   chestsOpened: 1,

@@ -3,7 +3,9 @@
 
 import * as THREE from 'three';
 import { Tile, type CastleMap } from '../core/castleMap';
-import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
+import { ELITE, MONSTERS, TRAPS } from '../core/content';
+import { SCHOOL_COLORS, type School } from '../core/combat/types';
+import { targetSpot } from '../core/sim/combat';
 import { CELL_TILES } from '../core/rooms';
 import { createRng } from '../core/rng';
 import { ticks } from '../core/rules';
@@ -11,7 +13,9 @@ import type { MonsterState, RaidSim, SimEvent, TrapState } from '../core/sim/rai
 import {
   createCoin,
   createEliteRing,
+  createAlly,
   createHero,
+  createSpellOrb,
   createMerchant,
   createMonster,
   createProjectile,
@@ -75,6 +79,10 @@ export class RaidRenderer {
   private prevMonsters: Float64Array;
   private prevProjectiles = new Map<number, { x: number; y: number }>();
   private heroFlashUntil = 0;
+  private heroForm = 'caster';
+  private allies = new Map<number, THREE.Group>();
+  private targetRing: THREE.Mesh | null = null;
+  private castGlow: THREE.Mesh | null = null;
   private shotAt = -1;
   private effects: Effect[] = [];
   private cameraTarget = new THREE.Vector3();
@@ -404,9 +412,19 @@ export class RaidRenderer {
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0x7dff6a, 1.2, 0.6);
           break;
         case 'ability': {
-          const a = this.sim.loadout.actives[e.slot];
-          if (a?.effect.kind === 'charge') this.spawnGhost();
-          if (a?.effect.kind === 'buff') this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
+          const a = this.sim.loadout.bar[e.slot];
+          if (a?.effects.some((f) => f.k === 'charge')) this.spawnGhost();
+          if (a?.effects.some((f) => f.k === 'buff' || f.k === 'absorb')) this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
+          break;
+        }
+        case 'spellHit': {
+          const spot = targetSpot(this.sim, { kind: e.trap ? 'trap' : 'monster', id: e.id });
+          if (spot && e.school !== 'physical') this.spawnRing(spot.x, spot.y, SCHOOL_COLORS[e.school as School] ?? 0xffffff, 0.6, 0.25);
+          break;
+        }
+        case 'allySummoned': {
+          const a = this.sim.allies.find((x) => x.id === e.id);
+          if (a) this.spawnRing(a.x, a.y, 0x8fd14f, 0.8, 0.4);
           break;
         }
         case 'merchantMet':
@@ -436,13 +454,25 @@ export class RaidRenderer {
     const sim = this.sim;
     const t = this.time;
     const h = sim.hero;
-    const cls = CLASSES[h.classId];
 
     if (this.merchant && sim.merchant) {
       // Bobs and turns to watch the hero; waves after you've met.
       this.merchant.position.y = Math.abs(Math.sin(t * (sim.merchant.met ? 6 : 2))) * 0.06;
       this.merchant.rotation.y = Math.atan2(h.x - sim.merchant.x, h.y - sim.merchant.y);
     }
+
+    // Druid shapeshift: swap the model.
+    if (h.form !== this.heroForm) {
+      this.heroForm = h.form;
+      const old = this.hero;
+      this.hero = createHero(h.classId, h.form);
+      this.hero.root.rotation.copy(old.root.rotation);
+      this.scene.remove(old.root);
+      this.scene.add(this.hero.root);
+      this.spawnRing(h.x, h.y, 0x7dff6a, 1.2, 0.5);
+    }
+    this.renderAllies(t);
+    this.renderTarget(t);
 
     // Hero.
     const hx = this.prevHero.x + (h.x - this.prevHero.x) * alpha;
@@ -457,7 +487,7 @@ export class RaidRenderer {
     } else {
       const targetYaw = Math.atan2(h.fx, h.fy);
       hm.root.rotation.y = lerpAngle(hm.root.rotation.y, targetYaw, Math.min(1, dt * 18));
-      if (cls.attack.kind === 'melee') {
+      if (!sim.auto.ranged) {
         const swing = h.swingTicks > 0 ? 1 - (h.swingTicks - alpha) / ticks(0.2) : 1;
         hm.weaponPivot.rotation.y = h.swingTicks > 0 ? 1.1 - swing * 2.4 : 0.35;
         hm.weaponPivot.rotation.x = h.swingTicks > 0 ? 0.2 : -0.35;
@@ -683,13 +713,73 @@ export class RaidRenderer {
     }
   }
 
+  /** Pets, totems and summons: simple models that follow the simulation. */
+  private renderAllies(t: number): void {
+    const alive = new Set<number>();
+    for (const a of this.sim.allies) {
+      alive.add(a.id);
+      let obj = this.allies.get(a.id);
+      if (!obj) {
+        obj = createAlly(a.def.look);
+        obj.position.set(a.x, 0, a.y);
+        this.scene.add(obj);
+        this.allies.set(a.id, obj);
+      }
+      const dx = a.x - obj.position.x;
+      const dz = a.y - obj.position.z;
+      obj.position.x += dx * 0.5;
+      obj.position.z += dz * 0.5;
+      if (Math.abs(dx) + Math.abs(dz) > 0.003) obj.rotation.y = Math.atan2(dx, dz);
+      if (a.def.look === 'spirit' || a.def.look === 'elemental') obj.position.y = 0.15 + Math.sin(t * 3 + a.id) * 0.08;
+    }
+    for (const [id, obj] of this.allies) {
+      if (alive.has(id)) continue;
+      this.scene.remove(obj);
+      this.allies.delete(id);
+    }
+  }
+
+  /** A ring under the selected target (red = enemy), and a glow while casting. */
+  private renderTarget(t: number): void {
+    const h = this.sim.hero;
+    const spot = targetSpot(this.sim, h.target);
+    if (!this.targetRing) {
+      this.targetRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+      this.targetRing.rotation.x = -Math.PI / 2;
+      this.scene.add(this.targetRing);
+    }
+    this.targetRing.visible = !!spot;
+    if (spot) {
+      const r = spot.r + 0.25;
+      this.targetRing.scale.set(r, r, r);
+      this.targetRing.position.set(spot.x, 0.04, spot.y);
+      this.targetRing.rotation.z = t * 0.8;
+      (this.targetRing.material as THREE.MeshBasicMaterial).opacity = h.autoAttack ? 0.85 : 0.5;
+    }
+    if (!this.castGlow) {
+      this.castGlow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }));
+      this.scene.add(this.castGlow);
+    }
+    const cast = h.cast;
+    this.castGlow.visible = !!cast && !h.dead;
+    if (cast) {
+      const s = this.sim.loadout.bar[cast.slot];
+      const school = (s?.effects.find((f) => 'school' in f && !!f.school) as { school?: School } | undefined)?.school ?? 'arcane';
+      (this.castGlow.material as THREE.MeshBasicMaterial).color.setHex(SCHOOL_COLORS[school]);
+      const k = 1 - cast.ticks / Math.max(1, cast.total);
+      const sc = 0.6 + k * 0.9 + Math.sin(t * 20) * 0.08;
+      this.castGlow.scale.set(sc, sc, sc);
+      this.castGlow.position.set(this.hero.root.position.x + h.fx * 0.45, 1.0, this.hero.root.position.z + h.fy * 0.45);
+    }
+  }
+
   private renderProjectiles(alpha: number): void {
     const alive = new Set<number>();
     for (const p of this.sim.projectiles) {
       alive.add(p.id);
       let obj = this.projectiles.get(p.id);
       if (!obj) {
-        obj = createProjectile(p.kind);
+        obj = p.fromHero && p.kind === 'bolt' ? createSpellOrb(SCHOOL_COLORS[(p.school ?? 'arcane') as School] ?? 0xd38aff) : createProjectile(p.kind);
         this.scene.add(obj);
         this.projectiles.set(p.id, obj);
       }

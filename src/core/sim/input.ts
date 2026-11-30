@@ -12,13 +12,18 @@ export interface TickInput {
   skill: boolean;
   dash: boolean;
   potion: boolean;
-  /** Ability slot pressed, 1–5 (0 = none). `skill` is the same as slot 1. */
+  /** Action bar slot pressed, 1–10 (0 = none). `skill` is the same as slot 1. */
   ability: number;
   /** Dual spec: start swapping. */
   swap: boolean;
+  /**
+   * Target selection: 0 = keep, 1..199 = monster id + 1, 200..254 = trap
+   * index + 200, 255 = clear (see combat.ts).
+   */
+  target: number;
 }
 
-export const NO_INPUT: TickInput = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, attack: false, skill: false, dash: false, potion: false, ability: 0, swap: false };
+export const NO_INPUT: TickInput = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, attack: false, skill: false, dash: false, potion: false, ability: 0, swap: false, target: 0 };
 
 const clampAxis = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 127))) || 0; // no -0: replays must match bit for bit
 
@@ -29,6 +34,7 @@ export interface InputFlags {
   potion?: boolean;
   ability?: number;
   swap?: boolean;
+  target?: number;
 }
 
 /** Builds a quantized input from float directions in −1..1. */
@@ -47,7 +53,8 @@ export function makeInput(moveX: number, moveY: number, aimX: number, aimY: numb
     aimY: clampAxis(ay),
     attack: flags.attack ?? false,
     skill: flags.skill ?? false,
-    ability: Math.max(0, Math.min(7, Math.floor(flags.ability ?? 0))),
+    ability: Math.max(0, Math.min(10, Math.floor(flags.ability ?? 0))),
+    target: Math.max(0, Math.min(255, Math.floor(flags.target ?? 0))),
     swap: flags.swap ?? false,
     dash: flags.dash ?? false,
     potion: flags.potion ?? false,
@@ -61,9 +68,9 @@ const FLAG_SKILL = 2;
 const FLAG_DASH = 4;
 const FLAG_POTION = 8;
 const FLAG_SWAP = 16;
-const ABILITY_SHIFT = 5; // bits 5–7: ability slot
+const RECORD = 8;
 
-/** Packs inputs into 5 bytes per tick, base64. Repeated ticks are run-length coded. */
+/** Packs inputs into 8 bytes per record, base64. Repeated ticks are run-length coded. */
 export function encodeInputs(inputs: readonly TickInput[]): string {
   const bytes: number[] = [];
   let i = 0;
@@ -71,9 +78,8 @@ export function encodeInputs(inputs: readonly TickInput[]): string {
     const a = inputs[i] as TickInput;
     let run = 1;
     while (run < 255 && i + run < inputs.length && sameInput(a, inputs[i + run] as TickInput)) run++;
-    const flags =
-      (a.attack ? FLAG_ATTACK : 0) | (a.skill ? FLAG_SKILL : 0) | (a.dash ? FLAG_DASH : 0) | (a.potion ? FLAG_POTION : 0) | (a.swap ? FLAG_SWAP : 0) | ((a.ability & 7) << ABILITY_SHIFT);
-    bytes.push(run, a.moveX & 0xff, a.moveY & 0xff, a.aimX & 0xff, a.aimY & 0xff, flags);
+    const flags = (a.attack ? FLAG_ATTACK : 0) | (a.skill ? FLAG_SKILL : 0) | (a.dash ? FLAG_DASH : 0) | (a.potion ? FLAG_POTION : 0) | (a.swap ? FLAG_SWAP : 0);
+    bytes.push(run, a.moveX & 0xff, a.moveY & 0xff, a.aimX & 0xff, a.aimY & 0xff, flags, a.ability & 0xff, a.target & 0xff);
     i += run;
   }
   let bin = '';
@@ -83,10 +89,10 @@ export function encodeInputs(inputs: readonly TickInput[]): string {
 
 export function decodeInputs(data: string): TickInput[] {
   const bin = atob(data);
-  if (bin.length % 6 !== 0) throw new Error('Ugyldig opptak');
+  if (bin.length % RECORD !== 0) throw new Error('Ugyldig opptak');
   const out: TickInput[] = [];
   const s8 = (v: number) => (v > 127 ? v - 256 : v);
-  for (let i = 0; i < bin.length; i += 6) {
+  for (let i = 0; i < bin.length; i += RECORD) {
     const run = bin.charCodeAt(i);
     const flags = bin.charCodeAt(i + 5);
     const input: TickInput = {
@@ -99,7 +105,8 @@ export function decodeInputs(data: string): TickInput[] {
       dash: (flags & FLAG_DASH) !== 0,
       potion: (flags & FLAG_POTION) !== 0,
       swap: (flags & FLAG_SWAP) !== 0,
-      ability: (flags >> ABILITY_SHIFT) & 7,
+      ability: Math.min(10, bin.charCodeAt(i + 6)),
+      target: bin.charCodeAt(i + 7),
     };
     for (let k = 0; k < run; k++) out.push(input);
   }
@@ -107,5 +114,5 @@ export function decodeInputs(data: string): TickInput[] {
 }
 
 function sameInput(a: TickInput, b: TickInput): boolean {
-  return a.moveX === b.moveX && a.moveY === b.moveY && a.aimX === b.aimX && a.aimY === b.aimY && a.attack === b.attack && a.skill === b.skill && a.dash === b.dash && a.potion === b.potion && a.ability === b.ability && a.swap === b.swap;
+  return a.moveX === b.moveX && a.moveY === b.moveY && a.aimX === b.aimX && a.aimY === b.aimY && a.attack === b.attack && a.skill === b.skill && a.dash === b.dash && a.potion === b.potion && a.ability === b.ability && a.swap === b.swap && a.target === b.target;
 }

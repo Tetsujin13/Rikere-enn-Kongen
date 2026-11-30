@@ -1,14 +1,19 @@
 // Changing the hero: equipment, ability slots, talents, specs. Spending gold
 // (dual spec, talent reset) goes through the wallet rules / the server.
 
-import { ABILITIES, ABILITY_SLOTS, isActive, usableBy, type AbilityKind } from '../core/hero/abilities';
+import { ABILITIES, ABILITY_SLOTS, type AbilityKind } from '../core/hero/abilities';
+import { BAR_SIZE } from '../core/combat/loadout';
 import {
+  actionBar,
   applyRaid,
   availableAbilities,
   DUAL_SPEC_COST,
   heroLevel,
   itemByUid,
+  knownSpells,
+  newSpec,
   specClass,
+  specTalents,
   TALENT_RESET_COST,
   type HeroData,
   type HeroGains,
@@ -16,8 +21,7 @@ import {
   type Spec,
 } from '../core/hero/hero';
 import { itemSlotOf, type EquipSlot } from '../core/hero/items';
-import { cannotAdd } from '../core/hero/talents';
-import type { ClassId } from '../core/types';
+import { cannotAdd, cannotRemove } from '../core/hero/talents';
 import { online } from '../net/online';
 import { store, type Profile } from './store';
 
@@ -33,17 +37,11 @@ function updateSpec(h: HeroData, index: number, fn: (s: Spec) => Spec): HeroData
   return { ...h, specs: h.specs.map((s, i) => (i === index ? fn(s) : s)) };
 }
 
-/** Drops slotted attacks the new weapon can't use. */
+/** Drops slotted passives that aren't available any more. */
 function tidyAbilities(h: HeroData, spec: Spec): Spec {
-  const cls = specClass(h, spec);
   const avail = availableAbilities(h, spec);
   const abilities = { ...spec.abilities };
-  for (const kind of Object.keys(abilities) as AbilityKind[]) {
-    abilities[kind] = abilities[kind].filter((id) => {
-      const a = ABILITIES[id];
-      return !!a && avail.has(id) && usableBy(a, cls);
-    });
-  }
+  for (const kind of Object.keys(abilities) as AbilityKind[]) abilities[kind] = abilities[kind].filter((id) => !!ABILITIES[id] && avail.has(id));
   return { ...spec, abilities };
 }
 
@@ -68,15 +66,6 @@ export function equip(profile: Profile, specIndex: number, slot: EquipSlot, uid:
       return { ...s, equipment };
     });
     const tidy = tidyAbilities(next, next.specs[specIndex]!);
-    // A new weapon brings its first move if the attack slots are empty.
-    if (slot === 'weapon' && tidy.abilities.attack.length === 0) {
-      const cls = specClass(next, tidy);
-      const first = [...availableAbilities(next, tidy)].find((id) => {
-        const a = ABILITIES[id];
-        return a && a.kind === 'attack' && usableBy(a, cls);
-      });
-      if (first) tidy.abilities.attack = [first];
-    }
     return updateSpec(next, specIndex, () => tidy);
   });
   return null;
@@ -89,7 +78,6 @@ export function slotAbility(profile: Profile, specIndex: number, kind: AbilityKi
   if (!spec || !a) return 'Ukjent.';
   if (a.kind !== kind) return 'Feil type.';
   if (!availableAbilities(h, spec).has(id)) return 'Ikke lært ennå.';
-  if (isActive(a) && !usableBy(a, specClass(h, spec))) return 'Krever et annet våpen.';
   const current = spec.abilities[kind];
   if (current.includes(id)) {
     updateHero(profile, (hero) => updateSpec(hero, specIndex, (s) => ({ ...s, abilities: { ...s.abilities, [kind]: s.abilities[kind].filter((x) => x !== id) } })));
@@ -113,12 +101,46 @@ export function moveAbility(profile: Profile, specIndex: number, kind: AbilityKi
   );
 }
 
-export function addTalent(profile: Profile, classId: ClassId, talentId: string): string | null {
+export function addTalent(profile: Profile, specIndex: number, talentId: string): string | null {
   const h = latest(profile).hero;
-  const points = h.talents[classId] ?? {};
+  const spec = h.specs[specIndex];
+  if (!spec) return 'Ukjent spesialisering.';
+  const classId = specClass(h, spec);
+  const points = specTalents(h, spec);
   const why = cannotAdd(classId, heroLevel(h), points, talentId);
   if (why) return why;
-  updateHero(profile, (hero) => ({ ...hero, talents: { ...hero.talents, [classId]: { ...(hero.talents[classId] ?? {}), [talentId]: (points[talentId] ?? 0) + 1 } } }));
+  updateHero(profile, (hero) => updateSpec(hero, specIndex, (s) => ({ ...s, talents: { ...s.talents, [classId]: { ...points, [talentId]: (points[talentId] ?? 0) + 1 } } })));
+  return null;
+}
+
+/** Takes a point back out (free, as long as nothing depends on it). */
+export function removeTalent(profile: Profile, specIndex: number, talentId: string): string | null {
+  const h = latest(profile).hero;
+  const spec = h.specs[specIndex];
+  if (!spec) return 'Ukjent spesialisering.';
+  const classId = specClass(h, spec);
+  const points = specTalents(h, spec);
+  const why = cannotRemove(classId, points, talentId);
+  if (why) return why;
+  const next = { ...points, [talentId]: (points[talentId] ?? 0) - 1 };
+  if (!next[talentId]) delete next[talentId];
+  updateHero(profile, (hero) => updateSpec(hero, specIndex, (s) => ({ ...s, talents: { ...s.talents, [classId]: next } })));
+  return null;
+}
+
+/** Puts a known spell in an action bar slot (or clears it); a spell already on the bar swaps places. */
+export function setBarSlot(profile: Profile, specIndex: number, slot: number, spellId: string | null): string | null {
+  const h = latest(profile).hero;
+  const spec = h.specs[specIndex];
+  if (!spec || slot < 0 || slot >= BAR_SIZE) return 'Ugyldig plass.';
+  const classId = specClass(h, spec);
+  if (spellId && !knownSpells(classId, heroLevel(h), specTalents(h, spec)).some((s) => s.id === spellId)) return 'Du kan ikke den ennå.';
+  const bar = actionBar(h, spec);
+  while (bar.length < BAR_SIZE) bar.push(null);
+  const from = spellId ? bar.indexOf(spellId) : -1;
+  if (from >= 0) bar[from] = bar[slot] ?? null;
+  bar[slot] = spellId;
+  updateHero(profile, (hero) => updateSpec(hero, specIndex, (s) => ({ ...s, bars: { ...s.bars, [classId]: bar } })));
   return null;
 }
 
@@ -132,9 +154,14 @@ async function spend(profile: Profile, action: 'buy-dual-spec' | 'reset-talents'
   store.update(p.id, (q) => ({ ...q, gold: q.gold - cost }));
 }
 
-export async function resetTalents(profile: Profile, classId: ClassId): Promise<void> {
+export async function resetTalents(profile: Profile, specIndex: number): Promise<void> {
   await spend(profile, 'reset-talents', TALENT_RESET_COST);
-  updateHero(profile, (hero) => ({ ...hero, talents: { ...hero.talents, [classId]: {} } }));
+  updateHero(profile, (hero) => {
+    const spec = hero.specs[specIndex];
+    if (!spec) return hero;
+    const classId = specClass(hero, spec);
+    return updateSpec(hero, specIndex, (s) => ({ ...s, talents: { ...s.talents, [classId]: {} } }));
+  });
 }
 
 export async function buyDualSpec(profile: Profile): Promise<void> {
@@ -144,12 +171,9 @@ export async function buyDualSpec(profile: Profile): Promise<void> {
     const first = hero.specs[0]!;
     // The second spec starts as a copy with another weapon, so the swap does something.
     const otherWeapon = hero.items.find((i) => i.slot === 'weapon' && i.classId && i.uid !== first.equipment.weapon);
-    const second: Spec = { equipment: { ...first.equipment, ...(otherWeapon ? { weapon: otherWeapon.uid } : {}) }, abilities: { attack: [], spell: [...first.abilities.spell], skill: [...first.abilities.skill], trait: [...first.abilities.trait] } };
+    const second: Spec = { ...newSpec('warrior'), equipment: { ...first.equipment, ...(otherWeapon ? { weapon: otherWeapon.uid } : {}) }, abilities: { skill: [...first.abilities.skill], trait: [...first.abilities.trait] } };
     const withSpec: HeroData = { ...hero, dualSpec: true, specs: [first, second] };
     const tidy = tidyAbilities(withSpec, second);
-    const cls = specClass(withSpec, tidy);
-    const firstMove = [...availableAbilities(withSpec, tidy)].find((id) => ABILITIES[id]?.kind === 'attack' && usableBy(ABILITIES[id]!, cls));
-    if (firstMove) tidy.abilities.attack = [firstMove];
     return { ...withSpec, specs: [first, tidy] };
   });
 }

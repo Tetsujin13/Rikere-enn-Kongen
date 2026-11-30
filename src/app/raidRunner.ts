@@ -117,7 +117,7 @@ export class PreviewRunner {
   }
 
   private startRun(): void {
-    const sim = new RaidSim(this.castle(), { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId: CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)] ?? 'knight' });
+    const sim = new RaidSim(this.castle(), { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId: CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)] ?? 'warrior' });
     const view = new RaidRenderer(this.gl, sim);
     const bot = new Bot(sim);
     this.view = view;

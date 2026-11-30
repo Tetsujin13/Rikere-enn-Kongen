@@ -50,37 +50,82 @@ export interface HeroModel {
   materials: THREE.MeshStandardMaterial[];
 }
 
-export function createHero(classId: ClassId): HeroModel {
+const ARMOUR_COLORS: Record<ClassId, number> = {
+  warrior: 0x8c3b2e,
+  paladin: 0xe8d9a8,
+  deathknight: 0x2c3440,
+  shaman: 0x2f6aa8,
+  hunter: 0x4c7a3a,
+  rogue: 0x3a3340,
+  druid: 0x7a5a2a,
+  priest: 0xf2f0e8,
+  mage: 0x6a3fb5,
+  warlock: 0x5a1f4a,
+};
+
+export function createHero(classId: ClassId, form: 'caster' | 'bear' | 'cat' = 'caster'): HeroModel {
+  if (form !== 'caster') return createBeast(form);
   const root = new THREE.Group();
-  const ARMOUR: Record<ClassId, THREE.MeshStandardMaterial> = {
-    knight: mat(0x4f7cc4, { metalness: 0.35, roughness: 0.45 }),
-    hunter: mat(0x4c7a3a, { roughness: 0.8 }),
-    barbarian: mat(0x8a4b2a, { roughness: 0.85 }),
-    mage: mat(0x6a3fb5, { roughness: 0.6 }),
-  };
-  const armour = ARMOUR[classId];
+  const armour = mat(ARMOUR_COLORS[classId], classId === 'warrior' || classId === 'paladin' || classId === 'deathknight' ? { metalness: 0.4, roughness: 0.45 } : { roughness: 0.75 });
   const trim = mat(0xf2c14e, { metalness: 0.6, roughness: 0.35 });
   const skin = mat(0xf0c8a0);
   const steel = mat(0xdfe6ee, { metalness: 0.85, roughness: 0.25 });
   const wood = mat(0x8a5a2b, { roughness: 0.7 });
+  const plate = classId === 'warrior' || classId === 'paladin' || classId === 'deathknight';
 
-  const body = mesh(capsule(classId === 'barbarian' ? 0.3 : 0.26, 0.42), armour, 0, 0.55, 0);
+  const body = mesh(capsule(plate ? 0.29 : 0.26, 0.42), armour, 0, 0.55, 0);
   root.add(body);
-  const belt = mesh(geo('belt', () => new THREE.TorusGeometry(0.255, 0.04, 6, 16)), classId === 'knight' || classId === 'mage' ? trim : wood, 0, 0.48, 0);
+  const belt = mesh(geo('belt', () => new THREE.TorusGeometry(0.255, 0.04, 6, 16)), plate || classId === 'mage' || classId === 'priest' ? trim : wood, 0, 0.48, 0);
   belt.rotation.x = Math.PI / 2;
   root.add(belt);
   root.add(mesh(sphere(0.2, 16, 12), skin, 0, 1.05, 0));
+  const helmet = (m: THREE.MeshStandardMaterial) => mesh(geo('helmet', () => new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), m, 0, 1.07, 0);
+  const shield = (color: number) => {
+    const sh = mesh(cyl(0.22, 0.22, 0.05, 16), mat(color), -0.3, 0.6, 0.05);
+    sh.rotation.z = Math.PI / 2;
+    root.add(sh, mesh(sphere(0.06, 8, 6), trim, -0.34, 0.6, 0.05));
+  };
+  const staff = (orbColor: number) => {
+    const st = mesh(cyl(0.03, 0.04, 1.1, 8), wood, 0, 0.1, 0);
+    const orb = mesh(sphere(0.1, 12, 10), mat(orbColor, { emissive: orbColor, emissiveIntensity: 1.1 }), 0, 0.7, 0, false);
+    weaponPivot.add(st, orb);
+  };
 
   const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0.3, 0.65, 0.02);
   switch (classId) {
-    case 'knight': {
-      const helmet = mesh(geo('helmet', () => new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), steel, 0, 1.07, 0);
-      root.add(helmet, mesh(cone(0.06, 0.25), mat(0xd94a3d), 0, 1.33, -0.05));
-      const shield = mesh(cyl(0.22, 0.22, 0.05, 16), mat(0x8c3b2e), -0.3, 0.6, 0.05);
-      shield.rotation.z = Math.PI / 2;
-      root.add(shield, mesh(sphere(0.06, 8, 6), trim, -0.34, 0.6, 0.05));
-      weaponPivot.position.set(0.3, 0.65, 0);
+    case 'warrior': {
+      root.add(helmet(steel), mesh(cone(0.06, 0.25), mat(0xd94a3d), 0, 1.33, -0.05));
+      shield(0x6a2a20);
       weaponPivot.add(mesh(box(0.07, 0.04, 0.75), steel, 0, 0, 0.45), mesh(box(0.22, 0.05, 0.05), trim, 0, 0, 0.08));
+      break;
+    }
+    case 'paladin': {
+      root.add(helmet(trim));
+      shield(0x2f5aa8);
+      const handle = mesh(cyl(0.035, 0.035, 0.7, 8), wood, 0, 0, 0.3);
+      handle.rotation.x = Math.PI / 2;
+      weaponPivot.add(handle, mesh(box(0.22, 0.2, 0.3), mat(0xc9c9c9, { metalness: 0.8 }), 0, 0, 0.7));
+      break;
+    }
+    case 'deathknight': {
+      const hornMat = mat(0x9fe0ff, { emissive: 0x2a8ac0, emissiveIntensity: 0.6 });
+      const hornL = mesh(cone(0.05, 0.28, 8), hornMat, -0.2, 1.22, 0);
+      hornL.rotation.z = 0.7;
+      const hornR = mesh(cone(0.05, 0.28, 8), hornMat, 0.2, 1.22, 0);
+      hornR.rotation.z = -0.7;
+      root.add(helmet(mat(0x3a3f4a, { metalness: 0.7 })), hornL, hornR);
+      weaponPivot.add(mesh(box(0.09, 0.04, 0.95), mat(0x9fe0ff, { emissive: 0x3aa0e0, emissiveIntensity: 0.8 }), 0, 0, 0.55), mesh(box(0.25, 0.05, 0.05), steel, 0, 0, 0.08));
+      break;
+    }
+    case 'shaman': {
+      root.add(mesh(sphere(0.13, 10, 8), mat(0x6a4a2a), 0, 0.93, 0.12));
+      const mask = mesh(box(0.3, 0.12, 0.05), mat(0xd8b070), 0, 1.12, 0.19);
+      root.add(mask);
+      shield(0x7a5a2a);
+      const handle = mesh(cyl(0.035, 0.035, 0.8, 8), wood, 0, 0, 0.35);
+      handle.rotation.x = Math.PI / 2;
+      weaponPivot.add(handle, mesh(box(0.05, 0.3, 0.22), steel, 0, 0.1, 0.72));
       break;
     }
     case 'hunter': {
@@ -94,34 +139,107 @@ export function createHero(classId: ClassId): HeroModel {
       weaponPivot.add(bow, mesh(box(0.01, 0.76, 0.01), mat(0xeeeeee), -0.0, 0, 0, false));
       break;
     }
-    case 'barbarian': {
-      // Horned helmet and a beard that has seen things.
-      const helmet = mesh(geo('helmet', () => new THREE.SphereGeometry(0.215, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mat(0x9a9a9a, { metalness: 0.6 }), 0, 1.07, 0);
-      const hornMat = mat(0xeee2c8);
-      const hornL = mesh(cone(0.05, 0.28, 8), hornMat, -0.22, 1.22, 0);
-      hornL.rotation.z = 0.9;
-      const hornR = mesh(cone(0.05, 0.28, 8), hornMat, 0.22, 1.22, 0);
-      hornR.rotation.z = -0.9;
-      root.add(helmet, hornL, hornR, mesh(sphere(0.13, 10, 8), mat(0xc0702a), 0, 0.93, 0.12));
-      weaponPivot.position.set(0.32, 0.7, 0);
-      const handle = mesh(cyl(0.035, 0.035, 1.0, 8), wood, 0, 0, 0.45);
-      handle.rotation.x = Math.PI / 2;
-      weaponPivot.add(handle, mesh(box(0.06, 0.38, 0.26), steel, 0, 0.12, 0.85));
+    case 'rogue': {
+      root.add(mesh(cone(0.24, 0.3, 12), mat(0x2a2530), 0, 1.2, -0.03), mesh(box(0.32, 0.08, 0.05), mat(0x111111), 0, 1.02, 0.18));
+      weaponPivot.add(mesh(box(0.05, 0.03, 0.38), steel, 0, 0, 0.25));
+      const off = mesh(box(0.05, 0.03, 0.38), steel, -0.6, 0, 0.25);
+      weaponPivot.add(off);
+      break;
+    }
+    case 'druid': {
+      const antlerMat = mat(0xd8c8a0);
+      const aL = mesh(cone(0.03, 0.3, 6), antlerMat, -0.12, 1.3, 0);
+      aL.rotation.z = 0.5;
+      const aR = mesh(cone(0.03, 0.3, 6), antlerMat, 0.12, 1.3, 0);
+      aR.rotation.z = -0.5;
+      root.add(aL, aR, mesh(sphere(0.12, 10, 8), mat(0x8a6a3a), 0, 0.93, 0.12));
+      staff(0x7dff6a);
+      break;
+    }
+    case 'priest': {
+      root.add(mesh(cyl(0.2, 0.24, 0.08, 16), trim, 0, 1.24, 0));
+      weaponPivot.add(mesh(cyl(0.025, 0.03, 0.8, 8), trim, 0, 0.1, 0), mesh(sphere(0.09, 12, 10), mat(0xfff0a0, { emissive: 0xffe060, emissiveIntensity: 1.2 }), 0, 0.55, 0, false));
       break;
     }
     case 'mage': {
       const hat = mesh(cone(0.26, 0.55, 14), mat(0x4b2a8a), 0, 1.42, 0);
       const brim = mesh(cyl(0.34, 0.34, 0.03, 18), mat(0x4b2a8a), 0, 1.18, 0);
       root.add(hat, brim, mesh(sphere(0.12, 10, 8), mat(0xe8e8f0), 0, 0.93, 0.12));
-      weaponPivot.position.set(0.3, 0.65, 0.05);
-      const staff = mesh(cyl(0.03, 0.04, 1.1, 8), wood, 0, 0.1, 0);
-      const orb = mesh(sphere(0.1, 12, 10), mat(0x8fd0ff, { emissive: 0x4fa8ff, emissiveIntensity: 1.2 }), 0, 0.7, 0, false);
-      weaponPivot.add(staff, orb);
+      weaponPivot.add(mesh(cyl(0.02, 0.025, 0.55, 8), wood, 0, 0.05, 0), mesh(sphere(0.06, 10, 8), mat(0x8fd0ff, { emissive: 0x4fa8ff, emissiveIntensity: 1.2 }), 0, 0.35, 0, false));
+      break;
+    }
+    case 'warlock': {
+      const hood = mesh(cone(0.27, 0.45, 12), mat(0x3a0f30), 0, 1.25, -0.02);
+      root.add(hood, mesh(sphere(0.04, 6, 6), mat(0x9aff6a, { emissive: 0x6aff3a, emissiveIntensity: 1.5 }), -0.07, 1.06, 0.18, false), mesh(sphere(0.04, 6, 6), mat(0x9aff6a, { emissive: 0x6aff3a, emissiveIntensity: 1.5 }), 0.07, 1.06, 0.18, false));
+      weaponPivot.position.set(0.28, 0.7, 0.2);
+      weaponPivot.add(mesh(box(0.26, 0.06, 0.32), mat(0x2a1a1a), 0, 0, 0), mesh(box(0.2, 0.065, 0.26), mat(0x9a4fd8, { emissive: 0x5a1f9a, emissiveIntensity: 0.6 }), 0, 0, 0, false));
       break;
     }
   }
   root.add(weaponPivot);
   return { root, weaponPivot, body, materials: [armour, skin] };
+}
+
+/** Druid shapes: a big brown bear or a lean black cat. */
+function createBeast(form: 'bear' | 'cat'): HeroModel {
+  const root = new THREE.Group();
+  const bear = form === 'bear';
+  const fur = mat(bear ? 0x6a4422 : 0x2a2a30, { roughness: 0.9 });
+  const body = mesh(capsule(bear ? 0.34 : 0.22, bear ? 0.5 : 0.55), fur, 0, bear ? 0.45 : 0.32, 0);
+  body.rotation.x = Math.PI / 2;
+  root.add(body);
+  const head = mesh(sphere(bear ? 0.24 : 0.17, 12, 10), fur, 0, bear ? 0.6 : 0.45, bear ? 0.52 : 0.45);
+  root.add(head);
+  const ear = (x: number) => mesh(bear ? sphere(0.07, 8, 6) : cone(0.06, 0.14, 6), fur, x, bear ? 0.82 : 0.62, bear ? 0.5 : 0.45);
+  root.add(ear(-0.12), ear(0.12));
+  const eyes = mat(bear ? 0x222222 : 0xf2d14e, bear ? {} : { emissive: 0xc0a020, emissiveIntensity: 0.8 });
+  root.add(mesh(sphere(0.03, 6, 6), eyes, -0.07, bear ? 0.66 : 0.5, bear ? 0.74 : 0.6, false), mesh(sphere(0.03, 6, 6), eyes, 0.07, bear ? 0.66 : 0.5, bear ? 0.74 : 0.6, false));
+  for (const [x, z] of [
+    [-0.18, 0.3],
+    [0.18, 0.3],
+    [-0.18, -0.3],
+    [0.18, -0.3],
+  ] as const) root.add(mesh(cyl(bear ? 0.08 : 0.05, bear ? 0.08 : 0.05, bear ? 0.3 : 0.25, 8), fur, x, bear ? 0.15 : 0.12, z));
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0, 0.5, 0.5);
+  root.add(weaponPivot);
+  return { root, weaponPivot, body, materials: [fur] };
+}
+
+/** Pets, totems and summons. */
+export function createAlly(look: string): THREE.Group {
+  const root = new THREE.Group();
+  switch (look) {
+    case 'totem': {
+      root.add(mesh(cyl(0.12, 0.15, 0.7, 8), mat(0x8a5a2b), 0, 0.35, 0), mesh(box(0.3, 0.18, 0.18), mat(0xd94a3d), 0, 0.62, 0.02), mesh(sphere(0.05, 6, 6), mat(0xf2d14e, { emissive: 0xc0a020, emissiveIntensity: 1 }), 0, 0.8, 0.1, false));
+      break;
+    }
+    case 'wolf':
+    case 'ghoul': {
+      const fur = mat(look === 'wolf' ? 0x7a7a80 : 0x6a7a5a, { roughness: 0.9 });
+      const b = mesh(capsule(0.16, 0.4), fur, 0, 0.3, 0);
+      b.rotation.x = Math.PI / 2;
+      root.add(b, mesh(sphere(0.14, 10, 8), fur, 0, 0.4, 0.35));
+      break;
+    }
+    case 'imp': {
+      root.add(mesh(capsule(0.14, 0.2), mat(0xc0402a), 0, 0.4, 0), mesh(sphere(0.13, 10, 8), mat(0xd04a30), 0, 0.68, 0), mesh(cone(0.03, 0.12, 6), mat(0x222222), -0.07, 0.82, 0), mesh(cone(0.03, 0.12, 6), mat(0x222222), 0.07, 0.82, 0));
+      break;
+    }
+    case 'treant': {
+      root.add(mesh(cyl(0.14, 0.2, 0.9, 8), mat(0x6a4a2a), 0, 0.45, 0), mesh(sphere(0.32, 10, 8), mat(0x3d8a3a), 0, 1.0, 0));
+      break;
+    }
+    case 'elemental': {
+      root.add(mesh(sphere(0.32, 12, 10), mat(0x5a9ad8, { emissive: 0x2a5aa8, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 }), 0, 0.6, 0));
+      break;
+    }
+    default: {
+      root.add(mesh(sphere(0.25, 12, 10), mat(0xd8d0ff, { emissive: 0x8a7ad8, emissiveIntensity: 0.9, transparent: true, opacity: 0.7 }), 0, 0.6, 0, false));
+      break;
+    }
+  }
+  return root;
 }
 
 /** The wandering merchant: a little gnome with a big backpack. */
@@ -606,6 +724,14 @@ export function createProjectile(kind: 'arrow' | 'bolt' | 'fireball' | 'trap_arr
   tip.rotation.x = Math.PI / 2;
   const feather = mesh(box(0.1, 0.01, 0.12), mat(kind === 'arrow' ? 0x4c7a3a : 0xd93a2b), 0, 0, -0.25, false);
   g.add(shaft, tip, feather);
+  return g;
+}
+
+/** A glowing ball of magic in a school's colour. */
+export function createSpellOrb(color: number): THREE.Object3D {
+  const g = new THREE.Group();
+  g.add(mesh(sphere(0.13, 12, 10), mat(color, { emissive: color, emissiveIntensity: 2.2 }), 0, 0, 0, false));
+  g.add(mesh(sphere(0.24, 12, 10), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false }), 0, 0, 0, false));
   return g;
 }
 

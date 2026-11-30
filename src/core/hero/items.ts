@@ -141,11 +141,18 @@ const SUFFIXES: Record<Rarity, string[]> = {
 };
 
 /** Starter weapons: the class comes with the weapon. */
-export const STARTER_WEAPONS: Record<ClassId, Omit<Item, 'uid'>> = {
-  knight: { base: 'w_sword', name: 'Treningssverd og skjold', slot: 'weapon', level: 1, rarity: 'common', mods: {}, teaches: ['whirl', 'shield_bash', 'lunge'], classId: 'knight' },
-  hunter: { base: 'w_bow', name: 'Jaktbue', slot: 'weapon', level: 1, rarity: 'common', mods: {}, teaches: ['multishot', 'piercing_shot', 'snare_shot'], classId: 'hunter' },
-  barbarian: { base: 'w_axe', name: 'Vedøks', slot: 'weapon', level: 1, rarity: 'common', mods: {}, teaches: ['quake', 'charge', 'blood_rage'], classId: 'barbarian' },
-  mage: { base: 'w_staff', name: 'Bjørkestav', slot: 'weapon', level: 1, rarity: 'common', mods: {}, teaches: ['fireball', 'frost_ring', 'arcane_fan'], classId: 'mage' },
+/** Each class's starter weapon (tier 1 of its forge tree). */
+export const STARTER_BASES: Record<ClassId, string> = {
+  warrior: 'w_sword',
+  paladin: 'w_hammer',
+  deathknight: 'w_runeblade',
+  shaman: 'w_axe',
+  hunter: 'w_bow',
+  rogue: 'w_daggers',
+  druid: 'w_nature',
+  priest: 'w_sceptre',
+  mage: 'w_staff',
+  warlock: 'w_grimoire',
 };
 
 function pick<T>(rng: Rng, items: readonly T[]): T {

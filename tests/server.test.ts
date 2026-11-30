@@ -143,9 +143,9 @@ class MemoryDb implements GameDb {
 
 function setup() {
   const db = new MemoryDb();
-  db.players.set('anna', { id: 'anna', accountId: 'acc1', name: 'Anna', profileType: 'standard', classId: 'knight' });
+  db.players.set('anna', { id: 'anna', accountId: 'acc1', name: 'Anna', profileType: 'standard', classId: 'warrior' });
   db.players.set('bo', { id: 'bo', accountId: 'acc2', name: 'Bo', profileType: 'junior', classId: 'hunter' });
-  db.players.set('cy', { id: 'cy', accountId: 'acc3', name: 'Cy', profileType: 'standard', classId: 'knight' });
+  db.players.set('cy', { id: 'cy', accountId: 'acc3', name: 'Cy', profileType: 'standard', classId: 'warrior' });
   for (const id of ['anna', 'bo', 'cy']) db.eco.set(id, { gold: 1000, crowns: 0, heartLevel: 1, unlocks: [...STARTER_UNLOCKS], mineCollectedAt: db.clock, shieldUntil: null, imported: false, xp: 0, dualSpec: false });
   for (const id of ['anna', 'bo', 'cy']) db.towns.set(id, { materials: {}, plans: [], smithyLevel: 1, forgeCounter: 0 });
   for (const id of ['anna', 'bo', 'cy']) db.castles.set(id, { playerId: id, data: starterCastle(id, `${id}borg`), version: 1, validation: null });
@@ -155,7 +155,7 @@ function setup() {
 }
 
 /** Plays like a client: the bot drives the sim, inputs are recorded. */
-function play(castle: RaidSim['castle'], seed: number, profile: 'junior' | 'standard', classId: 'knight' | 'hunter' | 'barbarian' | 'mage', timeLimitSeconds?: number, loadouts?: Loadout[]) {
+function play(castle: RaidSim['castle'], seed: number, profile: 'junior' | 'standard', classId: 'warrior' | 'hunter' | 'shaman' | 'mage', timeLimitSeconds?: number, loadouts?: Loadout[]) {
   const sim = new RaidSim(castle, { seed, profile, classId, ...(timeLimitSeconds ? { timeLimitSeconds } : {}), ...(loadouts ? { loadouts } : {}) });
   const bot = new Bot(sim);
   const inputs: TickInput[] = [];
@@ -169,7 +169,7 @@ function play(castle: RaidSim['castle'], seed: number, profile: 'junior' | 'stan
 
 describe('server raids', () => {
   it('round-trips recorded inputs', () => {
-    const { inputs } = play(starterCastle('x', 'x'), 3, 'standard', 'knight', 300);
+    const { inputs } = play(starterCastle('x', 'x'), 3, 'standard', 'warrior', 300);
     expect(decodeInputs(encodeInputs(inputs))).toEqual(inputs);
   });
 
@@ -177,7 +177,7 @@ describe('server raids', () => {
     const db = setup();
     const v = await startRaid(db, 'acc1', { playerId: 'anna', validate: true }, db.clock, () => 42);
     expect(v.mode).toBe('validate');
-    const run = play(v.castle, v.seed, 'standard', 'knight', v.timeLimitSeconds!);
+    const run = play(v.castle, v.seed, 'standard', 'warrior', v.timeLimitSeconds!);
     db.clock += (run.sim.tick * 1000) / TICK_RATE;
     const done = await finishRaid(db, 'acc1', { raidId: v.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
     expect(done.status).toBe('finished');
@@ -204,7 +204,7 @@ describe('server raids', () => {
     db.castles.set('anna', { ...db.castles.get('anna')!, validation: { castleVersion: 1, structureHash: '', bpAtValidation: 99, targetTimeMs: 60_000, sleepingPlacementIds: [] } });
     // structureHash must match to be live: compute via a real validation instead.
     const v = await startRaid(db, 'acc1', { playerId: 'anna', validate: true }, db.clock, () => 5);
-    const run = play(v.castle, v.seed, 'standard', 'knight', 300);
+    const run = play(v.castle, v.seed, 'standard', 'warrior', 300);
     db.clock += 200_000;
     await finishRaid(db, 'acc1', { raidId: v.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
     for (let i = 0; i < 3; i++) await startRaid(db, 'acc2', { playerId: 'bo', ownerId: 'anna' }, db.clock, () => i);
@@ -215,13 +215,13 @@ describe('server raids', () => {
     const db = setup();
     const day = new Date(db.clock).toISOString().slice(0, 10);
     const a = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0) }, db.clock, () => 3);
-    const run = play(a.castle, a.seed, 'standard', 'knight');
+    const run = play(a.castle, a.seed, 'standard', 'warrior');
     const half = encodeInputs(run.inputs.slice(0, 100));
     db.clock += 60_000;
     expect((await finishRaid(db, 'acc1', { raidId: a.raidId, inputs: half }, db.clock)).status).toBe('abandoned');
 
     const b = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0) }, db.clock, () => 3);
-    const fast = play(b.castle, b.seed, 'standard', 'knight');
+    const fast = play(b.castle, b.seed, 'standard', 'warrior');
     await expect(finishRaid(db, 'acc1', { raidId: b.raidId, inputs: encodeInputs(fast.inputs) }, db.clock + 1000)).rejects.toMatchObject({ code: 'bad-replay' });
     expect(db.raids.get(b.raidId)!.status).toBe('rejected');
   });
@@ -229,7 +229,7 @@ describe('server raids', () => {
   it('pays plunder: the owner loses half, gets a shield, and the raider gets crowns', async () => {
     const db = setup();
     const v = await startRaid(db, 'acc1', { playerId: 'anna', validate: true }, db.clock, () => 5);
-    const run = play(v.castle, v.seed, 'standard', 'knight', 300);
+    const run = play(v.castle, v.seed, 'standard', 'warrior', 300);
     db.clock += 200_000;
     await finishRaid(db, 'acc1', { raidId: v.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
     expect(db.eco.get('anna')!.gold).toBe(1000); // validation pays nothing
@@ -257,7 +257,7 @@ describe('server raids', () => {
     const golds: number[] = [];
     for (let i = 0; i < 4; i++) {
       const a = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: key }, db.clock, () => 3);
-      const run = play(a.castle, a.seed, 'standard', 'knight');
+      const run = play(a.castle, a.seed, 'standard', 'warrior');
       db.clock += 200_000;
       const res = await finishRaid(db, 'acc1', { raidId: a.raidId, inputs: encodeInputs(run.inputs) }, db.clock);
       golds.push(res.gold - (i < 3 ? res.outcome!.roomGold : 0));
@@ -312,25 +312,25 @@ describe('server raids', () => {
   it('rejects forged heroes and unpaid dual spec', async () => {
     const db = setup();
     const day = new Date(db.clock).toISOString().slice(0, 10);
-    const forged = newHero('knight');
+    const forged = newHero('warrior');
     forged.items.push({ uid: 'x1', base: 'ring', name: 'Juksering', slot: 'ring', level: 1, rarity: 'common', mods: { damage: 5 }, teaches: [] });
     await expect(startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: forged }, db.clock, () => 3)).rejects.toMatchObject({ code: 'invalid' });
-    const dual = newHero('knight');
+    const dual = newHero('warrior');
     dual.dualSpec = true;
-    dual.specs.push({ equipment: { weapon: 'w-hunter' }, abilities: { attack: ['multishot'], spell: [], skill: [], trait: [] } });
+    dual.specs.push({ equipment: { weapon: 'w-hunter' }, abilities: { skill: [], trait: [] }, talents: {}, bars: {} });
     const t = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: dual }, db.clock, () => 3);
     expect(t.loadouts).toHaveLength(1); // not paid for
     await economyAction(db, 'acc1', { playerId: 'anna', action: 'buy-dual-spec' }, db.clock);
     const t2 = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 0), hero: dual }, db.clock, () => 3);
-    expect(t2.loadouts.map((l) => l.classId)).toEqual(['knight', 'hunter']);
+    expect(t2.loadouts.map((l) => l.classId)).toEqual(['warrior', 'hunter']);
   });
 
   it('forges, sells only ledger items, and sells shop stock', async () => {
     const db = setup();
     const node = WEAPON_NODES.k_iron!;
-    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-warrior' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
     db.towns.set('anna', { ...db.towns.get('anna')!, materials: { ...node.materials } });
-    const forged = await townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-knight' }, db.clock);
+    const forged = await townAction(db, 'acc1', { playerId: 'anna', action: 'forge', nodeId: 'k_iron', fromUid: 'w-warrior' }, db.clock);
     expect(forged.item?.base).toBe('k_iron');
     expect(forged.economy.gold).toBe(1000 - node.gold);
     expect(forged.town.materials.scrap).toBe(0);
@@ -367,15 +367,15 @@ describe('server raids', () => {
     const day = new Date(db.clock).toISOString().slice(0, 10);
     const q = dailyQuests(day)[0]!;
     const before = db.eco.get('anna')!.gold;
-    const r = await townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: q.key, classId: 'knight' }, db.clock);
+    const r = await townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: q.key, classId: 'warrior' }, db.clock);
     expect(r.economy.gold).toBe(before + (q.def.reward.gold ?? 0));
-    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: q.key, classId: 'knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
-    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: 'd:1999-01-01:d_wins', classId: 'knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: q.key, classId: 'warrior' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: 'd:1999-01-01:d_wins', classId: 'warrior' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
     // Story: chapter 4 can't be claimed before 1–3.
-    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: `s:${STORY[3]!.id}`, classId: 'knight' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
-    for (const ch of STORY.slice(0, 4)) await townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: `s:${ch.id}`, classId: 'knight' }, db.clock);
+    await expect(townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: `s:${STORY[3]!.id}`, classId: 'warrior' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    for (const ch of STORY.slice(0, 4)) await townAction(db, 'acc1', { playerId: 'anna', action: 'claim-quest', key: `s:${ch.id}`, classId: 'warrior' }, db.clock);
     // Chapter 4 gives a tier 2 weapon, in the ledger.
     const w = [...db.ledger.get('anna')!.values()].find((i) => i.slot === 'weapon');
-    expect(w?.classId).toBe('knight');
+    expect(w?.classId).toBe('warrior');
   });
 });

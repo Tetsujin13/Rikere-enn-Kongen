@@ -1,23 +1,26 @@
 // Turns keyboard, mouse and touch into one TickInput per simulation tick.
-// PC: WASD/arrows to move, mouse to aim, left click or J to attack,
-// 1–5 for abilities (E or right click = 1), Space/Shift to dash, Q to drink, X to swap spec.
-// Tablet: virtual joystick on the left, Slag / Evne / Dash / Drikk on the right;
-// attacks and skills aim automatically at the nearest monster in front of you.
+// WoW-style: pick a target (click it, or Tab through the nearest), start
+// auto-attacking (F, right click, or clicking an enemy), cast with 1–0.
+// WASD/arrows move (and break casts), Space/Shift dash, Q drink, X swap spec,
+// Esc clears the target. Tablet: joystick left; Mål / Angrip / Dash / Drikk
+// and the action bar on the right.
 
+import { MONSTERS } from '../core/content';
+import { encodeTarget, nearestEnemy, targetableTrap } from '../core/sim/combat';
 import { makeInput, type TickInput } from '../core/sim/input';
 import type { RaidSim } from '../core/sim/raidSim';
+import type { TargetRef } from '../core/sim/state';
 
 export interface AimSource {
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null;
 }
 
-/** Auto-aim reach on touch screens: short for melee, long for the bow. */
-const autoAimRange = (sim: RaidSim) => (sim.hero.classId === 'hunter' ? 8 : 3);
+/** How far Tab looks for targets. */
+const TAB_RANGE = 14;
 
 export class Controls {
   private keys = new Set<string>();
   private mouse: { x: number; y: number } | null = null;
-  private mouseDown = false;
   /** Presses are latched until the next tick consumes them, so quick taps are never lost. */
   private attackLatched = false;
   private dashLatched = false;
@@ -25,6 +28,9 @@ export class Controls {
   private abilityLatched = 0;
   private swapLatched = false;
   private potionLatched = false;
+  private tabLatched = false;
+  private clearLatched = false;
+  private clickLatched: { x: number; y: number; attack: boolean } | null = null;
   private stick = { active: false, id: -1, cx: 0, cy: 0, x: 0, y: 0 };
   private touchAttack = false;
   private usingTouch = false;
@@ -38,7 +44,6 @@ export class Controls {
     this.listen(window, 'keyup', (e) => this.onKey(e as KeyboardEvent, false));
     this.listen(window, 'blur', () => {
       this.keys.clear();
-      this.mouseDown = false;
     });
     this.listen(canvas, 'mousemove', (e) => {
       const m = e as MouseEvent;
@@ -46,13 +51,11 @@ export class Controls {
       this.usingTouch = false;
     });
     this.listen(canvas, 'mousedown', (e) => {
-      const b = (e as MouseEvent).button;
-      if (b === 2) this.skillLatched = true;
-      if (b !== 0) return;
-      this.mouseDown = true;
-      this.attackLatched = true;
+      const m = e as MouseEvent;
+      if (m.button !== 0 && m.button !== 2) return;
+      // Clicking picks what's under the cursor; clicking an enemy also attacks it.
+      this.clickLatched = { x: m.clientX, y: m.clientY, attack: true };
     });
-    this.listen(window, 'mouseup', () => (this.mouseDown = false));
     this.listen(canvas, 'contextmenu', (e) => e.preventDefault());
     this.setupTouch();
   }
@@ -74,18 +77,41 @@ export class Controls {
       my = this.stick.y;
     }
 
-    const attack = this.attackLatched || this.mouseDown || this.keys.has('KeyJ') || this.touchAttack;
+    let attack = this.attackLatched || this.touchAttack;
     const dash = this.dashLatched;
     const skill = this.skillLatched;
     const potion = this.potionLatched;
     const ability = this.abilityLatched;
     const swap = this.swapLatched;
+    let target = 0;
+    if (this.clearLatched) target = 255;
+    if (this.tabLatched) {
+      const next = this.cycleTarget(sim);
+      if (next) target = encodeTarget(next);
+    }
+    if (this.clickLatched) {
+      const p = this.aim.screenToWorld(this.clickLatched.x, this.clickLatched.y);
+      const picked = p ? this.pickAt(sim, p.x, p.y) : null;
+      if (picked) {
+        target = encodeTarget(picked);
+        if (this.clickLatched.attack && picked.kind === 'monster') attack = true;
+        if (picked.kind === 'trap') attack = true;
+      }
+    }
+    // A spell with nothing selected: take the nearest enemy (like WoW's auto-target).
+    if ((ability > 0 || skill) && !sim.hero.target && target === 0) {
+      const near = nearestEnemy(sim, 10);
+      if (near) target = encodeTarget(near);
+    }
     this.attackLatched = false;
     this.dashLatched = false;
     this.skillLatched = false;
     this.potionLatched = false;
     this.abilityLatched = 0;
     this.swapLatched = false;
+    this.tabLatched = false;
+    this.clearLatched = false;
+    this.clickLatched = null;
 
     let ax = 0;
     let ay = 0;
@@ -96,35 +122,41 @@ export class Controls {
         ax = p.x - h.x;
         ay = p.y - h.y;
       }
-    } else if (attack || skill || ability > 0) {
-      const target = this.autoAim(sim, mx, my);
-      if (target) {
-        ax = target.x - h.x;
-        ay = target.y - h.y;
-      }
     }
-    return makeInput(mx, my, ax, ay, { attack, skill, dash, potion, ability, swap });
+    return makeInput(mx, my, ax, ay, { attack, skill, dash, potion, ability, swap, target });
   }
 
-  /** Nearest living monster within reach, preferring those in front. */
-  private autoAim(sim: RaidSim, mx: number, my: number): { x: number; y: number } | null {
+  /** Tab: the next enemy by distance (nearest first), skipping the current target. */
+  private cycleTarget(sim: RaidSim): TargetRef | null {
     const h = sim.hero;
-    const len = Math.hypot(mx, my);
-    const fx = len > 0.1 ? mx / len : h.fx;
-    const fy = len > 0.1 ? my / len : h.fy;
-    let best: { x: number; y: number } | null = null;
-    let bestScore = Infinity;
+    const list = sim.monsters
+      .filter((m) => m.mode !== 'dead' && !m.reserve && m.mode !== 'dormant' && Math.hypot(m.x - h.x, m.y - h.y) <= TAB_RANGE + MONSTERS[m.type].radius)
+      .map((m) => ({ id: m.id, d: Math.hypot(m.x - h.x, m.y - h.y) - (m.aware ? 2 : 0) }))
+      .sort((a, b) => a.d - b.d);
+    if (list.length === 0) return null;
+    const cur = h.target?.kind === 'monster' ? list.findIndex((x) => x.id === h.target!.id) : -1;
+    return { kind: 'monster', id: list[(cur + 1) % list.length]!.id };
+  }
+
+  /** The monster (or breakable trap) closest to a clicked point. */
+  private pickAt(sim: RaidSim, x: number, y: number): TargetRef | null {
+    let best: TargetRef | null = null;
+    let bestD = Infinity;
     for (const m of sim.monsters) {
-      if (m.mode === 'dead') continue;
-      const dx = m.x - h.x;
-      const dy = m.y - h.y;
-      const d = Math.hypot(dx, dy);
-      if (d > autoAimRange(sim) || m.mode === 'dormant') continue;
-      const facing = d > 0 ? (dx * fx + dy * fy) / d : 1;
-      const score = d - facing * 1.2;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { x: m.x, y: m.y };
+      if (m.mode === 'dead' || m.reserve) continue;
+      const d = Math.hypot(m.x - x, m.y - y) - MONSTERS[m.type].radius;
+      if (d < 0.9 && d < bestD) {
+        bestD = d;
+        best = { kind: 'monster', id: m.id };
+      }
+    }
+    if (best) return best;
+    for (const t of sim.traps) {
+      if (!targetableTrap(t)) continue;
+      const d = Math.hypot(t.tx + 0.5 - x, t.ty + 0.5 - y);
+      if (d < 0.9 && d < bestD) {
+        bestD = d;
+        best = { kind: 'trap', id: t.id };
       }
     }
     return best;
@@ -135,14 +167,19 @@ export class Controls {
       if (!e.repeat) this.dashLatched = true;
       e.preventDefault();
     }
-    if (down && e.code === 'KeyJ' && !e.repeat) this.attackLatched = true;
-    if (down && (e.code === 'KeyE' || e.code === 'KeyK') && !e.repeat) this.skillLatched = true;
+    if (down && (e.code === 'KeyF' || e.code === 'KeyJ') && !e.repeat) this.attackLatched = true;
     if (down && (e.code === 'KeyQ' || e.code === 'KeyR') && !e.repeat) this.potionLatched = true;
-    if (down && !e.repeat && /^Digit[1-5]$/.test(e.code)) this.abilityLatched = Number(e.code.slice(5));
-    if (down && !e.repeat && (e.code === 'KeyX' || e.code === 'Tab')) {
-      this.swapLatched = true;
+    if (down && /^Digit[0-9]$/.test(e.code)) {
+      // Holding a key keeps pressing it (and the engine queues it near the end of the GCD).
+      const n = Number(e.code.slice(5));
+      this.abilityLatched = n === 0 ? 10 : n;
+    }
+    if (down && !e.repeat && e.code === 'Tab') {
+      this.tabLatched = true;
       e.preventDefault();
     }
+    if (down && !e.repeat && e.code === 'Escape') this.clearLatched = true;
+    if (down && !e.repeat && e.code === 'KeyX') this.swapLatched = true;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -153,6 +190,7 @@ export class Controls {
     const base = document.getElementById('stick-base');
     const knob = document.getElementById('stick-knob');
     const attackBtn = document.getElementById('btn-attack');
+    const targetBtn = document.getElementById('btn-target');
     const dashBtn = document.getElementById('btn-dash');
     const potionBtn = document.getElementById('btn-potion');
     const controls = document.getElementById('touch-controls');
@@ -217,6 +255,12 @@ export class Controls {
     this.listen(attackBtn, 'pointerup', endAttack);
     this.listen(attackBtn, 'pointercancel', endAttack);
     this.listen(attackBtn, 'pointerleave', endAttack);
+    if (targetBtn) {
+      this.listen(targetBtn, 'pointerdown', (e) => {
+        e.preventDefault();
+        this.tabLatched = true;
+      });
+    }
     this.listen(dashBtn, 'pointerdown', (e) => {
       e.preventDefault();
       this.dashLatched = true;

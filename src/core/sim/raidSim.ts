@@ -11,14 +11,14 @@ import { computeStars, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResul
 import type { Castle, ClassId, MonsterId, ProfileType } from '../types';
 import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
 import { stepHero } from './heroLogic';
-import { stepStrikes } from './abilityLogic';
+import { absorbDamage, newResources, onHeroHurt, stepAllies, stepDots, stepStrikes } from './combat';
 import type { TickInput } from './input';
 import { stepMonsters } from './monsterLogic';
 import { stepProjectiles } from './projectileLogic';
-import type { GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+import type { AllyState, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 import { initTrap, stepTraps } from './trapLogic';
 
-export type { GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
+export type { AllyState, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 
 export interface RaidOptions {
   seed: number;
@@ -74,6 +74,9 @@ export class RaidSim {
   private specsUsed = new Set<number>([0]);
   private leftRoomAt = new Map<number, number>();
   strikes: GroundStrike[] = [];
+  /** Pets, totems and summons. */
+  allies: AllyState[] = [];
+  nextAllyId = 1;
   /** The wandering merchant, if he's visiting this castle. */
   merchant: { x: number; y: number; met: boolean } | null = null;
   hero: HeroState;
@@ -103,7 +106,7 @@ export class RaidSim {
     this.grid = { width, height, walk: this.baseWalk.slice(), sight: sightMask(this.map.tiles) };
     this.blockerAt = new Int16Array(width * height);
 
-    const loadouts = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? 'knight')];
+    const loadouts = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? 'warrior')];
     const lo = loadouts[0] as Loadout;
     const start = options.startRoom !== undefined ? this.roomStart(options.startRoom) : this.map.heroStart;
     this.hero = {
@@ -114,19 +117,28 @@ export class RaidSim {
       fy: -1,
       hp: lo.stats.maxHp,
       maxHp: lo.stats.maxHp,
-      attackCooldown: 0,
       swingTicks: 0,
-      whirlTicks: 0,
-      whirlHitsDone: 0,
-      whirl: null,
+      target: null,
+      autoAttack: false,
+      swingTimer: 0,
+      gcd: 0,
+      cooldowns: lo.bar.map(() => 0),
+      cast: null,
+      queued: -1,
+      queuedTicks: 0,
+      res: newResources({ loadout: lo }),
+      form: 'caster',
+      absorb: 0,
+      absorbTicks: 0,
+      hots: [],
       charge: null,
+      whirlTicks: 0,
       loadouts,
       spec: 0,
-      kraft: lo.stats.kraftMax,
-      abilityCooldowns: lo.actives.map(() => 0),
       buffs: [],
       swapTicks: 0,
       lastHurtTick: -1000,
+      lastCombatTick: -1000,
       dashCooldown: 0,
       dashTicks: 0,
       dashX: 0,
@@ -181,6 +193,8 @@ export class RaidSim {
         chargeHit: false,
         reserve: false,
         resetting: false,
+        stunTicks: 0,
+        dots: [],
       };
     };
     this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
@@ -228,6 +242,8 @@ export class RaidSim {
     if (this.status !== 'running') return events;
     this.tick++;
     stepHero(this, input, events);
+    stepAllies(this, events);
+    stepDots(this, events);
     this.refreshFlow();
     stepMonsters(this, events);
     this.separateBodies();
@@ -270,9 +286,12 @@ export class RaidSim {
   stateHash(): number {
     const h = this.hero;
     const parts: (number | string | boolean)[] = [this.tick, this.status, this.deaths, this.roomGold, this.rng.state()];
-    parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.attackCooldown, h.abilityCooldowns.join(','), h.kraft, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+    const r = h.res;
+    parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(','), h.cast?.ticks ?? -1, h.target?.kind ?? '', h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+    parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(','), r.combo, r.shards);
+    for (const a of this.allies) parts.push(a.id, a.x, a.y, a.ticksLeft);
     for (const m of this.monsters) {
-      parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','));
+      parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','), m.stunTicks, m.dots.length);
     }
     for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
     for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
@@ -364,6 +383,12 @@ export class RaidSim {
     const armor = this.heroArmor();
     if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
     h.lastHurtTick = this.tick;
+    onHeroHurt(this, amount, events);
+    amount = Math.round(absorbDamage(this, amount, events));
+    if (amount <= 0) {
+      h.invulnerableTicks = ticks(HURT_INVULNERABLE);
+      return true;
+    }
     if (h.swapTicks > 0) {
       h.swapTicks = 0;
       events.push({ type: 'swapInterrupted' });
@@ -376,10 +401,15 @@ export class RaidSim {
       h.respawnTicks = ticks(RULES.respawnDelaySeconds);
       h.dashTicks = 0;
       h.whirlTicks = 0;
-      h.whirl = null;
       h.charge = null;
+      h.cast = null;
+      h.queued = -1;
       h.rootTicks = 0;
       h.buffs = [];
+      h.hots = [];
+      h.absorb = 0;
+      h.autoAttack = false;
+      h.target = null;
       this.deaths++;
       events.push({ type: 'heroDied' });
     }
@@ -443,11 +473,22 @@ export class RaidSim {
     return this.hero.loadouts[this.hero.spec] as Loadout;
   }
 
-  /** Sum of a stat over active buffs. */
-  buffSum(key: 'damage' | 'attackSpeed' | 'speed' | 'armor'): number {
-    let s = 0;
+  /** Sum of a stat over active buffs (and the druid form). */
+  buffSum(key: 'damage' | 'attackSpeed' | 'speed' | 'armor' | 'crit' | 'spellPower'): number {
+    let s = this.loadout.formMods?.[this.hero.form]?.[key] ?? 0;
     for (const b of this.hero.buffs) s += b.mods[key] ?? 0;
     return s;
+  }
+
+  /** The auto-attack in the current form. */
+  get auto(): Loadout['auto'] {
+    return this.loadout.formAuto?.[this.hero.form] ?? this.loadout.auto;
+  }
+
+  /** Damage multiplier for weapon blows or spells. */
+  powerMult(spell: boolean): number {
+    const st = this.loadout.stats;
+    return spell ? st.spellPower + this.buffSum('spellPower') + this.buffSum('damage') * 0.5 : st.damageMult + this.buffSum('damage');
   }
 
   heroArmor(): number {
@@ -465,10 +506,10 @@ export class RaidSim {
   /** Damage for a hero blow: power, buffs and maybe a critical hit. */
   heroPower(base: number, spell: boolean): { amount: number; crit: boolean } {
     const st = this.loadout.stats;
-    const mult = spell ? st.spellPower + this.buffSum('damage') : st.damageMult + this.buffSum('damage');
-    let amount = base * mult;
+    let amount = base * this.powerMult(spell);
     let crit = false;
-    if (st.crit > 0 && this.rng.next() < st.crit) {
+    const chance = st.crit + this.buffSum('crit');
+    if (chance > 0 && this.rng.next() < chance) {
       amount *= st.critMult;
       crit = true;
     }
