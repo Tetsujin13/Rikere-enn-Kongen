@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Bot } from '../src/core/bot';
 import { buildCastleMap, rotateLocal, rotateSide, Tile } from '../src/core/castleMap';
 import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
-import { CLASSES, ELITE, MONSTERS, POTIONS, TRAPS } from '../src/core/content';
+import { CLASS_KITS } from '../src/core/classes';
+import { ELITE, MONSTERS, POTIONS, TRAPS } from '../src/core/content';
 import { createRng } from '../src/core/rng';
 import { ROOM_TEMPLATE_LIST } from '../src/core/rooms';
 import { computeStars, timeLimitSeconds } from '../src/core/rules';
@@ -147,7 +148,7 @@ describe('rules', () => {
 });
 
 describe('raid simulation', () => {
-  for (const classId of ['knight', 'hunter'] as ClassId[]) {
+  for (const classId of ['warrior', 'hunter'] as ClassId[]) {
     it(`is deterministic for the ${classId}`, () => {
       const inputs = randomInputs(42, 1500);
       const play = () => {
@@ -186,9 +187,12 @@ describe('raid simulation', () => {
     const sim = new RaidSim(testCastle([{ id: 's', kind: 'monster', type: 'snotling', tile: { x: 6, y: 4 } }]), { seed: 1, profile: 'standard' });
     const m = sim.monsters[0]!;
     place(sim, m.x, m.y + 0.8);
+    // Attack picks the nearest enemy as the target and starts swinging.
     sim.step(makeInput(0, 0, 0, -1, { attack: true }));
-    expect(m.hp).toBe(MONSTERS.snotling.maxHp - 12);
-    for (let i = 0; i < 20 && m.mode !== 'dead'; i++) sim.step(makeInput(0, 0, m.x - sim.hero.x, m.y - sim.hero.y, { attack: true }));
+    expect(sim.hero.target).toEqual({ kind: 'monster', id: m.id });
+    for (let i = 0; i < 10 && m.hp === MONSTERS.snotling.maxHp; i++) sim.step(NO_INPUT);
+    expect(m.hp).toBe(MONSTERS.snotling.maxHp - CLASS_KITS.warrior.auto.damage);
+    for (let i = 0; i < 40 && m.mode !== 'dead'; i++) sim.step(NO_INPUT);
     expect(m.mode).toBe('dead');
     expect(sim.roomGold).toBe(MONSTERS.snotling.goldDrop);
   });
@@ -197,9 +201,9 @@ describe('raid simulation', () => {
     const sim = new RaidSim(testCastle([{ id: 's', kind: 'monster', type: 'troll', tile: { x: 6, y: 2 } }]), { seed: 1, profile: 'standard', classId: 'hunter' });
     const m = sim.monsters[0]!;
     place(sim, m.x, m.y + 6);
-    sim.step(makeInput(0, 0, 0, -1, { attack: true }));
-    run(sim, NO_INPUT, 12);
-    expect(m.hp).toBe(MONSTERS.troll.maxHp - CLASSES.hunter.attack.damage);
+    sim.step(makeInput(0, 0, 0, -1, { attack: true, target: m.id + 1 }));
+    for (let i = 0; i < 30 && m.hp === MONSTERS.troll.maxHp; i++) sim.step(NO_INPUT);
+    expect(m.hp).toBe(MONSTERS.troll.maxHp - CLASS_KITS.hunter.auto.damage);
   });
 
   it('shield guards block most damage from the front but not from behind', () => {
@@ -252,7 +256,7 @@ describe('raid simulation', () => {
     const sim = new RaidSim(testCastle([]), { seed: 1, profile: 'standard' });
     sim.hero.hp = 10;
     sim.step(makeInput(0, 0, 0, 0, { potion: true }));
-    expect(sim.hero.hp).toBe(10 + Math.round(100 * POTIONS.heal));
+    expect(sim.hero.hp).toBe(10 + Math.round(sim.hero.maxHp * POTIONS.heal));
     expect(sim.hero.potions).toBe(POTIONS.perRaid - 1);
   });
 
@@ -284,7 +288,7 @@ describe('raid simulation', () => {
     place(sim, m.x, m.y + 2);
     run(sim, NO_INPUT, 40);
     expect(m.mode).toBe('dead');
-    expect(sim.hero.hp).toBe(100 - MONSTERS.bomb_beetle.damage);
+    expect(sim.hero.hp).toBe(sim.hero.maxHp - MONSTERS.bomb_beetle.damage);
   });
 
   it('keeps the vault sealed until the final boss is dead', () => {
@@ -339,7 +343,7 @@ describe('raid simulation', () => {
 
   it('bosses never leave their room', () => {
     for (const boss of BOSS_IDS) {
-      const sim = new RaidSim(demoCastleWithBoss(boss), { seed: 5, profile: 'standard', classId: 'knight' });
+      const sim = new RaidSim(demoCastleWithBoss(boss), { seed: 5, profile: 'standard', classId: 'warrior' });
       const b = sim.monsters.find((m) => m.boss)!;
       const v = sim.map.vault;
       place(sim, v.x, v.y + 4);

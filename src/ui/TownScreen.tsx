@@ -17,7 +17,7 @@ import {
   type Offer,
   type WeaponNode,
 } from '../core/hero/weapons';
-import { CLASS_IDS, type ClassId } from '../core/types';
+import { CLASS_IDS, toClassId, type ClassId } from '../core/types';
 import { sfx } from '../game/sound';
 import type { Profile } from '../meta/store';
 import { buyFromMerchant, buyFromShop, forge, merchantOffers, sell, todaysShop, upgradeSmithy } from '../meta/town';
@@ -210,7 +210,7 @@ function OfferView({ offer, profile, onBuy, bought }: { offer: Offer; profile: P
           <>
             <span style={{ color: RARITY_COLORS[offer.item.rarity] }}>{offer.item.name}</span>
             <small className="item-details">
-              {RARITY_NAMES[offer.item.rarity]} {CLASSES[offer.item.classId ?? 'knight'].name.toLowerCase()}våpen · nivå {offer.item.level}
+              {RARITY_NAMES[offer.item.rarity]} {CLASSES[toClassId(offer.item.classId)].name.toLowerCase()}våpen · nivå {offer.item.level}
               {Object.entries(offer.item.mods).map(([k, v]) => (
                 <span key={k}> · {formatMod(k as StatKey, v as number)}</span>
               ))}

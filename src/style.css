@@ -1494,8 +1494,8 @@ button:disabled {
 
 .ability-bar .ability {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 54px;
+  height: 54px;
   border-radius: 14px;
   border: 2px solid rgba(242, 193, 78, 0.6);
   background: rgba(30, 20, 14, 0.85);
@@ -1528,7 +1528,181 @@ button:disabled {
 .ability-bar .label {
   position: relative;
   z-index: 1;
-  line-height: 1.1;
+  line-height: 1.05;
+  font-size: 9px;
+  display: block;
+  margin-top: 10px;
+}
+
+.ability-bar .icon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  opacity: 0.55;
+}
+
+.ability-bar .ability.empty {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.ability-bar .ability.out-of-range .icon {
+  filter: sepia(1) hue-rotate(-50deg) saturate(4);
+}
+
+.ability-bar .ability.queued {
+  border-color: #fff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
+}
+
+.ability-bar .ability.casting {
+  border-color: var(--gold);
+  box-shadow: 0 0 12px rgba(242, 193, 78, 0.8);
+}
+
+.ability-bar .gcd {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ability-bar .cd-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: #fff;
+  text-shadow: 0 0 4px #000;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.res-pips {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+  min-height: 0;
+}
+
+.res-pips .pip {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.res-pips .pip.on {
+  background: #f2d14e;
+  box-shadow: 0 0 6px #f2d14e;
+}
+
+.res-pips .pip.rune {
+  border-radius: 3px;
+}
+
+.res-pips .pip.rune.on {
+  background: #38c6e0;
+  box-shadow: 0 0 6px #38c6e0;
+}
+
+.res-pips .pip.shard.on {
+  background: #b04fe0;
+  box-shadow: 0 0 6px #b04fe0;
+}
+
+.target-frame {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: calc(max(14px, env(safe-area-inset-left)) + 250px);
+  width: 210px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 80, 60, 0.6);
+  pointer-events: none;
+}
+
+.target-frame .tf-name {
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.target-frame .tf-hp {
+  position: relative;
+  height: 12px;
+  margin-top: 4px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.target-frame .tf-hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #c0392b, #ff6a4a);
+}
+
+.target-frame .tf-hp-text {
+  position: absolute;
+  inset: 0;
+  font-size: 9px;
+  line-height: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.target-frame .tf-debuffs {
+  font-size: 11px;
+  margin-top: 3px;
+  min-height: 0;
+}
+
+.cast-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 86px;
+  transform: translateX(-50%);
+  width: 240px;
+  height: 18px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cast-bar .cast-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #c89a2e, #f2d14e);
+}
+
+.cast-bar.channel .cast-fill {
+  background: linear-gradient(90deg, #4a8ad8, #8fd0ff);
+}
+
+.cast-bar .cast-name {
+  position: absolute;
+  inset: 0;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .target-frame {
+    left: auto;
+    right: max(60px, env(safe-area-inset-right));
+    width: 160px;
+  }
 }
 
 .ability-bar .key {
@@ -2030,4 +2204,201 @@ button:disabled {
   opacity: 0.4;
   cursor: default;
   filter: grayscale(0.6);
+}
+
+/* ------------------------------------------------------------ spellbook and action bar */
+
+.bar-editor {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.bar-slot {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  border: 2px solid rgba(242, 193, 78, 0.55);
+  background: rgba(30, 20, 14, 0.85);
+  color: var(--ink);
+  font-family: var(--font);
+  cursor: pointer;
+  padding: 2px;
+  overflow: hidden;
+}
+
+.bar-slot.empty {
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+.bar-slot.picked {
+  border-color: #fff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+}
+
+.bar-slot .key {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  color: var(--gold);
+}
+
+.bar-slot .icon {
+  display: block;
+  font-size: 22px;
+  margin-top: 6px;
+}
+
+.bar-slot .label {
+  display: block;
+  font-size: 8px;
+  line-height: 1.05;
+}
+
+.spell-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+}
+
+.spell-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid transparent;
+}
+
+.spell-list li.on {
+  border-color: rgba(242, 193, 78, 0.5);
+}
+
+.spell-list li > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spell-list.future li {
+  opacity: 0.55;
+}
+
+.spell-icon {
+  font-size: 26px;
+  width: 36px;
+  text-align: center;
+}
+
+.spell-list .tag {
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(143, 209, 79, 0.25);
+  color: var(--good);
+}
+
+/* ------------------------------------------------------------ WoW-style talent trees */
+
+.trees.wow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.talent-grid {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  aspect-ratio: 4 / 10;
+  max-width: 300px;
+  margin: 8px auto 0;
+}
+
+.talent-arrows {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: rgba(255, 255, 255, 0.25);
+  overflow: visible;
+}
+
+.talent-arrows line {
+  stroke: currentColor;
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+  stroke-width: 3px;
+}
+
+.talent-arrows line.met {
+  color: var(--gold);
+  stroke: var(--gold);
+}
+
+.wow-talent {
+  position: relative;
+  z-index: 1;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(20, 14, 10, 0.95);
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  filter: grayscale(1) brightness(0.6);
+}
+
+.wow-talent.open {
+  filter: none;
+  border-color: rgba(143, 209, 79, 0.85);
+}
+
+.wow-talent.has {
+  filter: none;
+  border-color: rgba(143, 209, 79, 1);
+  box-shadow: 0 0 8px rgba(143, 209, 79, 0.5);
+}
+
+.wow-talent.full {
+  filter: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 10px rgba(242, 193, 78, 0.6);
+}
+
+.wow-talent.blocked {
+  filter: grayscale(0.7) brightness(0.8);
+}
+
+.wow-talent.grants {
+  border-radius: 50%;
+}
+
+.wow-talent .t-rank {
+  position: absolute;
+  right: -4px;
+  bottom: -6px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: #111;
+  color: var(--good);
+}
+
+.wow-talent.full .t-rank {
+  color: var(--gold);
 }

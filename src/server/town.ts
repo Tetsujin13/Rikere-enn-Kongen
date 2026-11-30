@@ -4,9 +4,9 @@
 
 import { todayKey } from '../core/ai/generator';
 import { activeQuests, rewardItems } from '../core/quests';
-import { CLASS_IDS, type ClassId } from '../core/types';
+import { CLASS_IDS, toClassId, type ClassId } from '../core/types';
 import { levelForXp } from '../core/hero/hero';
-import type { Item } from '../core/hero/items';
+import { STARTER_BASES, type Item } from '../core/hero/items';
 import {
   forgeProblem,
   forgeRng,
@@ -116,7 +116,7 @@ export async function townAction(db: TownDb, accountId: string, req: TownRequest
       const node = WEAPON_NODES[req.nodeId];
       if (!node) throw new EconomyError('invalid', 'Ukjent våpen.');
       const starter = req.fromUid.startsWith('w-');
-      const from = starter ? { uid: req.fromUid, base: `w_${({ knight: 'sword', hunter: 'bow', barbarian: 'axe', mage: 'staff' } as const)[req.fromUid.slice(2) as 'knight']}` } : await db.ledgerItem(req.playerId, req.fromUid);
+      const from = starter ? { uid: req.fromUid, base: STARTER_BASES[toClassId(req.fromUid.slice(2))] } : await db.ledgerItem(req.playerId, req.fromUid);
       if (!from) throw new EconomyError('invalid', 'Finner ikke våpenet du vil smi fra.');
       const why = forgeProblem(node, from as Item, { gold: eco.gold, smithyLevel: town.smithyLevel, materials: town.materials, plans: town.plans });
       if (why) throw new EconomyError(why.startsWith('Trenger') && why.includes('gull') ? 'not-enough' : 'invalid', why);

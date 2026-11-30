@@ -386,7 +386,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
 export const AI_TARGET_FACTOR = 1.15;
 
 /**
- * Builds and measures an AI castle: the autopilot raids it as knight and as
+ * Builds and measures an AI castle: the autopilot raids it as warrior and as
  * hunter; the target is their average time × AI_TARGET_FACTOR.
  * If the bot can't win, the castle is rebuilt with another attempt seed.
  */
@@ -395,7 +395,7 @@ export function generateAiCastle(opts: AiCastleOptions): AiCastle {
     const ai = generateLayout(opts, attemptSeed);
     const runs: RaidSim[] = [];
     let ok = true;
-    for (const classId of ['knight', 'hunter'] as const) {
+    for (const classId of ['warrior', 'hunter'] as const) {
       const sim = new RaidSim(ai.castle, { seed: hashString(`${opts.seed}:${classId}`), profile: 'standard', classId, timeLimitSeconds: 300 });
       const bot = new Bot(sim);
       while (sim.status === 'running') sim.step(bot.input());

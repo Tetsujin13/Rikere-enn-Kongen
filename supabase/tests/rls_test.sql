@@ -98,7 +98,7 @@ do $$ begin
     raise exception 'free emoji should fail';
   exception when check_violation then null; end;
   begin
-    insert into raids (attacker_id, mode, castle_snapshot, seed, profile_type, class_id) select id, 'raid', '{}', 1, 'standard', 'knight' from players where name = 'Anna';
+    insert into raids (attacker_id, mode, castle_snapshot, seed, profile_type, class_id) select id, 'raid', '{}', 1, 'standard', 'warrior' from players where name = 'Anna';
     raise exception 'client raid insert should fail';
   exception when insufficient_privilege then null; end;
 end $$;

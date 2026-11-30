@@ -3,9 +3,37 @@
 
 import type { ClassId, MonsterId, TrapId } from '../types';
 import type { Loadout } from '../hero/hero';
+import type { AllyDef, Form, Fx } from '../combat/types';
 import type { StatMods } from '../hero/stats';
 
 export type RaidStatus = 'running' | 'won' | 'lost';
+
+/** What the hero has selected: a monster or a breakable trap. */
+export interface TargetRef {
+  kind: 'monster' | 'trap';
+  id: number;
+}
+
+export interface Resources {
+  rage: number;
+  energy: number;
+  mana: number;
+  focus: number;
+  runic: number;
+  /** Ticks until each of the six runes is back (0 = ready). */
+  runes: number[];
+  combo: number;
+  shards: number;
+}
+
+export interface CastState {
+  slot: number;
+  ticks: number;
+  total: number;
+  /** Channels: effects still to apply. */
+  pulsesLeft: number;
+  target: TargetRef | null;
+}
 
 export interface HeroState {
   classId: ClassId;
@@ -16,26 +44,41 @@ export interface HeroState {
   fy: number;
   hp: number;
   maxHp: number;
-  attackCooldown: number;
-  /** Ticks left of the swing/shot animation (for the renderer). */
+  /** Ticks of the swing/shot animation (for the renderer). */
   swingTicks: number;
-  /** Ticks left of the Whirl spin. */
+  /** Selected target. */
+  target: TargetRef | null;
+  /** Auto-attack is on (after attacking or using an ability on a target). */
+  autoAttack: boolean;
+  /** Ticks until the next auto-attack swing. */
+  swingTimer: number;
+  /** Global cooldown, ticks. */
+  gcd: number;
+  /** Cooldown ticks per action bar slot. */
+  cooldowns: number[];
+  cast: CastState | null;
+  /** Pressed during a cast or the global cooldown: fires when ready. */
+  queued: number;
+  queuedTicks: number;
+  res: Resources;
+  form: Form;
+  /** Damage soak left, and ticks until it fades. */
+  absorb: number;
+  absorbTicks: number;
+  hots: { id: string; perTick: number; every: number; next: number; left: number }[];
+  /** A charge in progress (rush to the target, then hit). */
+  charge: { ticks: number; stepX: number; stepY: number; stun: number } | null;
+  /** Kept for the renderer's spin animation. */
   whirlTicks: number;
-  whirlHitsDone: number;
-  /** The whirl being spun (from the ability that started it). */
-  whirl: { total: number; hits: number; damage: number; radius: number; moveFactor: number } | null;
-  /** A charge/lunge in progress. */
-  charge: { ticks: number; stepX: number; stepY: number; damage: number; radius: number } | null;
   /** Active loadout (index into loadouts) and both specs' loadouts. */
   loadouts: Loadout[];
   spec: number;
-  kraft: number;
-  /** Per active ability slot, ticks until ready. */
-  abilityCooldowns: number[];
   buffs: { ticks: number; mods: StatMods; id: string }[];
   /** Dual spec: ticks left of the swap cast, 0 = not swapping. */
   swapTicks: number;
   lastHurtTick: number;
+  /** Last tick the hero dealt or took damage (out of combat after a few seconds). */
+  lastCombatTick: number;
   dashCooldown: number;
   dashTicks: number;
   dashX: number;
@@ -50,6 +93,18 @@ export interface HeroState {
   potionCooldown: number;
   slowTicks: number;
   rootTicks: number;
+}
+
+/** A pet, totem or summoned helper. */
+export interface AllyState {
+  id: number;
+  def: AllyDef;
+  x: number;
+  y: number;
+  /** Ticks left (−1 = until the raid ends). */
+  ticksLeft: number;
+  attackTimer: number;
+  pulseTimer: number;
 }
 
 export type MonsterMode = 'idle' | 'dormant' | 'chase' | 'windup' | 'recover' | 'fuse' | 'dead';
@@ -100,6 +155,10 @@ export interface MonsterState {
   reserve: boolean;
   /** Healing back to full after the hero left its room. */
   resetting: boolean;
+  /** Stunned: no moving, no attacking. */
+  stunTicks: number;
+  /** Damage over time from the hero. */
+  dots: { id: string; perTick: number; every: number; next: number; left: number; school: string }[];
 }
 
 export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone' | 'open';
@@ -153,6 +212,13 @@ export interface Projectile {
   pierce?: number[];
   /** Hero shots: root what they hit, in ticks. */
   rootTicks?: number;
+  /** Hero spells: fly to this target and apply these effects there. */
+  homing?: { kind: 'monster' | 'trap'; id: number };
+  fx?: Fx[];
+  crit?: boolean;
+  /** Spell (spell power) or weapon (attack power). */
+  spell?: boolean;
+  school?: string;
 }
 
 /** A meteor (or similar) on its way down. */
@@ -180,6 +246,17 @@ export type SimEvent =
   | { type: 'noKraft' }
   | { type: 'crit'; id: number }
   | { type: 'merchantMet' }
+  | { type: 'targetChanged' }
+  | { type: 'castStart'; slot: number; id: string }
+  | { type: 'castDone'; slot: number; id: string }
+  | { type: 'castInterrupted' }
+  | { type: 'outOfRange' }
+  | { type: 'noTarget' }
+  | { type: 'notReady' }
+  | { type: 'spellHit'; id: number; school: string; amount: number; crit: boolean; trap?: boolean }
+  | { type: 'allySummoned'; id: number }
+  | { type: 'formChanged'; form: Form }
+  | { type: 'absorbed'; amount: number }
   | { type: 'monsterReset'; id: number }
   | { type: 'dash' }
   | { type: 'potion'; amount: number }

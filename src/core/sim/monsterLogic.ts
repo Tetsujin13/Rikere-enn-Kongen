@@ -22,6 +22,12 @@ export function stepMonsters(sim: RaidSim, events: SimEvent[]): void {
     if (m.attackCooldown > 0) m.attackCooldown--;
     if (m.slowTicks > 0) m.slowTicks--;
     if (m.rootTicks > 0) m.rootTicks--;
+    // Stunned (sheep, fear, hammer...): nothing happens, and a wind-up is lost.
+    if (m.stunTicks > 0) {
+      m.stunTicks--;
+      if (m.mode === 'windup' || m.mode === 'recover') m.mode = 'chase';
+      continue;
+    }
 
     const dx = h.x - m.x;
     const dy = h.y - m.y;

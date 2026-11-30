@@ -22,50 +22,16 @@ export const POTIONS = {
 export const HURT_INVULNERABLE = 0.25;
 export const HERO_RADIUS = 0.35;
 
-export interface MeleeAttackDef {
-  kind: 'melee';
-  name: string;
-  damage: number;
-  cooldown: number;
-  /** cos(arc / 2), precomputed so the simulation needs no trigonometry. */
-  arcCos: number;
-  arcDegrees: number;
-  /** Reach from the hero's centre to the target's edge. */
-  range: number;
-  knockback: number;
-}
-
-export interface ShotAttackDef {
-  kind: 'shot';
-  name: string;
-  damage: number;
-  cooldown: number;
-  speed: number;
-  range: number;
-  /** Arrows for bows, magic bolts for staves. */
-  projectile: 'arrow' | 'bolt';
-  /** Bolts burst in a small area on impact. */
-  blast: number;
-}
-
 export interface ClassDef {
   id: ClassId;
   name: string;
   weapon: string;
   maxHp: number;
   speed: number;
-  attack: MeleeAttackDef | ShotAttackDef;
-  /** The attack ability the starter weapon comes with (see hero/abilities.ts). */
-  defaultAbility: string;
+  /** Fights from range (for the bot, the AI and the renderer). */
+  ranged: boolean;
   description: string;
 }
-
-/** cos/sin of −15°, 0°, 15°: a 30° fan of three directions. */
-export const FAN_30 = [
-  [0.9659258262890683, -0.25881904510252074],
-  [1, 0],
-  [0.9659258262890683, 0.25881904510252074],
-] as const;
 
 /** cos/sin of −30°, −15°, 0°, 15°, 30°: a 60° fan of five directions. */
 export const FAN_60 = [
@@ -76,48 +42,18 @@ export const FAN_60 = [
   [0.8660254037844387, 0.5],
 ] as const;
 
+/** The plain facts about each class; the combat kit lives in classes/. */
 export const CLASSES: Record<ClassId, ClassDef> = {
-  knight: {
-    id: 'knight',
-    name: 'Ridder',
-    weapon: 'Sverd og skjold',
-    maxHp: 100,
-    speed: 4.5,
-    attack: { kind: 'melee', name: 'Sverdslag', damage: 12, cooldown: 0.45, arcDegrees: 100, arcCos: 0.6427876096865394, range: 1.2, knockback: 0.35 },
-    defaultAbility: 'whirl',
-    description: 'Tåler mye, slår bredt. Står igjen når støvet legger seg.',
-  },
-  hunter: {
-    id: 'hunter',
-    name: 'Jeger',
-    weapon: 'Bue',
-    maxHp: 85,
-    speed: 4.8,
-    attack: { kind: 'shot', name: 'Pil', damage: 10, cooldown: 0.4, speed: 14, range: 9, projectile: 'arrow', blast: 0 },
-    defaultAbility: 'multishot',
-    description: 'Treffer langt unna og liker det slik. Hater nærkontakt.',
-  },
-  barbarian: {
-    id: 'barbarian',
-    name: 'Barbar',
-    weapon: 'Tohåndsøks',
-    maxHp: 115,
-    speed: 4.4,
-    // cos(70°): a wide 140° chop.
-    attack: { kind: 'melee', name: 'Økseslag', damage: 20, cooldown: 0.75, arcDegrees: 140, arcCos: 0.3420201433256687, range: 1.4, knockback: 0.6 },
-    defaultAbility: 'quake',
-    description: 'Tregt, tungt og høylytt. Dørene i slottet har lært å frykte ham.',
-  },
-  mage: {
-    id: 'mage',
-    name: 'Magiker',
-    weapon: 'Stav',
-    maxHp: 75,
-    speed: 4.6,
-    attack: { kind: 'shot', name: 'Magisk prosjektil', damage: 9, cooldown: 0.5, speed: 11, range: 8, projectile: 'bolt', blast: 0.9 },
-    defaultAbility: 'fireball',
-    description: 'Skjør, men alt hun treffer brenner litt. Leser bruksanvisninger.',
-  },
+  warrior: { id: 'warrior', name: 'Kriger', weapon: 'Sverd', maxHp: 110, speed: 4.5, ranged: false, description: 'Bygger raseri ved å slå og bli slått. Jo surere, jo farligere.' },
+  paladin: { id: 'paladin', name: 'Paladin', weapon: 'Hammer', maxHp: 105, speed: 4.5, ranged: false, description: 'Hellig hammer, tykk rustning, og alltid et lys å helbrede seg med.' },
+  deathknight: { id: 'deathknight', name: 'Dødsridder', weapon: 'Runeblad', maxHp: 110, speed: 4.5, ranged: false, description: 'Seks runer og et sverd som hvisker.' },
+  shaman: { id: 'shaman', name: 'Sjaman', weapon: 'Øks', maxHp: 100, speed: 4.5, ranged: true, description: 'Lyn, lava og totemer.' },
+  hunter: { id: 'hunter', name: 'Jeger', weapon: 'Bue', maxHp: 85, speed: 4.7, ranged: true, description: 'Skyter på avstand mens ulven tar seg av det nære.' },
+  rogue: { id: 'rogue', name: 'Tyv', weapon: 'Dolker', maxHp: 85, speed: 4.8, ranged: false, description: 'Bygger kombopoeng og bruker dem på én stor finale.' },
+  druid: { id: 'druid', name: 'Druide', weapon: 'Naturstav', maxHp: 95, speed: 4.5, ranged: true, description: 'Katt, bjørn eller trehugger med stjerner.' },
+  priest: { id: 'priest', name: 'Prest', weapon: 'Septer', maxHp: 85, speed: 4.5, ranged: true, description: 'Lys eller skygge, du velger.' },
+  mage: { id: 'mage', name: 'Magiker', weapon: 'Tryllestav', maxHp: 85, speed: 4.6, ranged: true, description: 'Ild, is eller lilla greier.' },
+  warlock: { id: 'warlock', name: 'Heksemester', weapon: 'Svartebok', maxHp: 88, speed: 4.5, ranged: true, description: 'Plager, demoner og sjelesplinter.' },
 };
 
 // ------------------------------------------------------------------ monsters

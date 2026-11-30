@@ -23,7 +23,7 @@ function killed(sim: RaidSim): Set<string> {
 }
 
 function validated(c: Castle): Castle {
-  const sim = new RaidSim(c, { seed: 11, profile: 'standard', classId: 'knight', timeLimitSeconds: 300 });
+  const sim = new RaidSim(c, { seed: 11, profile: 'standard', classId: 'warrior', timeLimitSeconds: 300 });
   const bot = new Bot(sim);
   while (sim.status === 'running') sim.step(bot.input());
   expect(sim.status).toBe('won');

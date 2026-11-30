@@ -4,7 +4,8 @@
 // the wandering merchant). Weapons also drop from monsters and, rarely, bosses.
 
 import type { Rng } from '../rng';
-import type { ClassId, MonsterId } from '../types';
+import { CLASS_IDS, type ClassId, type MonsterId } from '../types';
+import { ABILITIES } from './abilities';
 import { newUid, statBudget, type Item, type Rarity } from './items';
 import type { StatKey, StatMods } from './stats';
 
@@ -77,15 +78,15 @@ export const MAX_SMITHY = 5;
 const n = (node: Omit<WeaponNode, 'plan'> & { plan?: boolean }): WeaponNode => ({ plan: node.tier >= 3, ...node });
 
 const NODES: WeaponNode[] = [
-  // ------------------------------------------------ Ridder
-  n({ id: 'w_sword', classId: 'knight', name: 'Treningssverd og skjold', tier: 1, from: [], materials: {}, gold: 0, teaches: ['whirl', 'shield_bash', 'lunge'], stats: {}, description: 'Litt sløvt. Skjoldet har en bulk.' }),
-  n({ id: 'k_iron', classId: 'knight', name: 'Jernsverd', tier: 2, from: ['w_sword'], materials: { scrap: 6, bone: 3 }, gold: 150, teaches: ['whirl', 'shield_bash', 'lunge', 'thick_skin'], stats: { str: 3, sta: 2, damage: 1 }, description: 'Et ordentlig sverd. Endelig.' }),
-  n({ id: 'k_flame', classId: 'knight', name: 'Flammeegg', tier: 3, from: ['k_iron'], materials: { ember: 6, scrap: 4 }, gold: 600, teaches: ['whirl', 'lunge', 'brute'], stats: { str: 3, damage: 2, crit: 1 }, description: 'Varm i hånda, varmere i andre enden.' }),
-  n({ id: 'k_guard', classId: 'knight', name: 'Vokterens skjold', tier: 3, from: ['k_iron'], materials: { scrap: 10, hair: 3 }, gold: 600, teaches: ['shield_bash', 'stoneskin', 'thick_skin'], stats: { sta: 4, armor: 2, maxHp: 1 }, description: 'Stort nok til å gjemme en liten bror bak.' }),
-  n({ id: 'k_swift', classId: 'knight', name: 'Snartsverd', tier: 3, from: ['k_iron'], materials: { bone: 8, herb: 3 }, gold: 600, teaches: ['lunge', 'quick_hands', 'haste'], stats: { str: 2, agi: 2, attackSpeed: 2 }, description: 'Lett og kvikt. Slår før du har bestemt deg.' }),
-  n({ id: 'k_dragon', classId: 'knight', name: 'Dragetann', tier: 4, from: ['k_flame', 'k_swift'], materials: { ember: 10, crystal: 2, ash_heart: 1 }, gold: 2000, teaches: ['whirl', 'lunge', 'lifesteal'], stats: { str: 4, damage: 3, critDamage: 1 }, description: 'Smidd av en ekte drage. Sier smeden.' }),
-  n({ id: 'k_bulwark', classId: 'knight', name: 'Bastionen', tier: 4, from: ['k_guard'], materials: { scrap: 15, crystal: 2, crown_shard: 1 }, gold: 2000, teaches: ['shield_bash', 'stoneskin', 'heal'], stats: { sta: 5, armor: 2, maxHp: 2 }, description: 'Et skjold med eget postnummer.' }),
-  n({ id: 'k_kings', classId: 'knight', name: 'Kongens Glemte Sverd', tier: 5, from: ['k_dragon', 'k_bulwark'], materials: { crystal: 5, kings_gold: 1 }, gold: 6000, teaches: ['whirl', 'shield_bash', 'lunge', 'meteor'], stats: { str: 4, sta: 3, damage: 3, crit: 1 }, description: 'Kongen la det fra seg et sted. Nå er det ditt.' }),
+  // ------------------------------------------------ Kriger
+  n({ id: 'w_sword', classId: 'warrior', name: 'Treningssverd', tier: 1, from: [], materials: {}, gold: 0, teaches: ['whirl', 'shield_bash', 'lunge'], stats: {}, description: 'Litt sløvt, men sverd er sverd.' }),
+  n({ id: 'k_iron', classId: 'warrior', name: 'Jernsverd', tier: 2, from: ['w_sword'], materials: { scrap: 6, bone: 3 }, gold: 150, teaches: ['whirl', 'shield_bash', 'lunge', 'thick_skin'], stats: { str: 3, sta: 2, damage: 1 }, description: 'Et ordentlig sverd. Endelig.' }),
+  n({ id: 'k_flame', classId: 'warrior', name: 'Flammeegg', tier: 3, from: ['k_iron'], materials: { ember: 6, scrap: 4 }, gold: 600, teaches: ['whirl', 'lunge', 'brute'], stats: { str: 3, damage: 2, crit: 1 }, description: 'Varm i hånda, varmere i andre enden.' }),
+  n({ id: 'k_guard', classId: 'warrior', name: 'Vokterens skjold', tier: 3, from: ['k_iron'], materials: { scrap: 10, hair: 3 }, gold: 600, teaches: ['shield_bash', 'stoneskin', 'thick_skin'], stats: { sta: 4, armor: 2, maxHp: 1 }, description: 'Stort nok til å gjemme en liten bror bak.' }),
+  n({ id: 'k_swift', classId: 'warrior', name: 'Snartsverd', tier: 3, from: ['k_iron'], materials: { bone: 8, herb: 3 }, gold: 600, teaches: ['lunge', 'quick_hands', 'haste'], stats: { str: 2, agi: 2, attackSpeed: 2 }, description: 'Lett og kvikt. Slår før du har bestemt deg.' }),
+  n({ id: 'k_dragon', classId: 'warrior', name: 'Dragetann', tier: 4, from: ['k_flame', 'k_swift'], materials: { ember: 10, crystal: 2, ash_heart: 1 }, gold: 2000, teaches: ['whirl', 'lunge', 'lifesteal'], stats: { str: 4, damage: 3, critDamage: 1 }, description: 'Smidd av en ekte drage. Sier smeden.' }),
+  n({ id: 'k_bulwark', classId: 'warrior', name: 'Bastionen', tier: 4, from: ['k_guard'], materials: { scrap: 15, crystal: 2, crown_shard: 1 }, gold: 2000, teaches: ['shield_bash', 'stoneskin', 'heal'], stats: { sta: 5, armor: 2, maxHp: 2 }, description: 'Et skjold med eget postnummer.' }),
+  n({ id: 'k_kings', classId: 'warrior', name: 'Kongens Glemte Sverd', tier: 5, from: ['k_dragon', 'k_bulwark'], materials: { crystal: 5, kings_gold: 1 }, gold: 6000, teaches: ['whirl', 'shield_bash', 'lunge', 'meteor'], stats: { str: 4, sta: 3, damage: 3, crit: 1 }, description: 'Kongen la det fra seg et sted. Nå er det ditt.' }),
   // ------------------------------------------------ Jeger
   n({ id: 'w_bow', classId: 'hunter', name: 'Jaktbue', tier: 1, from: [], materials: {}, gold: 0, teaches: ['multishot', 'piercing_shot', 'snare_shot'], stats: {}, description: 'Laget av en gren. Ganske rett gren.' }),
   n({ id: 'h_long', classId: 'hunter', name: 'Langbue', tier: 2, from: ['w_bow'], materials: { bone: 6, snot: 3 }, gold: 150, teaches: ['multishot', 'piercing_shot', 'snare_shot', 'sharp_edges'], stats: { agi: 3, crit: 1, damage: 1 }, description: 'Lengre bue, lengre skudd. Logisk.' }),
@@ -95,15 +96,15 @@ const NODES: WeaponNode[] = [
   n({ id: 'h_thunder', classId: 'hunter', name: 'Tordenbue', tier: 4, from: ['h_storm', 'h_eagle'], materials: { crystal: 3, powder: 6, crown_shard: 1 }, gold: 2000, teaches: ['multishot', 'piercing_shot', 'meteor'], stats: { agi: 4, damage: 3, crit: 1 }, description: 'Hvert skudd smeller. Naboene klager.' }),
   n({ id: 'h_wild', classId: 'hunter', name: 'Villmarksbue', tier: 4, from: ['h_venom'], materials: { herb: 8, crystal: 2, slime_core: 1 }, gold: 2000, teaches: ['snare_shot', 'heal', 'extra_potion'], stats: { agi: 3, sta: 3, lifesteal: 1 }, description: 'Skogen selv lånte deg den.' }),
   n({ id: 'h_kings', classId: 'hunter', name: 'Kongens Jaktbue', tier: 5, from: ['h_thunder', 'h_wild'], materials: { crystal: 5, kings_gold: 1 }, gold: 6000, teaches: ['multishot', 'piercing_shot', 'snare_shot', 'blink'], stats: { agi: 5, damage: 3, crit: 2 }, description: 'Kongen jaktet en gang. På sofaen.' }),
-  // ------------------------------------------------ Barbar
-  n({ id: 'w_axe', classId: 'barbarian', name: 'Vedøks', tier: 1, from: [], materials: {}, gold: 0, teaches: ['quake', 'charge', 'blood_rage'], stats: {}, description: 'Har kløyvd mye ved. Og et bord.' }),
-  n({ id: 'b_war', classId: 'barbarian', name: 'Stridsøks', tier: 2, from: ['w_axe'], materials: { scrap: 5, hair: 2 }, gold: 150, teaches: ['quake', 'charge', 'blood_rage', 'brute'], stats: { str: 3, sta: 2, damage: 1 }, description: 'Til strid, ikke ved. Men ved går også.' }),
-  n({ id: 'b_skull', classId: 'barbarian', name: 'Hodeskalleknuser', tier: 3, from: ['b_war'], materials: { bone: 10, hair: 3 }, gold: 600, teaches: ['quake', 'brute', 'lifesteal'], stats: { str: 4, damage: 2 }, description: 'Navnet sier det meste.' }),
-  n({ id: 'b_boom', classId: 'barbarian', name: 'Kruttøksa', tier: 3, from: ['b_war'], materials: { powder: 8, ember: 2 }, gold: 600, teaches: ['charge', 'gold_nose', 'haste'], stats: { str: 3, critDamage: 2, crit: 1 }, description: 'Smeller når den treffer. Og av og til ellers.' }),
-  n({ id: 'b_hide', classId: 'barbarian', name: 'Bjørneøksa', tier: 3, from: ['b_war'], materials: { hair: 8, scrap: 4 }, gold: 600, teaches: ['blood_rage', 'thick_skin', 'extra_potion'], stats: { sta: 4, str: 2, maxHp: 1 }, description: 'Skaftet er pakket i bjørneskinn. Bjørnen var enig.' }),
-  n({ id: 'b_quake', classId: 'barbarian', name: 'Fjellkløyver', tier: 4, from: ['b_skull', 'b_hide'], materials: { crystal: 3, hair: 10, crown_shard: 1 }, gold: 2000, teaches: ['quake', 'charge', 'stoneskin'], stats: { str: 5, damage: 3 }, description: 'Fjellet gikk i to. Det var et lite fjell.' }),
-  n({ id: 'b_blaze', classId: 'barbarian', name: 'Brannøks', tier: 4, from: ['b_boom'], materials: { ember: 10, powder: 6, ash_heart: 1 }, gold: 2000, teaches: ['blood_rage', 'meteor', 'brute'], stats: { str: 4, critDamage: 2, crit: 1 }, description: 'Ikke bruk den innendørs.' }),
-  n({ id: 'b_kings', classId: 'barbarian', name: 'Kongens Vedøks', tier: 5, from: ['b_quake', 'b_blaze'], materials: { crystal: 5, kings_gold: 1 }, gold: 6000, teaches: ['quake', 'charge', 'blood_rage', 'lifesteal'], stats: { str: 5, sta: 3, damage: 3 }, description: 'Kongen hogget ved én gang. Det står i historiebøkene.' }),
+  // ------------------------------------------------ Sjaman
+  n({ id: 'w_axe', classId: 'shaman', name: 'Vedøks', tier: 1, from: [], materials: {}, gold: 0, teaches: ['quake', 'charge', 'blood_rage'], stats: {}, description: 'Har kløyvd mye ved. Og et bord.' }),
+  n({ id: 'b_war', classId: 'shaman', name: 'Stridsøks', tier: 2, from: ['w_axe'], materials: { scrap: 5, hair: 2 }, gold: 150, teaches: ['quake', 'charge', 'blood_rage', 'brute'], stats: { str: 3, sta: 2, damage: 1 }, description: 'Til strid, ikke ved. Men ved går også.' }),
+  n({ id: 'b_skull', classId: 'shaman', name: 'Hodeskalleknuser', tier: 3, from: ['b_war'], materials: { bone: 10, hair: 3 }, gold: 600, teaches: ['quake', 'brute', 'lifesteal'], stats: { str: 4, damage: 2 }, description: 'Navnet sier det meste.' }),
+  n({ id: 'b_boom', classId: 'shaman', name: 'Kruttøksa', tier: 3, from: ['b_war'], materials: { powder: 8, ember: 2 }, gold: 600, teaches: ['charge', 'gold_nose', 'haste'], stats: { str: 3, critDamage: 2, crit: 1 }, description: 'Smeller når den treffer. Og av og til ellers.' }),
+  n({ id: 'b_hide', classId: 'shaman', name: 'Bjørneøksa', tier: 3, from: ['b_war'], materials: { hair: 8, scrap: 4 }, gold: 600, teaches: ['blood_rage', 'thick_skin', 'extra_potion'], stats: { sta: 4, str: 2, maxHp: 1 }, description: 'Skaftet er pakket i bjørneskinn. Bjørnen var enig.' }),
+  n({ id: 'b_quake', classId: 'shaman', name: 'Fjellkløyver', tier: 4, from: ['b_skull', 'b_hide'], materials: { crystal: 3, hair: 10, crown_shard: 1 }, gold: 2000, teaches: ['quake', 'charge', 'stoneskin'], stats: { str: 5, damage: 3 }, description: 'Fjellet gikk i to. Det var et lite fjell.' }),
+  n({ id: 'b_blaze', classId: 'shaman', name: 'Brannøks', tier: 4, from: ['b_boom'], materials: { ember: 10, powder: 6, ash_heart: 1 }, gold: 2000, teaches: ['blood_rage', 'meteor', 'brute'], stats: { str: 4, critDamage: 2, crit: 1 }, description: 'Ikke bruk den innendørs.' }),
+  n({ id: 'b_kings', classId: 'shaman', name: 'Kongens Vedøks', tier: 5, from: ['b_quake', 'b_blaze'], materials: { crystal: 5, kings_gold: 1 }, gold: 6000, teaches: ['quake', 'charge', 'blood_rage', 'lifesteal'], stats: { str: 5, sta: 3, damage: 3 }, description: 'Kongen hogget ved én gang. Det står i historiebøkene.' }),
   // ------------------------------------------------ Magiker
   n({ id: 'w_staff', classId: 'mage', name: 'Bjørkestav', tier: 1, from: [], materials: {}, gold: 0, teaches: ['fireball', 'frost_ring', 'arcane_fan'], stats: {}, description: 'En pinne med ambisjoner.' }),
   n({ id: 'm_oak', classId: 'mage', name: 'Eikestav', tier: 2, from: ['w_staff'], materials: { herb: 4, snot: 4 }, gold: 150, teaches: ['fireball', 'frost_ring', 'arcane_fan', 'kraft_well'], stats: { int: 3, kraftMax: 2, spellPower: 1 }, description: 'Tyngre pinne, større ambisjoner.' }),
@@ -113,7 +114,17 @@ const NODES: WeaponNode[] = [
   n({ id: 'm_phoenix', classId: 'mage', name: 'Føniksstav', tier: 4, from: ['m_ember', 'm_star'], materials: { ember: 10, crystal: 3, ash_heart: 1 }, gold: 2000, teaches: ['fireball', 'meteor', 'heal'], stats: { int: 5, spellPower: 3 }, description: 'Brenner opp og kommer tilbake. Som en dårlig vits.' }),
   n({ id: 'm_glacier', classId: 'mage', name: 'Brestav', tier: 4, from: ['m_frost'], materials: { crystal: 4, snot: 10, slime_core: 1 }, gold: 2000, teaches: ['frost_ring', 'blink', 'stoneskin'], stats: { int: 4, sta: 3, armor: 1 }, description: 'Rundt staven er det alltid vinter.' }),
   n({ id: 'm_kings', classId: 'mage', name: 'Kongens Septer', tier: 5, from: ['m_phoenix', 'm_glacier'], materials: { crystal: 5, kings_gold: 1 }, gold: 6000, teaches: ['fireball', 'frost_ring', 'arcane_fan', 'meteor'], stats: { int: 5, spellPower: 3, cooldown: 1 }, description: 'Kongen bruker det til å peke på ting han vil ha.' }),
+  // ------------------------------------------------ Starters for the newer classes (full trees come with the forge rework)
+  n({ id: 'w_hammer', classId: 'paladin', name: 'Treningshammer', tier: 1, from: [], materials: {}, gold: 0, teaches: ['thick_skin'], stats: {}, description: 'Laget for å slå inn spiker. Og troll.' }),
+  n({ id: 'w_runeblade', classId: 'deathknight', name: 'Rustent runeblad', tier: 1, from: [], materials: {}, gold: 0, teaches: ['lifesteal'], stats: {}, description: 'Runene glør svakt. Det hvisker om lekser.' }),
+  n({ id: 'w_daggers', classId: 'rogue', name: 'Smørkniver', tier: 1, from: [], materials: {}, gold: 0, teaches: ['sharp_edges'], stats: {}, description: 'Lånt fra kjøkkenet. Ingen har merket det ennå.' }),
+  n({ id: 'w_nature', classId: 'druid', name: 'Grenstav', tier: 1, from: [], materials: {}, gold: 0, teaches: ['kraft_well'], stats: {}, description: 'Det vokser fortsatt blader på den.' }),
+  n({ id: 'w_sceptre', classId: 'priest', name: 'Lysesepter', tier: 1, from: [], materials: {}, gold: 0, teaches: ['potion_master'], stats: {}, description: 'Lyser opp rommet og humøret.' }),
+  n({ id: 'w_grimoire', classId: 'warlock', name: 'Støvete svartebok', tier: 1, from: [], materials: {}, gold: 0, teaches: ['kraft_well'], stats: {}, description: 'Noen har skrevet "IKKE LES" på forsiden.' }),
 ];
+
+// Weapons teach only passives now (spells come from class and level).
+for (const node of NODES) node.teaches = node.teaches.filter((id) => !!ABILITIES[id]);
 
 export const WEAPON_NODES: Record<string, WeaponNode> = Object.fromEntries(NODES.map((x) => [x.id, x]));
 export const WEAPON_NODE_LIST: readonly WeaponNode[] = NODES;
@@ -242,15 +253,15 @@ export function rollWeaponDrops(seed: number, f: DropFacts, level: number, known
   // Weapons: mostly from monsters, rarely from the boss.
   const weapons: Item[] = [];
   const kills = Object.values(f.killedTypes).reduce((a, b) => a + (b ?? 0), 0);
-  const classes: ClassId[] = ['knight', 'hunter', 'barbarian', 'mage'];
+  const classes: ClassId[] = CLASS_IDS.filter((c) => NODES.some((x) => x.classId === c && x.tier === 2));
   if (rng.next() < Math.min(0.35, kills * 0.02)) {
-    const cls = classes[Math.floor(rng.next() * 4)]!;
+    const cls = classes[Math.floor(rng.next() * classes.length)]!;
     const tier2 = NODES.find((x) => x.classId === cls && x.tier === 2)!;
     const rarity: Rarity = rng.next() < 0.2 ? 'rare' : rng.next() < 0.6 ? 'uncommon' : 'common';
     weapons.push(makeWeapon(rng, tier2, { level: Math.max(1, Math.min(20, level)), rarity, prefix: PREFIXES[rarity] }));
   }
   if (f.bossKilled && rng.next() < 0.06) {
-    const cls = classes[Math.floor(rng.next() * 4)]!;
+    const cls = classes[Math.floor(rng.next() * classes.length)]!;
     const options = NODES.filter((x) => x.classId === cls && x.tier === 3);
     const node = options[Math.floor(rng.next() * options.length)]!;
     weapons.push(makeWeapon(rng, node, { level: Math.max(1, Math.min(20, level)), rarity: 'epic', prefix: PREFIXES.epic }));
@@ -367,7 +378,8 @@ export function merchantStock(seed: number, level: number, knownPlans: readonly 
   const pick = rare[Math.floor(rng.next() * rare.length)]!;
   offers.push({ id: 'mat', kind: 'material', price: MATERIAL_PRICE[MATERIALS[pick]!.rarity], material: { id: pick, count: 1 } });
   if (rng.next() < 0.4) {
-    const node = NODES.filter((x) => x.tier === 3)[Math.floor(rng.next() * 12)]!;
+    const tier3 = NODES.filter((x) => x.tier === 3);
+    const node = tier3[Math.floor(rng.next() * tier3.length)]!;
     const item = makeWeapon(rng, node, { level: Math.max(1, Math.min(20, level)), rarity: 'rare', prefix: 'Brukt' });
     offers.push({ id: 'weapon', kind: 'weapon', price: 1500 + level * 80, item });
   }

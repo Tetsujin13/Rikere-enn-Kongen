@@ -1,69 +1,103 @@
-// The hero: level, equipment, abilities, talents and two specs. Turns all of
-// it into a Loadout, the plain numbers a raid simulation runs on.
+// The hero: level, equipment, passive abilities, talents and two specs.
+// Turns all of it into a CombatLoadout, the plain numbers a raid runs on.
+// Spells come from the class (the weapon) and the level, like in WoW; gear
+// teaches passives (Ferdigheter and Evner) through AP.
 
-import { CLASSES, MONSTERS } from '../content';
+import { CLASS_KITS, SPELLS, spellsAtLevel } from '../classes';
+import { BAR_SIZE, scaleFx, type BarSpell, type CombatLoadout } from '../combat/loadout';
+import type { SpellDef } from '../combat/types';
+import { MONSTERS } from '../content';
 import { createRng } from '../rng';
-import { CLASS_IDS, type ClassId } from '../types';
-import { ABILITIES, ABILITY_SLOTS, isActive, usableBy, type AbilityKind, type ActiveAbility, type Effect } from './abilities';
-import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollBossItem, rollItem, rollRarity, STARTER_WEAPONS, type EquipSlot, type Item } from './items';
-import { addMods, levelMods, resolveStats, type HeroStats, type StatMods } from './stats';
-import { weaponProblem } from './weapons';
-import { MAX_LEVEL, pointsAvailable, talentMods, talentProblems, type TalentPoints } from './talents';
+import { CLASS_IDS, toClassId, type ClassId } from '../types';
+import { ABILITIES, ABILITY_SLOTS, type AbilityKind } from './abilities';
+import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollBossItem, rollItem, rollRarity, STARTER_BASES, type EquipSlot, type Item } from './items';
+import { addMods, levelMods, resolveStats, type StatMods } from './stats';
+import { MAX_LEVEL, pointsAvailable, talentEffects, talentProblems, type TalentPoints } from './talents';
+import { WEAPON_NODES, weaponProblem } from './weapons';
 
 export interface Spec {
   equipment: Partial<Record<EquipSlot, string>>;
   abilities: Record<AbilityKind, string[]>;
+  /** Talent points per class (the weapon decides the class). */
+  talents: Partial<Record<ClassId, TalentPoints>>;
+  /** Action bar per class: spell ids by slot; missing = the default bar. */
+  bars: Partial<Record<ClassId, (string | null)[]>>;
 }
 
 export interface HeroData {
-  version: 1;
+  version: 2;
   xp: number;
   items: Item[];
   specs: Spec[];
   activeSpec: number;
   /** Bought at the hero trainer: a second spec you can swap to in a raid. */
   dualSpec: boolean;
-  talents: Partial<Record<ClassId, TalentPoints>>;
   ap: Record<string, number>;
   learned: string[];
 }
 
-export interface ResolvedActive {
-  id: string;
-  name: string;
-  kind: 'attack' | 'spell';
-  cost: number;
-  cooldown: number;
-  effect: Effect;
-}
+export type Loadout = CombatLoadout;
 
-/** Everything the simulation needs to know about the hero. JSON-safe. */
-export interface Loadout {
-  classId: ClassId;
-  stats: HeroStats;
-  /** Up to five, in button order. */
-  actives: ResolvedActive[];
-  passives: string[];
-}
-
-export const MAX_ACTIVES = ABILITY_SLOTS.attack + ABILITY_SLOTS.spell;
 export const DUAL_SPEC_COST = 1000;
 export const TALENT_RESET_COST = 100;
+export const HERO_VERSION = 2;
 
-const emptyAbilities = (): Record<AbilityKind, string[]> => ({ attack: [], spell: [], skill: [], trait: [] });
+const emptyAbilities = (): Record<AbilityKind, string[]> => ({ skill: [], trait: [] });
 
-export function newHero(classId: ClassId = 'knight'): HeroData {
-  const items: Item[] = CLASS_IDS.map((id) => ({ ...STARTER_WEAPONS[id], uid: `w-${id}` }));
+export function starterWeapon(classId: ClassId): Item {
+  const node = WEAPON_NODES[STARTER_BASES[classId]]!;
+  return { uid: `w-${classId}`, base: node.id, name: node.name, slot: 'weapon', level: 1, rarity: 'common', mods: {}, teaches: [...node.teaches], classId };
+}
+
+export function newSpec(classId: ClassId): Spec {
+  return { equipment: { weapon: `w-${classId}` }, abilities: emptyAbilities(), talents: {}, bars: {} };
+}
+
+export function newHero(classId: ClassId = 'warrior'): HeroData {
   return {
-    version: 1,
+    version: 2,
     xp: 0,
-    items,
-    specs: [{ equipment: { weapon: `w-${classId}` }, abilities: { ...emptyAbilities(), attack: [CLASSES[classId].defaultAbility] } }],
+    items: CLASS_IDS.map(starterWeapon),
+    specs: [newSpec(classId)],
     activeSpec: 0,
     dualSpec: false,
-    talents: {},
     ap: {},
-    learned: CLASS_IDS.map((id) => CLASSES[id].defaultAbility),
+    learned: [],
+  };
+}
+
+/**
+ * Brings an old hero up to date. Version 1 (four classes, gear-taught
+ * attacks) is reset as announced: weapons and talents start over, while
+ * level, armour, and passives already learned are kept.
+ */
+export function migrateHero(raw: unknown): HeroData {
+  const h = (raw ?? {}) as Partial<HeroData> & { version?: number; talents?: unknown };
+  if (h.version === HERO_VERSION && Array.isArray(h.specs)) return h as HeroData;
+  const fresh = newHero();
+  const oldItems = Array.isArray(h.items) ? (h.items as Item[]) : [];
+  const keep = oldItems.filter((it) => it.slot !== 'weapon').map((it) => ({ ...it, teaches: (it.teaches ?? []).filter((id) => !!ABILITIES[id]) }));
+  const oldSpecs = Array.isArray(h.specs) ? (h.specs as Partial<Spec>[]) : [];
+  const specs = (oldSpecs.length > 0 ? oldSpecs : [{}]).slice(0, 2).map((old) => {
+    const weapon = old.equipment?.weapon ? oldItems.find((i) => i.uid === old.equipment!.weapon) : undefined;
+    const classId = toClassId(weapon?.classId);
+    const spec = newSpec(classId);
+    for (const slot of EQUIP_SLOTS) {
+      const uid = old.equipment?.[slot];
+      if (slot !== 'weapon' && uid && keep.some((i) => i.uid === uid)) spec.equipment[slot] = uid;
+    }
+    for (const kind of ['skill', 'trait'] as const) spec.abilities[kind] = (old.abilities?.[kind] ?? []).filter((id) => !!ABILITIES[id]).slice(0, ABILITY_SLOTS[kind]);
+    return spec;
+  });
+  return {
+    ...fresh,
+    xp: typeof h.xp === 'number' ? h.xp : 0,
+    items: [...fresh.items, ...keep],
+    specs,
+    activeSpec: h.dualSpec && specs.length > 1 ? Math.min(1, Math.max(0, h.activeSpec ?? 0)) : 0,
+    dualSpec: !!h.dualSpec,
+    ap: Object.fromEntries(Object.entries(h.ap ?? {}).filter(([id]) => !!ABILITIES[id])),
+    learned: (h.learned ?? []).filter((id) => !!ABILITIES[id]),
   };
 }
 
@@ -91,7 +125,11 @@ export function itemByUid(h: HeroData, uid: string | undefined): Item | undefine
 }
 
 export function specClass(h: HeroData, spec: Spec): ClassId {
-  return itemByUid(h, spec.equipment.weapon)?.classId ?? 'knight';
+  return toClassId(itemByUid(h, spec.equipment.weapon)?.classId);
+}
+
+export function specTalents(h: HeroData, spec: Spec): TalentPoints {
+  return spec.talents[specClass(h, spec)] ?? {};
 }
 
 export function equippedItems(h: HeroData, spec: Spec): Item[] {
@@ -108,67 +146,116 @@ export function availableAbilities(h: HeroData, spec: Spec): Set<string> {
 /** Abilities you're learning from equipment right now. */
 export function learningAbilities(h: HeroData, spec: Spec): string[] {
   const out = new Set<string>();
-  for (const it of equippedItems(h, spec)) for (const a of it.teaches) if (!h.learned.includes(a)) out.add(a);
+  for (const it of equippedItems(h, spec)) for (const a of it.teaches) if (!h.learned.includes(a) && ABILITIES[a]) out.add(a);
   return [...out];
 }
 
-// ------------------------------------------------------------ loadout
+// ------------------------------------------------------------ spells and the action bar
 
-function scaleEffect(e: Effect, mult: number): Effect {
-  return 'damage' in e ? ({ ...e, damage: Math.round(e.damage * mult * 100) / 100 } as Effect) : e;
+/** Every spell this class knows at this level with these talents. */
+export function knownSpells(classId: ClassId, level: number, points: TalentPoints): SpellDef[] {
+  const base = spellsAtLevel(classId, level);
+  const granted = talentEffects(classId, points)
+    .grants.map((id) => SPELLS[id])
+    .filter((s): s is SpellDef => !!s && s.classId === classId);
+  return [...base, ...granted.filter((g) => !base.includes(g))];
 }
 
-export function buildLoadout(h: HeroData, specIndex = h.activeSpec): Loadout {
+/** The default bar: talent spells first (they define the spec), then by level. */
+export function defaultBar(classId: ClassId, level: number, points: TalentPoints): string[] {
+  const known = knownSpells(classId, level, points);
+  const granted = known.filter((s) => s.level === 0);
+  const rest = known.filter((s) => s.level > 0);
+  return [...rest.slice(0, BAR_SIZE - granted.length), ...granted].slice(0, BAR_SIZE).map((s) => s.id);
+}
+
+/** The bar as the player set it, minus spells no longer known; empty slots are null. */
+export function actionBar(h: HeroData, spec: Spec, level = heroLevel(h)): (string | null)[] {
+  const classId = specClass(h, spec);
+  const points = specTalents(h, spec);
+  const saved = spec.bars[classId];
+  if (!saved) return defaultBar(classId, level, points);
+  const known = new Set(knownSpells(classId, level, points).map((s) => s.id));
+  const bar = saved.slice(0, BAR_SIZE).map((id) => (id && known.has(id) ? id : null));
+  // Newly learned spells go into free slots.
+  const placed = new Set(bar.filter(Boolean));
+  for (const id of defaultBar(classId, level, points)) {
+    if (placed.has(id)) continue;
+    const free = bar.indexOf(null);
+    if (free >= 0) bar[free] = id;
+    else if (bar.length < BAR_SIZE) bar.push(id);
+    placed.add(id);
+  }
+  return bar;
+}
+
+function toBarSpell(s: SpellDef, sm: { damage: number; cooldown: number; cost: number; cast: number } | undefined): BarSpell {
+  const dmg = 1 + (sm?.damage ?? 0);
+  const cost = Object.fromEntries(Object.entries(s.cost).map(([k, v]) => [k, k === 'runes' || k === 'shards' ? v : (v as number) * (1 - Math.min(0.6, sm?.cost ?? 0))]));
+  return {
+    id: s.id,
+    name: s.name,
+    icon: s.icon,
+    cost,
+    ...(s.gain ? { gain: s.gain } : {}),
+    cast: Math.max(0, s.cast * (1 - Math.min(0.6, sm?.cast ?? 0))),
+    ...(s.channel ? { channel: s.channel } : {}),
+    cooldown: Math.max(0, s.cooldown * (1 - Math.min(0.6, sm?.cooldown ?? 0))),
+    ...(s.offGcd ? { offGcd: true } : {}),
+    range: s.range,
+    ...(s.finisher ? { finisher: true } : {}),
+    ...(s.forms ? { forms: s.forms } : {}),
+    ...(s.mobile ? { mobile: true } : {}),
+    effects: dmg !== 1 ? scaleFx(s.effects, dmg) : s.effects,
+  };
+}
+
+export function buildLoadout(h: HeroData, specIndex = h.activeSpec, levelOverride?: number): Loadout {
   const spec = h.specs[specIndex] ?? h.specs[0]!;
   const classId = specClass(h, spec);
-  const level = heroLevel(h);
+  const kit = CLASS_KITS[classId];
+  const level = levelOverride ?? heroLevel(h);
+  const points = specTalents(h, spec);
+  const te = talentEffects(classId, points);
   const available = availableAbilities(h, spec);
-  const talents = talentMods(classId, h.talents[classId] ?? {});
 
   const mods: StatMods = {};
   addMods(mods, levelMods(classId, level));
-  addMods(mods, talents.mods);
+  addMods(mods, te.mods);
   addMods(mods, itemMods(equippedItems(h, spec)));
   const passives: string[] = [];
   for (const kind of ['skill', 'trait'] as const) {
     for (const id of spec.abilities[kind].slice(0, ABILITY_SLOTS[kind])) {
       const a = ABILITIES[id];
-      if (!a || isActive(a) || !available.has(id)) continue;
+      if (!a || !available.has(id)) continue;
       addMods(mods, a.mods);
       passives.push(id);
     }
   }
   const stats = resolveStats(classId, mods);
-
-  const actives: ResolvedActive[] = [];
-  for (const kind of ['attack', 'spell'] as const) {
-    for (const id of spec.abilities[kind].slice(0, ABILITY_SLOTS[kind])) {
-      const a = ABILITIES[id];
-      if (!a || !isActive(a) || !available.has(id) || !usableBy(a, classId)) continue;
-      const am = talents.abilityMods[id] ?? {};
-      const mult = (1 + (am.damage ?? 0)) * (a.kind === 'spell' ? stats.spellPower : 1);
-      actives.push({
-        id: a.id,
-        name: a.name,
-        kind: a.kind,
-        cost: a.cost,
-        cooldown: Math.max(0.5, a.cooldown * stats.cooldownMult * (1 - Math.min(0.5, am.cooldown ?? 0))),
-        effect: scaleEffect(a.effect, mult),
-      });
-    }
-  }
-  return { classId, stats, actives, passives };
-}
-
-/** The class's plain loadout (no hero data): what raids used before heroes. */
-export function defaultLoadout(classId: ClassId): Loadout {
-  const a = ABILITIES[CLASSES[classId].defaultAbility] as ActiveAbility;
+  const bar = actionBar(h, spec, level)
+    .map((id) => (id ? SPELLS[id] : undefined))
+    .filter((s): s is SpellDef => !!s)
+    .map((s) => toBarSpell(s, te.spellMods[s.id]));
   return {
     classId,
-    stats: resolveStats(classId, {}),
-    actives: [{ id: a.id, name: a.name, kind: a.kind, cost: a.cost, cooldown: a.cooldown, effect: a.effect }],
-    passives: [],
+    level,
+    stats,
+    resource: kit.resource,
+    ...(kit.formResources ? { formResources: kit.formResources } : {}),
+    gcd: kit.gcd,
+    auto: kit.auto,
+    ...(kit.formAuto ? { formAuto: kit.formAuto } : {}),
+    ...(kit.formMods ? { formMods: kit.formMods } : {}),
+    bar,
+    procs: [...(kit.procs ?? []), ...te.procs],
+    passives,
   };
+}
+
+/** A class's plain loadout (no hero data): bots, AI castles and tests. */
+export function defaultLoadout(classId: ClassId, level = 1): Loadout {
+  return buildLoadout(newHero(classId), 0, level);
 }
 
 /** Loadouts for a raid: the active spec, plus the other one with dual spec. */
@@ -181,11 +268,11 @@ export function raidLoadouts(h: HeroData): Loadout[] {
 /** What the server checks before trusting a hero. */
 export function heroProblems(h: HeroData, level: number): string[] {
   const out: string[] = [];
-  if (h.version !== 1 || !Array.isArray(h.items) || !Array.isArray(h.specs) || h.specs.length < 1 || h.specs.length > 2) return ['Ugyldig helt.'];
+  if (h.version !== HERO_VERSION || !Array.isArray(h.items) || !Array.isArray(h.specs) || h.specs.length < 1 || h.specs.length > 2) return ['Ugyldig helt.'];
   if (h.dualSpec === false && h.activeSpec !== 0) out.push('Ugyldig spesialisering.');
   for (const it of h.items) {
-    if (it.base.startsWith('w_') && it.uid.startsWith('w-')) continue; // starter weapons
     if (it.slot === 'weapon') {
+      if (it.uid.startsWith('w-') && it.level === 1 && Object.keys(it.mods).length === 0 && WEAPON_NODES[it.base]?.tier === 1) continue; // starter weapons
       const wp = weaponProblem(it);
       if (wp) out.push(wp);
       if (it.level > level + 2) out.push(`${it.name} har for høyt nivå.`);
@@ -194,8 +281,12 @@ export function heroProblems(h: HeroData, level: number): string[] {
     const p = itemProblem(it, level);
     if (p) out.push(p);
   }
-  for (const [ci, pts] of Object.entries(h.talents)) out.push(...talentProblems(ci as ClassId, level, pts ?? {}));
   for (const spec of h.specs) {
+    for (const [ci, pts] of Object.entries(spec.talents ?? {})) out.push(...talentProblems(ci as ClassId, level, pts ?? {}));
+    for (const [ci, bar] of Object.entries(spec.bars ?? {})) {
+      if (!Array.isArray(bar) || bar.length > BAR_SIZE) out.push('Ugyldig handlingslinje.');
+      else if (bar.some((id) => id !== null && SPELLS[id]?.classId !== ci)) out.push('Ukjent trolldom på handlingslinjen.');
+    }
     for (const slot of EQUIP_SLOTS) {
       const uid = spec.equipment[slot];
       if (!uid) continue;
@@ -296,3 +387,7 @@ export function killedBuildPoints(types: { type: keyof typeof MONSTERS; elite: b
 }
 
 export { pointsAvailable };
+
+export function itemClass(it: Item): ClassId | undefined {
+  return it.classId ? toClassId(it.classId) : undefined;
+}

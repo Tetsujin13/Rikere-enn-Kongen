@@ -51,8 +51,16 @@ export type TrapId =
   | 'bonus_chest';
 
 /** The weapon type picks the class (see design doc "Helten: våpenet er klassen"). */
-export type ClassId = 'knight' | 'hunter' | 'barbarian' | 'mage';
-export const CLASS_IDS: readonly ClassId[] = ['knight', 'hunter', 'barbarian', 'mage'];
+export type ClassId = 'warrior' | 'paladin' | 'deathknight' | 'shaman' | 'hunter' | 'rogue' | 'druid' | 'priest' | 'mage' | 'warlock';
+export const CLASS_IDS: readonly ClassId[] = ['warrior', 'paladin', 'deathknight', 'shaman', 'hunter', 'rogue', 'druid', 'priest', 'mage', 'warlock'];
+
+/** Old class ids (before ten classes) and what they became. */
+export const LEGACY_CLASSES: Record<string, ClassId> = { knight: 'warrior', barbarian: 'warrior' };
+
+export function toClassId(v: unknown): ClassId {
+  const s = typeof v === 'string' ? v : '';
+  return (CLASS_IDS as readonly string[]).includes(s) ? (s as ClassId) : (LEGACY_CLASSES[s] ?? 'warrior');
+}
 
 export interface TilePos {
   x: number;
