@@ -192,6 +192,8 @@ export interface ClassKit {
   formMods?: Partial<Record<Form, StatMods>>;
   /** Built-in procs (e.g. warlocks get a soul shard per kill). */
   procs?: Proc[];
+  /** Spell and auto-attack damage multiplier (evens out classes). */
+  power?: number;
   /** Can carry a shield in the off hand. */
   shield: boolean;
   description: string;

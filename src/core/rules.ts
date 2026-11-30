@@ -51,3 +51,6 @@ export function computeStars(reachedTreasure: boolean, timeMs: number, targetTim
   const stars = (reachedTreasure ? 1 : 0) + (beatTarget ? 1 : 0) + (noDeaths ? 1 : 0);
   return { reachedTreasure, beatTarget, noDeaths, stars: stars as 0 | 1 | 2 | 3 };
 }
+
+/** Heroes level from 1 to 100. */
+export const MAX_LEVEL = 100;

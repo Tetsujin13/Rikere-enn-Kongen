@@ -273,7 +273,10 @@ export class Bot {
     for (let i = 0; i < bar.length; i++) {
       const s = bar[i]!;
       if (spellBlocked(sim, i)) continue;
-      if (s.forms && !s.forms.includes(h.form)) continue; // the bot stays in its form
+      // Feral druids fight as a cat (cat spells shift them); others stay in their form.
+      const feral = sim.loadout.specTree === 'druid_feral';
+      if (s.forms && !s.forms.includes(h.form) && !(feral && s.forms.includes('cat'))) continue;
+      if (feral && h.form === 'cat' && s.forms?.includes('caster') && !(hpFrac < 0.35 && s.effects.some((f) => f.k === 'heal'))) continue;
       if (has('form', s) || has('blink', s)) continue;
       if ((noCasts || this.danger()) && s.cast > 0) continue;
       const selfOnly = s.range === 'self';

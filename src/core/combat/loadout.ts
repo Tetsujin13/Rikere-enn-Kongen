@@ -2,15 +2,9 @@
 // talents and gear: final numbers only. JSON-safe (the server stores it and
 // replays with it).
 
-import type { HeroStats } from '../hero/stats';
+import type { HeroStats, StatMods } from '../hero/stats';
 import type { ClassId } from '../types';
 import type { AutoAttack, Cost, Form, Fx, Gain, Proc, Resource } from './types';
-import type { StatMods } from '../hero/stats';
-
-/** Damage and health grow 4 % per level: level 100 is about 50× level 1. */
-export function levelScale(level: number): number {
-  return Math.pow(1.04, Math.max(0, Math.min(99, level - 1)));
-}
 
 export interface BarSpell {
   id: string;
@@ -44,25 +38,31 @@ export interface CombatLoadout {
   bar: BarSpell[];
   /** Talent procs (amounts scaled). */
   procs: Proc[];
+  /** The talent tree with the most points (for the bot and the UI). */
+  specTree?: string;
   passives: string[];
 }
 
 export const BAR_SIZE = 10;
 
 /** Multiplies every amount in a list of effects. */
-export function scaleFx(list: Fx[], mult: number): Fx[] {
+/**
+ * Multiplies the damage numbers in a list of effects. `weapon` also scales
+ * weapon strikes (talents do; levels don't, since the weapon itself grows).
+ */
+export function scaleFx(list: Fx[], mult: number, weapon = false): Fx[] {
   return list.map((fx) => {
     switch (fx.k) {
       case 'strike':
-        return { ...fx, ...(fx.flat ? { flat: fx.flat * mult } : {}) };
+        return { ...fx, ...(weapon ? { weapon: fx.weapon * mult } : {}), ...(fx.flat ? { flat: fx.flat * mult } : {}) };
       case 'damage':
       case 'dot':
       case 'meteor':
         return { ...fx, amount: fx.amount * mult };
       case 'aoe':
-        return { ...fx, ...(fx.amount ? { amount: fx.amount * mult } : {}) };
+        return { ...fx, ...(fx.amount ? { amount: fx.amount * mult } : {}), ...(weapon && fx.weapon ? { weapon: fx.weapon * mult } : {}) };
       case 'missile':
-        return { ...fx, then: scaleFx(fx.then, mult) };
+        return { ...fx, then: scaleFx(fx.then, mult, weapon) };
       case 'summon':
         return { ...fx, ally: { ...fx.ally, damage: fx.ally.damage * mult, ...(fx.ally.pulse?.damage ? { pulse: { ...fx.ally.pulse, damage: fx.ally.pulse.damage * mult } } : {}) } };
       default:

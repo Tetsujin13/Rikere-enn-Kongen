@@ -44,6 +44,7 @@ export const DRUID: ClassKit = {
     bear: { damage: 14, speed: 1.0, range: 1.25, ranged: false, school: 'physical' },
   },
   formMods: { bear: { armor: 0.25, maxHp: 0 }, cat: { speed: 0.15, crit: 0.05 } },
+  power: 1.35,
   shield: false,
   description: 'Katt, bjørn eller trehugger med stjerner. Bestemmer seg underveis.',
   spells: DRUID_SPELLS,

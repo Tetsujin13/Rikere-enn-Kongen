@@ -475,6 +475,9 @@ function TalentsTab({ profile, specIndex, classId, say }: { profile: Profile; sp
   const points = specTalents(h, spec);
   const free = pointsAvailable(level) - pointsSpent(points);
   const trees = CLASS_KITS[classId].trees;
+  const [focus, setFocus] = useState<TalentDef | null>(null);
+  const focusRank = focus ? (points[focus.id] ?? 0) : 0;
+  const focusWhy = focus ? cannotAdd(classId, level, points, focus.id) : null;
   return (
     <div>
       <p className="dim small center">
@@ -495,16 +498,50 @@ function TalentsTab({ profile, specIndex, classId, say }: { profile: Profile; sp
         </button>
       </p>
       {trees.length === 0 && <p className="center dim">Talenttrærne for {CLASSES[classId].name.toLowerCase()} blir plantet akkurat nå. Kom tilbake snart!</p>}
+      <div className="talent-info panel">
+        {focus ? (
+          <>
+            <b>
+              {focus.icon} {focus.name}
+            </b>{' '}
+            <span className="dim">
+              {focusRank}/{focus.ranks}
+            </span>
+            <div>{focus.description}</div>
+            {focusWhy && focusRank < focus.ranks && <div className="dim small">{focusWhy}</div>}
+          </>
+        ) : (
+          <span className="dim">Pek på (eller trykk på) et talent for å se hva det gjør.</span>
+        )}
+      </div>
       <div className="trees wow">
         {trees.map((tree) => (
-          <TalentTree key={tree.id} tree={tree} classId={classId} level={level} points={points} profile={profile} specIndex={specIndex} say={say} />
+          <TalentTree key={tree.id} tree={tree} classId={classId} level={level} points={points} profile={profile} specIndex={specIndex} say={say} onFocus={setFocus} />
         ))}
       </div>
     </div>
   );
 }
 
-function TalentTree({ tree, classId, level, points, profile, specIndex, say }: { tree: TalentTreeDef; classId: ClassId; level: number; points: TalentPoints; profile: Profile; specIndex: number; say: (m: string | null) => void }) {
+function TalentTree({
+  tree,
+  classId,
+  level,
+  points,
+  profile,
+  specIndex,
+  say,
+  onFocus,
+}: {
+  tree: TalentTreeDef;
+  classId: ClassId;
+  level: number;
+  points: TalentPoints;
+  profile: Profile;
+  specIndex: number;
+  say: (m: string | null) => void;
+  onFocus: (t: TalentDef) => void;
+}) {
   const spent = treePoints(tree, points);
   const byId = new Map(tree.talents.map((t) => [t.id, t]));
   // Cell centres in percent, for the arrows.
@@ -542,7 +579,10 @@ function TalentTree({ tree, classId, level, points, profile, specIndex, say }: {
               className={`wow-talent ${state} ${t.effect.grants ? 'grants' : ''}`}
               style={{ gridColumn: t.col, gridRow: t.row }}
               title={`${t.name} (${rank}/${t.ranks})\n${t.description}${why && rank < t.ranks ? `\n\n${why}` : ''}`}
+              onMouseEnter={() => onFocus(t)}
+              onFocus={() => onFocus(t)}
               onClick={() => {
+                onFocus(t);
                 const r = addTalent(profile, specIndex, t.id);
                 say(r);
                 if (!r) sfx.click();

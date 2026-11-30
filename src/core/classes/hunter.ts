@@ -35,6 +35,7 @@ export const HUNTER: ClassKit = {
   maxHp: 85,
   speed: 4.7,
   auto: { damage: 12, speed: 0.8, range: 9, ranged: true, look: 'arrow', school: 'physical' },
+  power: 1.1,
   shield: false,
   description: 'Skyter på avstand mens ulven tar seg av det nære. Fokus kommer av seg selv.',
   spells: HUNTER_SPELLS,

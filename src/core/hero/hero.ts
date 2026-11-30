@@ -11,8 +11,8 @@ import { createRng } from '../rng';
 import { CLASS_IDS, toClassId, type ClassId } from '../types';
 import { ABILITIES, ABILITY_SLOTS, type AbilityKind } from './abilities';
 import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollBossItem, rollItem, rollRarity, STARTER_BASES, type EquipSlot, type Item } from './items';
-import { addMods, levelMods, resolveStats, type StatMods } from './stats';
-import { MAX_LEVEL, pointsAvailable, talentEffects, talentProblems, type TalentPoints } from './talents';
+import { addMods, levelMods, levelScale, resolveStats, type StatMods } from './stats';
+import { mainTree, MAX_LEVEL, pointsAvailable, talentEffects, talentProblems, type TalentPoints } from './talents';
 import { WEAPON_NODES, weaponProblem } from './weapons';
 
 export interface Spec {
@@ -189,7 +189,7 @@ export function actionBar(h: HeroData, spec: Spec, level = heroLevel(h)): (strin
   return bar;
 }
 
-function toBarSpell(s: SpellDef, sm: { damage: number; cooldown: number; cost: number; cast: number } | undefined): BarSpell {
+function toBarSpell(s: SpellDef, sm: { damage: number; cooldown: number; cost: number; cast: number } | undefined, scale = 1): BarSpell {
   const dmg = 1 + (sm?.damage ?? 0);
   const cost = Object.fromEntries(Object.entries(s.cost).map(([k, v]) => [k, k === 'runes' || k === 'shards' ? v : (v as number) * (1 - Math.min(0.6, sm?.cost ?? 0))]));
   return {
@@ -206,7 +206,7 @@ function toBarSpell(s: SpellDef, sm: { damage: number; cooldown: number; cost: n
     ...(s.finisher ? { finisher: true } : {}),
     ...(s.forms ? { forms: s.forms } : {}),
     ...(s.mobile ? { mobile: true } : {}),
-    effects: dmg !== 1 ? scaleFx(s.effects, dmg) : s.effects,
+    effects: scaleFx(dmg !== 1 ? scaleFx(s.effects, dmg, true) : s.effects, scale),
   };
 }
 
@@ -232,11 +232,13 @@ export function buildLoadout(h: HeroData, specIndex = h.activeSpec, levelOverrid
       passives.push(id);
     }
   }
-  const stats = resolveStats(classId, mods);
+  const stats = resolveStats(classId, mods, level);
+  const scale = levelScale(level) * (kit.power ?? 1);
+  const scaleAuto = (a: Loadout['auto']) => ({ ...a, damage: a.damage * scale });
   const bar = actionBar(h, spec, level)
     .map((id) => (id ? SPELLS[id] : undefined))
     .filter((s): s is SpellDef => !!s)
-    .map((s) => toBarSpell(s, te.spellMods[s.id]));
+    .map((s) => toBarSpell(s, te.spellMods[s.id], scale));
   return {
     classId,
     level,
@@ -244,11 +246,12 @@ export function buildLoadout(h: HeroData, specIndex = h.activeSpec, levelOverrid
     resource: kit.resource,
     ...(kit.formResources ? { formResources: kit.formResources } : {}),
     gcd: kit.gcd,
-    auto: kit.auto,
-    ...(kit.formAuto ? { formAuto: kit.formAuto } : {}),
+    auto: scaleAuto(kit.auto),
+    ...(kit.formAuto ? { formAuto: Object.fromEntries(Object.entries(kit.formAuto).map(([f, a]) => [f, scaleAuto(a)])) } : {}),
     ...(kit.formMods ? { formMods: kit.formMods } : {}),
     bar,
-    procs: [...(kit.procs ?? []), ...te.procs],
+    ...(mainTree(classId, points) ? { specTree: mainTree(classId, points)!.id } : {}),
+    procs: [...(kit.procs ?? []), ...te.procs].map((p) => ({ ...p, effect: scaleFx([p.effect], scale)[0]! })),
     passives,
   };
 }

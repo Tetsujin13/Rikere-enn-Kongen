@@ -30,6 +30,8 @@ export interface StatMods {
   xpBonus?: number;
   apBonus?: number;
   spellPower?: number;
+  /** More health, as a fraction (talents). */
+  health?: number;
 }
 
 export type StatKey = keyof StatMods;
@@ -57,10 +59,11 @@ export const STAT_NAMES: Record<StatKey, string> = {
   xpBonus: 'Erfaring',
   apBonus: 'Læring (AP)',
   spellPower: 'Trolldomskraft',
+  health: 'Liv',
 };
 
 /** Shown as percentages in the UI. */
-export const PERCENT_STATS: ReadonlySet<StatKey> = new Set(['damage', 'attackSpeed', 'speed', 'armor', 'crit', 'critDamage', 'cooldown', 'lifesteal', 'potionHeal', 'goldFind', 'xpBonus', 'apBonus', 'spellPower']);
+export const PERCENT_STATS: ReadonlySet<StatKey> = new Set(['damage', 'attackSpeed', 'speed', 'armor', 'crit', 'critDamage', 'cooldown', 'lifesteal', 'potionHeal', 'goldFind', 'xpBonus', 'apBonus', 'spellPower', 'health']);
 
 export function addMods(into: StatMods, mods: StatMods, times = 1): StatMods {
   for (const k of Object.keys(mods) as StatKey[]) into[k] = (into[k] ?? 0) + (mods[k] ?? 0) * times;
@@ -117,24 +120,39 @@ export const GROWTH = { main: 2, sta: 2, other: 1 };
 
 export const BASE_KRAFT = { max: 100, regen: 4 };
 
+/**
+ * How much of an attribute (or flat health/mana) it takes for the same effect
+ * at a level: like WoW's ratings, numbers grow with level but don't run away.
+ * Level 1 = 1, level 100 ≈ 16.
+ */
+export function attributeDivisor(level: number): number {
+  return 1 + (Math.max(1, level) - 1) * 0.15;
+}
+
+/** Base health and damage grow 4 % per level (level 100 ≈ 49×); monsters grow the same way. */
+export function levelScale(level: number): number {
+  return Math.pow(1.04, Math.max(1, Math.min(100, level)) - 1);
+}
+
 /** Final stats for a class, from summed modifiers (level, talents, gear, passives). */
-export function resolveStats(classId: ClassId, mods: StatMods): HeroStats {
+export function resolveStats(classId: ClassId, mods: StatMods, level = 1): HeroStats {
   const cls = CLASSES[classId];
+  const k = attributeDivisor(level);
   const main = CLASS_MAIN[classId];
-  const str = mods.str ?? 0;
-  const agi = mods.agi ?? 0;
-  const int = mods.int ?? 0;
-  const sta = mods.sta ?? 0;
+  const str = (mods.str ?? 0) / k;
+  const agi = (mods.agi ?? 0) / k;
+  const int = (mods.int ?? 0) / k;
+  const sta = (mods.sta ?? 0) / k;
   const mainValue = main === 'str' ? str : main === 'agi' ? agi : int;
   return {
-    maxHp: Math.round(cls.maxHp + sta * 3 + str * 0.5 + (mods.maxHp ?? 0)),
+    maxHp: Math.round((cls.maxHp + sta * 3 + str * 0.5 + (mods.maxHp ?? 0) / k) * levelScale(level) * (1 + (mods.health ?? 0))),
     damageMult: 1 + mainValue * 0.01 + (mods.damage ?? 0),
     attackSpeedMult: 1 + agi * 0.003 + (mods.attackSpeed ?? 0),
     speed: cls.speed * (1 + Math.min(0.5, mods.speed ?? 0)),
     armor: Math.min(0.6, Math.max(0, mods.armor ?? 0)),
     crit: Math.min(0.6, agi * 0.001 + mainValue * 0.001 + (mods.crit ?? 0)),
     critMult: 1.5 + (mods.critDamage ?? 0),
-    kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0)),
+    kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0) / k),
     kraftRegen: BASE_KRAFT.regen + (mods.kraftRegen ?? 0),
     cooldownMult: 1 - Math.min(0.4, mods.cooldown ?? 0),
     lifesteal: Math.min(0.3, mods.lifesteal ?? 0),

@@ -1,6 +1,7 @@
 // Small helpers for writing class kits: spells and talents in a compact form.
 
-import type { AllyDef, Fx, SpellDef, TalentDef, TalentEffect } from '../combat/types';
+import type { AllyDef, Fx, Proc, SpellDef, TalentDef, TalentEffect, TalentTreeDef } from '../combat/types';
+import type { StatMods } from '../hero/stats';
 import type { ClassId } from '../types';
 
 type SpellIn = Omit<SpellDef, 'classId' | 'cost' | 'cast' | 'cooldown' | 'range'> & {
@@ -72,3 +73,38 @@ export const ALLIES = {
   consecration: { id: 'consecration', name: 'Innvielse', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'holy', speed: 0, look: 'spirit', pulse: { radius: 2.4, damage: 4, every: 1 } },
   deathAndDecay: { id: 'death_and_decay', name: 'Død og forråtnelse', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'shadow', speed: 0, look: 'spirit', pulse: { radius: 2.5, damage: 5, every: 1 } },
 } satisfies Record<string, AllyDef>;
+
+// ------------------------------------------------------------ talent trees
+
+/** [row, col, ranks, id, name, icon, effect, description, requires?] */
+export type TalentRow = [number, number, number, string, string, string, TalentEffect, string, string?];
+
+export function tree(id: string, name: string, icon: string, role: string, rows: TalentRow[]): TalentTreeDef {
+  return {
+    id,
+    name,
+    icon,
+    role,
+    talents: rows.map(([row, col, ranks, tid, tname, ticon, effect, description, requires]) => talent(tid, tname, ticon, row, col, ranks, effect, description, requires)),
+  };
+}
+
+/** Stats per rank. */
+export const stat = (mods: StatMods): TalentEffect => ({ mods });
+/** A spell (or several) gets better per rank: damage/cooldown/cost/cast as fractions. */
+export const boost = (ids: string | string[], m: { damage?: number; cooldown?: number; cost?: number; cast?: number }): TalentEffect => ({
+  spellMods: Object.fromEntries((Array.isArray(ids) ? ids : [ids]).map((id) => [id, m])),
+});
+export const grant = (spell: string): TalentEffect => ({ grants: spell });
+export const proc = (on: Proc['on'], chance: number, effect: Fx): TalentEffect => ({ proc: { on, chance, effect } });
+/** Several effects in one talent. */
+export const all = (...parts: TalentEffect[]): TalentEffect => {
+  const out: TalentEffect = {};
+  for (const p of parts) {
+    if (p.mods) out.mods = { ...(out.mods ?? {}), ...p.mods };
+    if (p.spellMods) out.spellMods = { ...(out.spellMods ?? {}), ...p.spellMods };
+    if (p.grants) out.grants = p.grants;
+    if (p.proc) out.proc = p.proc;
+  }
+  return out;
+};

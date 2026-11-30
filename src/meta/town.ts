@@ -2,6 +2,7 @@
 // Online the server decides (and keeps a ledger of real items); offline the
 // same rules run on the save.
 
+import { MAX_LEVEL } from '../core/rules';
 import { todayKey } from '../core/ai/generator';
 import { heroLevel } from '../core/hero/hero';
 import type { Item } from '../core/hero/items';
@@ -58,7 +59,7 @@ export async function forge(profile: Profile, nodeId: string, fromUid: string): 
     recordQuestEvent(p, { kind: 'forge' });
     return res.item;
   }
-  const item = makeWeapon(forgeRng(p.id, p.forgeCounter), node, { level: Math.max(1, Math.min(20, heroLevel(p.hero) + 1)) });
+  const item = makeWeapon(forgeRng(p.id, p.forgeCounter), node, { level: Math.max(1, Math.min(MAX_LEVEL, heroLevel(p.hero) + 1)) });
   const negative = Object.fromEntries(Object.entries(node.materials).map(([k, v]) => [k, -v]));
   store.update(p.id, (q) => ({
     ...q,
