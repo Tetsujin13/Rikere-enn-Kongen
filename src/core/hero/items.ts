@@ -1,4 +1,5 @@
-// Equipment: 13 slots. The weapon decides the class. Items carry stats and
+// Equipment: 14 slots (a shield in the off hand for warriors, paladins and
+// shamans). The weapon decides the class. Items carry stats and
 // may teach abilities (learned for good once their AP bar is full).
 // Weapons with rarities, crafting and synthesis come in M8; here are the
 // starter weapons and the armour and jewellery that drop in raids.
@@ -7,13 +8,14 @@ import { createRng, type Rng } from '../rng';
 import type { ClassId } from '../types';
 import { addMods, type StatKey, type StatMods } from './stats';
 
-export type EquipSlot = 'weapon' | 'head' | 'chest' | 'arms' | 'wrist' | 'waist' | 'legs' | 'feet' | 'ring1' | 'ring2' | 'neck' | 'trinket1' | 'trinket2';
-export type ItemSlot = 'weapon' | 'head' | 'chest' | 'arms' | 'wrist' | 'waist' | 'legs' | 'feet' | 'ring' | 'neck' | 'trinket';
+export type EquipSlot = 'weapon' | 'offhand' | 'head' | 'chest' | 'arms' | 'wrist' | 'waist' | 'legs' | 'feet' | 'ring1' | 'ring2' | 'neck' | 'trinket1' | 'trinket2';
+export type ItemSlot = 'weapon' | 'shield' | 'head' | 'chest' | 'arms' | 'wrist' | 'waist' | 'legs' | 'feet' | 'ring' | 'neck' | 'trinket';
 
-export const EQUIP_SLOTS: readonly EquipSlot[] = ['weapon', 'head', 'neck', 'chest', 'arms', 'wrist', 'waist', 'legs', 'feet', 'ring1', 'ring2', 'trinket1', 'trinket2'];
+export const EQUIP_SLOTS: readonly EquipSlot[] = ['weapon', 'offhand', 'head', 'neck', 'chest', 'arms', 'wrist', 'waist', 'legs', 'feet', 'ring1', 'ring2', 'trinket1', 'trinket2'];
 
 export const SLOT_NAMES: Record<EquipSlot, string> = {
   weapon: 'Våpen',
+  offhand: 'Skjold',
   head: 'Hode',
   neck: 'Hals',
   chest: 'Bryst',
@@ -29,7 +31,7 @@ export const SLOT_NAMES: Record<EquipSlot, string> = {
 };
 
 export function itemSlotOf(slot: EquipSlot): ItemSlot {
-  return slot === 'ring1' || slot === 'ring2' ? 'ring' : slot === 'trinket1' || slot === 'trinket2' ? 'trinket' : slot;
+  return slot === 'ring1' || slot === 'ring2' ? 'ring' : slot === 'trinket1' || slot === 'trinket2' ? 'trinket' : slot === 'offhand' ? 'shield' : slot;
 }
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';

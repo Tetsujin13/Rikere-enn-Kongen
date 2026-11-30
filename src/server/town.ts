@@ -116,16 +116,18 @@ export async function townAction(db: TownDb, accountId: string, req: TownRequest
     case 'forge': {
       const node = WEAPON_NODES[req.nodeId];
       if (!node) throw new EconomyError('invalid', 'Ukjent våpen.');
-      const starter = req.fromUid.startsWith('w-');
-      const from = starter ? { uid: req.fromUid, base: STARTER_BASES[toClassId(req.fromUid.slice(2))] } : await db.ledgerItem(req.playerId, req.fromUid);
-      if (!from) throw new EconomyError('invalid', 'Finner ikke våpenet du vil smi fra.');
-      const why = forgeProblem(node, from as Item, { gold: eco.gold, smithyLevel: town.smithyLevel, materials: town.materials, plans: town.plans });
+      // Tier 1 is smithed from scratch; the rest from a weapon you have.
+      const scratch = node.from.length === 0;
+      const starter = !scratch && req.fromUid.startsWith('w-');
+      const from = scratch ? null : starter ? { uid: req.fromUid, base: STARTER_BASES[toClassId(req.fromUid.slice(2))] } : await db.ledgerItem(req.playerId, req.fromUid);
+      if (!scratch && !from) throw new EconomyError('invalid', 'Finner ikke våpenet du vil smi fra.');
+      const why = forgeProblem(node, from as Item | null, { gold: eco.gold, smithyLevel: town.smithyLevel, materials: town.materials, plans: town.plans, level: levelForXp(eco.xp) });
       if (why) throw new EconomyError(why.startsWith('Trenger') && why.includes('gull') ? 'not-enough' : 'invalid', why);
       const item = makeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { level: Math.max(1, Math.min(MAX_LEVEL, levelForXp(eco.xp) + 1)) });
       await db.applyTown(req.playerId, { goldDelta: -node.gold, materialsDelta: negate(node.materials), bumpForge: true });
-      if (!starter) await db.ledgerRemove(req.playerId, req.fromUid);
+      if (!scratch && !starter) await db.ledgerRemove(req.playerId, req.fromUid);
       await db.ledgerAdd(req.playerId, [item]);
-      return done({ item, ...(starter ? {} : { removed: req.fromUid }) });
+      return done({ item, ...(scratch || starter ? {} : { removed: req.fromUid }) });
     }
     case 'buy': {
       // Today's stock (allow yesterday's/tomorrow's date for time zones).
