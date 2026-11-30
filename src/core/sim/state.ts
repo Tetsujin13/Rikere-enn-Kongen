@@ -6,7 +6,14 @@ import type { Loadout } from '../hero/hero';
 import type { AllyDef, Form, Fx } from '../combat/types';
 import type { StatMods } from '../hero/stats';
 
-export type RaidStatus = 'running' | 'won' | 'lost';
+/**
+ * 'won' = reached the treasure in time. 'bossOnly' = the time ran out, but
+ * the final boss was beaten in overtime: boss loot, no treasure.
+ */
+export type RaidStatus = 'running' | 'won' | 'lost' | 'bossOnly';
+
+/** Why a raid ended. */
+export type EndReason = 'treasure' | 'timeout' | 'wipe' | 'bossOnly';
 
 /** What the hero has selected: a monster or a breakable trap. */
 export interface TargetRef {
@@ -281,6 +288,12 @@ export type SimEvent =
   | { type: 'vaultSealed'; boss: number }
   | { type: 'vaultOpened' }
   | { type: 'heroDied' }
+  | { type: 'bossGateClosed' }
+  | { type: 'bossGateOpened' }
+  | { type: 'bossNotReady' }
+  | { type: 'overtime'; seconds: number }
+  | { type: 'bossWipe' }
+  | { type: 'bossOnly' }
   | { type: 'heroRespawned' }
   | { type: 'roomEntered'; room: number }
   | { type: 'won' }

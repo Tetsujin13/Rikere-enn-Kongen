@@ -18,7 +18,13 @@ export type RoomTemplateId =
   | 'maze'
   | 'arena'
   | 'dining'
-  | 'longhall';
+  | 'longhall'
+  | 'throne'
+  | 'crypt'
+  | 'lava_court'
+  | 'great_hall'
+  | 'pit_arena'
+  | 'cathedral';
 
 export type MonsterId =
   | 'snotling'
@@ -110,6 +116,11 @@ export interface Castle {
   rooms: RoomInstance[];
   /** null = not live yet. */
   validation: Validation | null;
+  /**
+   * Monster level for a raid, set when the raid starts (the owner's hero
+   * level for player castles, the raider's level for AI castles).
+   */
+  monsterLevel?: number;
 }
 
 export type ProfileType = 'junior' | 'standard';

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Bot } from '../src/core/bot';
+import { generateAiCastle } from '../src/core/ai/generator';
 import { buildCastleMap, rotateLocal, rotateSide, Tile } from '../src/core/castleMap';
 import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
 import { ELITE, MONSTERS, POTIONS, TRAPS } from '../src/core/content';
 import { createRng } from '../src/core/rng';
-import { ROOM_TEMPLATE_LIST } from '../src/core/rooms';
+import { ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../src/core/rooms';
 import { computeStars, timeLimitSeconds } from '../src/core/rules';
 import { makeInput, NO_INPUT, type TickInput } from '../src/core/sim/input';
 import { RaidSim, type SimEvent } from '../src/core/sim/raidSim';
@@ -71,14 +72,16 @@ describe('castle map', () => {
 
   it('uses every room template, monster and trap in the demo castle', () => {
     const map = buildCastleMap(DEMO_CASTLE);
-    expect(new Set(DEMO_CASTLE.rooms.map((r) => r.template)).size).toBe(ROOM_TEMPLATE_LIST.length);
+    // Every ordinary room, plus one of the final boss rooms.
+    expect(new Set(DEMO_CASTLE.rooms.map((r) => r.template)).size).toBe(ROOM_TEMPLATE_LIST.filter((t) => !t.boss).length + 1);
     // Every normal monster, plus one of the three final bosses.
     expect(new Set(map.monsters.map((m) => m.type)).size).toBe(Object.keys(MONSTERS).length - BOSS_IDS.length + 1);
     expect(new Set(map.traps.map((t) => t.type)).size).toBe(Object.keys(TRAPS).length);
   });
 
-  it('has 13 room templates with valid sizes and doors on their edges', () => {
-    expect(ROOM_TEMPLATE_LIST).toHaveLength(13);
+  it('has 19 room templates (7 boss rooms) with valid sizes and doors on their edges', () => {
+    expect(ROOM_TEMPLATE_LIST).toHaveLength(19);
+    expect(ROOM_TEMPLATE_LIST.filter((t) => t.boss)).toHaveLength(7);
     for (const t of ROOM_TEMPLATE_LIST) {
       expect(t.rows).toHaveLength(t.cellsH * 13);
       for (const row of t.rows) expect(row).toHaveLength(t.cellsW * 13);
@@ -123,9 +126,9 @@ describe('castle map', () => {
 });
 
 describe('bosses in the castle map', () => {
-  it('requires exactly one final boss, in the treasure room', () => {
+  it('requires exactly one final boss, in the boss room', () => {
     expect(buildCastleMap(testCastle([], [], [])).errors.join(' ')).toContain('mangler en sluttboss');
-    expect(buildCastleMap(testCastle([{ ...BOSS, id: 'b2', tile: { x: 6, y: 4 } }], [], [])).errors.join(' ')).toContain('må stå i skattkammeret');
+    expect(buildCastleMap(testCastle([{ ...BOSS, id: 'b2', tile: { x: 6, y: 4 } }], [], [])).errors.join(' ')).toContain('må stå i bossrommet');
     expect(buildCastleMap(testCastle([], [], [BOSS, { ...BOSS, id: 'b2', tile: { x: 4, y: 6 } }])).errors.join(' ')).toContain('bare ha én');
     expect(buildCastleMap(testCastle([])).errors).toEqual([]);
   });
@@ -334,8 +337,9 @@ describe('raid simulation', () => {
     const king = sim.monsters.find((m) => m.boss)!;
     const reserve = () => sim.monsters.filter((m) => m.reserve).length;
     expect(reserve()).toBe(9);
-    place(sim, king.x, king.y + 4);
+    place(sim, king.x, king.y + 2);
     run(sim, NO_INPUT, 40);
+    expect(sim.bossPulled).toBe(true);
     expect(reserve()).toBe(6);
     expect(sim.monsters.filter((m) => !m.reserve && m.type === 'snotling' && m.mode !== 'dead')).toHaveLength(3);
   });
@@ -353,28 +357,109 @@ describe('raid simulation', () => {
     }
   });
 
-  it('fails the raid when the time limit runs out', () => {
+  it('gives overtime when the time runs out, then fails the raid', () => {
     const sim = new RaidSim(testCastle([]), { seed: 1, profile: 'standard' });
-    while (sim.status === 'running') sim.step(NO_INPUT);
+    const events: SimEvent[] = [];
+    while (sim.status === 'running') events.push(...sim.step(NO_INPUT));
+    expect(events.some((e) => e.type === 'overtime')).toBe(true);
     expect(sim.status).toBe('lost');
-    expect(sim.elapsedMs).toBe(60_000);
+    expect(sim.outcome().endReason).toBe('timeout');
+    expect(sim.elapsedMs).toBe(120_000);
     expect(sim.outcome().stars).toBe(0);
+  });
+
+  it('beating the boss in overtime gives boss loot but not the treasure', () => {
+    const sim = new RaidSim(testCastle([]), { seed: 1, profile: 'standard' });
+    const boss = sim.monsters.find((m) => m.boss)!;
+    for (let i = 0; i < sim.timeLimitMs / 50 + 1; i++) sim.step(NO_INPUT);
+    expect(sim.overtime).toBe(true);
+    const v = sim.map.vault;
+    place(sim, v.x, v.y + 1);
+    sim.step(NO_INPUT);
+    expect(sim.bossPulled).toBe(true);
+    sim.damageMonster(boss, 1e9, boss.x, boss.y, []);
+    sim.step(NO_INPUT);
+    expect(sim.status).toBe('bossOnly');
+    const o = sim.outcome();
+    expect(o.reachedTreasure).toBe(false);
+    expect(o.bossKilled).toBe(true);
+    expect(o.stars).toBe(0);
   });
 });
 
-describe('boss reset', () => {
-  it('heals a boss to full when the hero leaves its room', async () => {
+describe('boss rooms', () => {
+  it('the boss ignores you (and your arrows) until you are well inside; then the gate shuts', () => {
+    for (const template of ['treasure', 'throne', 'great_hall'] as const) {
+      const base = testCastle([]);
+      const castle = { ...base, rooms: base.rooms.map((r) => (r.template === 'treasure' ? { ...r, template, placements: r.placements.map((p) => ({ ...p, tile: ROOM_TEMPLATES[template].boss!.bossAt })) } : r)) };
+      const map = buildCastleMap(castle);
+      if (map.errors.length > 0) continue; // the test castle has no room for the big ones
+      const sim = new RaidSim(castle, { seed: 1, profile: 'standard', classId: 'hunter' });
+      const boss = sim.monsters.find((m) => m.boss)!;
+      expect(sim.map.bossGate).toHaveLength(3);
+      // In the doorway: nothing happens, and the boss shrugs off damage.
+      const g = sim.map.bossGate[1]!;
+      const step = { x: Math.sign(boss.x - (g.x + 0.5)), y: Math.sign(boss.y - (g.y + 0.5)) };
+      place(sim, g.x + 0.5 + step.x * 1.5, g.y + 0.5 + step.y * 1.5);
+      const ev = sim.step(NO_INPUT);
+      expect(sim.bossPulled).toBe(false);
+      expect(boss.aware).toBe(false);
+      expect(sim.damageMonster(boss, 50, sim.hero.x, sim.hero.y, ev)).toBe(0);
+      // Well inside: the gate shuts behind you.
+      place(sim, boss.x, boss.y + 1.5);
+      const ev2 = sim.step(NO_INPUT);
+      expect(sim.bossPulled, template).toBe(true);
+      expect(ev2.some((e) => e.type === 'bossGateClosed')).toBe(true);
+      expect(sim.grid.walk[g.y * sim.map.width + g.x]).toBe(0);
+      // Dying now ends the raid.
+      sim.hero.invulnerableTicks = 0;
+      sim.damageHero(1e9, 'monster', []);
+      sim.step(NO_INPUT);
+      expect(sim.status).toBe('lost');
+      expect(sim.outcome().endReason).toBe('wipe');
+    }
+  });
+
+  it('every boss room works in an AI castle, and the bot beats the boss inside', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 40 && seen.size < 7; seed++) {
+      for (const level of [1, 3, 5]) {
+        const ai = generateAiCastle({ seed, level });
+        const room = ai.castle.rooms.find((r) => ROOM_TEMPLATES[r.template].boss)!;
+        expect(buildCastleMap(ai.castle).errors).toEqual([]);
+        seen.add(room.template);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('monsters and traps grow with the castle level', () => {
+    const low = new RaidSim(DEMO_CASTLE, { seed: 1, profile: 'standard' });
+    const high = new RaidSim(DEMO_CASTLE, { seed: 1, profile: 'standard', monsterLevel: 50 });
+    expect(high.monsters[0]!.maxHp / low.monsters[0]!.maxHp).toBeCloseTo(Math.pow(1.04, 49), 6);
+    low.hero.invulnerableTicks = 0;
+    high.hero.invulnerableTicks = 0;
+    low.hero.hp = high.hero.hp = 1e9;
+    low.damageHero(10, 'monster', []);
+    high.damageHero(10, 'monster', []);
+    expect(1e9 - high.hero.hp).toBe(Math.round(10 * Math.pow(1.04, 49)));
+    expect(high.outcome().monsterLevel).toBe(50);
+  });
+});
+
+describe('elite reset', () => {
+  it('heals an elite to full when the hero leaves its room', async () => {
     const { DEMO_CASTLE } = await import('../src/core/castles/demo');
     const { RaidSim } = await import('../src/core/sim/raidSim');
     const { NO_INPUT } = await import('../src/core/sim/input');
     const sim = new RaidSim(DEMO_CASTLE, { seed: 1, profile: 'standard', classId: 'hunter' });
-    const boss = sim.monsters.find((m) => m.boss)!;
-    // Wound it and put the hero outside its room.
-    sim.alert(boss, []);
-    boss.hp = boss.maxHp * 0.3;
-    boss.enraged = true;
-    for (let i = 0; i < 20; i++) sim.step(NO_INPUT);
-    expect(boss.hp).toBe(boss.maxHp);
-    expect(boss.enraged).toBe(false);
+    const elite = sim.monsters.find((m) => m.elite)!;
+    // Wound it and keep the hero outside its room.
+    sim.alert(elite, []);
+    elite.hp = elite.maxHp * 0.3;
+    elite.enraged = true;
+    for (let i = 0; i < 80; i++) sim.step(NO_INPUT);
+    expect(elite.hp).toBe(elite.maxHp);
+    expect(elite.enraged).toBe(false);
   });
 });

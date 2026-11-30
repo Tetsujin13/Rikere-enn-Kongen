@@ -5,7 +5,7 @@
 import { buildCastleMap, floodDistances, rotatedCells, rotateLocal, walkMask, CASTLE_CELLS, type CastleMap } from './castleMap';
 import { ELITE, MONSTERS, TRAPS } from './content';
 import { hashString } from './rng';
-import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES } from './rooms';
+import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES, isBossRoom } from './rooms';
 import { isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type Rotation, type TilePos, type TrapId, type Validation } from './types';
 
 /** Slottshjerte levels: limits for building. Gold costs live in economy.ts. */
@@ -174,7 +174,7 @@ export type PlacementKind = { kind: 'monster'; type: MonsterId } | { kind: 'trap
 export function placementProblem(room: RoomInstance, tile: TilePos, p: PlacementKind & { id?: string }): string | null {
   const ch = templateChar(room, tile);
   if (ch !== '.') return ch === 'S' ? 'helten starter her' : 'ikke gulv';
-  if (p.kind === 'monster' && isBossId(p.type) && room.template !== 'treasure') return 'sluttbossen må stå i skattkammeret';
+  if (p.kind === 'monster' && isBossId(p.type) && !isBossRoom(room.template)) return 'sluttbossen må stå i bossrommet';
   if (!(p.kind === 'trap' && p.type === 'barricade') && doorLaneTiles(room).has(`${tile.x},${tile.y}`)) return 'døråpningen må være fri (bare barrikader)';
   const other = room.placements.find((q) => q.id !== p.id && q.tile.x === tile.x && q.tile.y === tile.y);
   if (other) return 'ruten er opptatt';

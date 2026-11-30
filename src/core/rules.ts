@@ -54,3 +54,10 @@ export function computeStars(reachedTreasure: boolean, timeMs: number, targetTim
 
 /** Heroes level from 1 to 100. */
 export const MAX_LEVEL = 100;
+
+/** AI castles follow the raider's level: the day's four castles go from a little easier to harder. */
+export const AI_LEVEL_OFFSETS = [-1, 0, 1, 3] as const;
+
+export function aiMonsterLevel(heroLevel: number, index: number): number {
+  return Math.max(1, Math.min(MAX_LEVEL, heroLevel + (AI_LEVEL_OFFSETS[index] ?? 0)));
+}

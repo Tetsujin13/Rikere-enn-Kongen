@@ -13,7 +13,7 @@ import type { Item } from '../src/core/hero/items';
 import { merchantStock, shopStock, WEAPON_NODES } from '../src/core/hero/weapons';
 import { dailyQuests, STORY } from '../src/core/quests';
 import { STARTER_UNLOCKS } from '../src/core/economy';
-import { newHero, raidLoadouts, type HeroData } from '../src/core/hero/hero';
+import { newHero, raidLoadouts, type HeroData, xpForLevel } from '../src/core/hero/hero';
 import type { Loadout } from '../src/core/hero/hero';
 
 class MemoryDb implements GameDb {
@@ -345,6 +345,23 @@ describe('server raids', () => {
       const r = await townAction(db, 'acc1', { playerId: 'anna', action: 'buy', day, offerId: mat.id }, db.clock);
       expect(r.town.materials[mat.material!.id]).toBe(mat.material!.count);
     }
+  });
+
+  it('sets the monster level: the owner\'s hero for friends, the raider\'s for AI castles', async () => {
+    const db = setup();
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    db.eco.set('anna', { ...db.eco.get('anna')!, xp: xpForLevel(30) });
+    db.eco.set('bo', { ...db.eco.get('bo')!, xp: xpForLevel(12) });
+    const ai = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 1, 3) }, db.clock, () => 3);
+    expect(ai.castle.monsterLevel).toBe(33);
+    const ai0 = await startRaid(db, 'acc2', { playerId: 'bo', aiKey: aiKey(day, 1, 0) }, db.clock, () => 3);
+    expect(ai0.castle.monsterLevel).toBe(11);
+    // The server replays with the level it chose.
+    const raid = play(ai0.castle, ai0.seed, 'junior', 'hunter');
+    db.clock += (raid.sim.tick * 1000) / TICK_RATE;
+    const res = await finishRaid(db, 'acc2', { raidId: ai0.raidId, inputs: encodeInputs(raid.inputs) }, db.clock);
+    expect(res.outcome).toEqual(raid.sim.outcome());
+    expect(res.outcome?.monsterLevel).toBe(11);
   });
 
   it('only sells merchant wares to someone who met him', async () => {

@@ -80,6 +80,7 @@ export class RaidRenderer {
   private prevProjectiles = new Map<number, { x: number; y: number }>();
   private heroFlashUntil = 0;
   private heroForm = 'caster';
+  private gateBars: THREE.Group[] = [];
   private allies = new Map<number, THREE.Group>();
   private targetRing: THREE.Mesh | null = null;
   private castGlow: THREE.Mesh | null = null;
@@ -150,6 +151,27 @@ export class RaidRenderer {
     }
     this.vault.root.position.set(sim.map.vault.x, 0, sim.map.vault.y);
     this.scene.add(this.vault.root);
+
+    // The boss room's portcullis: iron bars that drop when the fight starts.
+    const iron = new THREE.MeshStandardMaterial({ color: 0x3a3a40, metalness: 0.8, roughness: 0.4 });
+    for (const g of sim.map.bossGate) {
+      const bars = new THREE.Group();
+      for (let i = 0; i < 4; i++) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.8, 0.08), iron);
+        bar.position.set(-0.375 + i * 0.25, 0.9, 0);
+        bars.add(bar);
+      }
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(1, 0.08, 0.1), iron);
+      cross.position.y = 1.2;
+      bars.add(cross);
+      bars.position.set(g.x + 0.5, 3, g.y + 0.5);
+      // Bars run across the doorway.
+      const horizontal = sim.map.bossGate.some((o) => o.y === g.y && o.x !== g.x);
+      if (!horizontal) bars.rotation.y = Math.PI / 2;
+      bars.visible = false;
+      this.scene.add(bars);
+      this.gateBars.push(bars);
+    }
 
     this.prevMonsters = new Float64Array(sim.monsters.length * 2);
     this.beforeStep();
@@ -459,6 +481,14 @@ export class RaidRenderer {
       // Bobs and turns to watch the hero; waves after you've met.
       this.merchant.position.y = Math.abs(Math.sin(t * (sim.merchant.met ? 6 : 2))) * 0.06;
       this.merchant.rotation.y = Math.atan2(h.x - sim.merchant.x, h.y - sim.merchant.y);
+    }
+
+    // Portcullis: drops fast when the gate shuts, rises when it opens.
+    for (const bars of this.gateBars) {
+      const want = sim.gateShut ? 0 : 3;
+      if (sim.gateShut) bars.visible = true;
+      bars.position.y += (want - bars.position.y) * Math.min(1, dt * (sim.gateShut ? 14 : 3));
+      if (!sim.gateShut && bars.position.y > 2.9) bars.visible = false;
     }
 
     // Druid shapeshift: swap the model.

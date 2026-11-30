@@ -309,6 +309,7 @@ export function heroProblems(h: HeroData, level: number): string[] {
 export interface RaidFacts {
   stars: number;
   reachedTreasure: boolean;
+  monsterLevel?: number;
   killedBp: number;
   bossKilled: boolean;
   chestsOpened: number;
@@ -329,7 +330,9 @@ export interface HeroGains {
 
 export function raidXp(f: RaidFacts, xpBonus: number, practice: boolean): number {
   const base = f.killedBp * 4 + f.stars * 25 + (f.bossKilled ? 40 : 0) + f.chestsOpened * 10;
-  return Math.round(base * xpBonus * (practice ? 0.25 : 1));
+  // Stronger castles teach more: +6 % per monster level.
+  const levelFactor = 1 + (Math.max(1, f.monsterLevel ?? 1) - 1) * 0.06;
+  return Math.round(base * xpBonus * levelFactor * (practice ? 0.25 : 1));
 }
 
 /** Loot: deterministic from the raid seed, so the server rolls the same items. */

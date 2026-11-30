@@ -5,7 +5,7 @@
 
 import { aiCastleFromKey } from '../core/ai/generator';
 import { castleProblems, makeValidation, validationState } from '../core/building';
-import { RULES, TICK_RATE } from '../core/rules';
+import { RULES, TICK_RATE, aiMonsterLevel } from '../core/rules';
 import { decodeInputs } from '../core/sim/input';
 import { RaidSim, type RaidOutcome } from '../core/sim/raidSim';
 import { toClassId, type Castle, type ClassId, type ProfileType, type Validation } from '../core/types';
@@ -117,13 +117,15 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
     if (locked.length > 0) throw new RaidError('invalid', `Slottet bruker ting du ikke har låst opp: ${locked.join(', ')}.`);
     mode = 'validate';
     ownerId = me.id;
+    castle.monsterLevel = levelForXp(eco?.xp ?? 0);
   } else if (req.ownerId) {
     if (req.ownerId === me.id) throw new RaidError('invalid', 'Bruk validering for ditt eget slott.');
     if (!(await db.mayRaid(me.id, req.ownerId))) throw new RaidError('forbidden', 'Dere er ikke venner.');
     const target = await db.castle(req.ownerId);
     if (!target) throw new RaidError('not-found', 'Slottet finnes ikke.');
     const ownerEco = await db.economy(req.ownerId);
-    castle = { ...target.data, version: target.version, validation: target.validation, heartLevel: ownerEco?.heartLevel ?? 1 };
+    // Monsters are as strong as the owner's hero.
+    castle = { ...target.data, version: target.version, validation: target.validation, heartLevel: ownerEco?.heartLevel ?? 1, monsterLevel: levelForXp(ownerEco?.xp ?? 0) };
     if (validationState(castle).kind === 'needs-validation' || castleProblems(castle).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0)
       throw new RaidError('not-live', 'Slottet er ikke live.');
     if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError('shielded', 'Slottet har skjold etter et raid. Prøv igjen senere.');
@@ -137,7 +139,9 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
     if (!(age > -36 * 3600_000 && age < 36 * 3600_000)) throw new RaidError('invalid', 'Det AI-slottet er ikke tilgjengelig lenger.');
     const ai = aiCastleFromKey(req.aiKey);
     if (!ai) throw new RaidError('not-found', 'Ukjent AI-slott.');
-    castle = ai.castle;
+    // AI castles follow the raider's level.
+    const myEco = await db.economy(me.id);
+    castle = { ...ai.castle, monsterLevel: aiMonsterLevel(levelForXp(myEco?.xp ?? 0), Number(req.aiKey.split(':')[3] ?? 0)) };
     aiKey = req.aiKey;
   } else {
     throw new RaidError('invalid', 'Mangler mål for raidet.');

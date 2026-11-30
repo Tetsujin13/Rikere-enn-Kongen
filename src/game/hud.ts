@@ -181,6 +181,21 @@ export class Hud {
         case 'vaultOpened':
           this.float(sim.map.vault.x, sim.map.vault.y, 'Seglet er brutt!', 'gold');
           break;
+        case 'bossGateClosed':
+          this.flash('Porten smeller igjen bak deg! Nå er det deg eller bossen.', 3500);
+          break;
+        case 'bossGateOpened':
+          this.float(h.x, h.y - 0.8, 'Porten åpner seg igjen', 'gold');
+          break;
+        case 'bossNotReady':
+          this.float(h.x, h.y - 0.6, 'Bossen venter på deg. Gå lenger inn!', 'blocked');
+          break;
+        case 'overtime':
+          this.flash(`Tiden er ute! Skatten er låst, men du har ${e.seconds} s overtid til å slå bossen.`, 4000);
+          break;
+        case 'bossWipe':
+          this.flash('Bossen vant. Raidet må startes på nytt.', 4000);
+          break;
         case 'heroHeal':
           this.float(h.x, h.y, `+${e.amount}`, 'heal');
           break;
@@ -252,9 +267,15 @@ export class Hud {
     this.potionBtn.disabled = h.potions === 0;
 
     const ms = sim.elapsedMs;
-    this.timer.textContent = formatTime(ms);
+    if (sim.overtime) {
+      // Overtime counts down: beat the boss before it runs out.
+      const left = sim.timeLimitMs + (sim.overtimeTicks * 1000) / TICK_RATE - ms;
+      this.timer.textContent = `Overtid ${formatTime(Math.max(0, left))}`;
+    } else {
+      this.timer.textContent = formatTime(ms);
+    }
     this.timer.classList.toggle('over-target', ms > sim.targetTimeMs);
-    this.timer.classList.toggle('danger', sim.timeLimitMs - ms < 10_000);
+    this.timer.classList.toggle('danger', sim.overtime || sim.timeLimitMs - ms < 10_000);
     this.limitFill.style.width = `${Math.min(100, (ms / sim.timeLimitMs) * 100)}%`;
 
     const dashTotal = lo.stats.dashCooldown * TICK_RATE;
@@ -285,7 +306,8 @@ export class Hud {
     if (h.dead && sim.status === 'running') {
       this.banner.textContent = `Du falt! Tilbake om ${Math.ceil(h.respawnTicks / TICK_RATE)} …`;
       this.banner.classList.remove('hidden');
-    } else {
+      this.flashUntil = 0;
+    } else if (performance.now() >= this.flashUntil) {
       this.banner.classList.add('hidden');
     }
   }
@@ -412,6 +434,14 @@ export class Hud {
     el.style.top = `${p.y}px`;
     this.floaters.appendChild(el);
     setTimeout(() => el.remove(), 900);
+  }
+
+  private flashUntil = 0;
+  /** A big message across the screen for a few seconds. */
+  private flash(text: string, ms: number): void {
+    this.banner.textContent = text;
+    this.banner.classList.remove('hidden');
+    this.flashUntil = performance.now() + ms;
   }
 
   hide(): void {

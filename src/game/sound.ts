@@ -156,7 +156,18 @@ class Sfx {
           this.fanfare();
           break;
         case 'lost':
+        case 'bossWipe':
           this.sad();
+          break;
+        case 'bossGateClosed':
+          this.noise('gate', 0.6, 0.9, 200);
+          this.tone('roar', 'sawtooth', 90, 60, 0.6, 0.35, 0.2);
+          break;
+        case 'overtime':
+          this.tone('bell', 'square', 880, 440, 0.5, 0.2);
+          break;
+        case 'bossOnly':
+          this.fanfare();
           break;
         default:
           break;

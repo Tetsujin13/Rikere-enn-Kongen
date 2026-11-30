@@ -7,6 +7,7 @@
 // Placement tiles are local to each room template (before rotation).
 
 import type { BossId, Castle, MonsterId, Placement, Rotation, TrapId } from '../types';
+import { isBossRoom } from '../rooms';
 
 let n = 0;
 const mon = (type: MonsterId, x: number, y: number, elite = false): Placement => ({
@@ -156,7 +157,7 @@ export function demoCastleWithBoss(boss: BossId): Castle {
   return {
     ...DEMO_CASTLE,
     rooms: DEMO_CASTLE.rooms.map((r) =>
-      r.template !== 'treasure'
+      !isBossRoom(r.template)
         ? r
         : { ...r, placements: r.placements.map((p) => (p.kind === 'monster' && p.type === 'troll_chieftain' ? { ...p, type: boss } : p)) },
     ),

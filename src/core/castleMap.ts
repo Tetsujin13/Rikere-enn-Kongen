@@ -56,6 +56,10 @@ export interface CastleMap {
   traps: TrapSpawn[];
   /** Pairs of room indices joined by a door. */
   links: [number, number][];
+  /** The final boss room (-1 if none), its doorway tiles (the gate) and how deep you must go before the boss wakes. */
+  bossRoom: number;
+  bossGate: TilePos[];
+  bossAggroDepth: number;
   errors: string[];
 }
 
@@ -150,6 +154,7 @@ export function buildCastleMap(castle: Castle): CastleMap {
   const validRoom: boolean[] = [];
   const doors: DoorRecord[] = [];
   const doorAt = new Map<string, number>();
+  const bossGate: TilePos[] = [];
 
   // 1. Stamp each rotated room into the map.
   castle.rooms.forEach((room, r) => {
@@ -221,6 +226,7 @@ export function buildCastleMap(castle: Castle): CastleMap {
     if (other.room === door.room || other.side !== OPPOSITE[door.side]) continue;
     if (door.room < other.room) links.push([door.room, other.room]);
     for (const p of door.tiles) tiles[idx(p.x, p.y)] = Tile.Floor;
+    if (ROOM_TEMPLATES[castle.rooms[door.room]!.template]?.boss) bossGate.push(...door.tiles);
   }
 
   // 3. Placements.
@@ -238,7 +244,7 @@ export function buildCastleMap(castle: Castle): CastleMap {
         continue;
       }
       if (pl.kind === 'monster') {
-        if (isBossId(pl.type) && room.template !== 'treasure') errors.push(`Sluttbossen ${pl.id} må stå i skattkammeret.`);
+        if (isBossId(pl.type) && !ROOM_TEMPLATES[room.template]?.boss) errors.push(`Sluttbossen ${pl.id} må stå i bossrommet.`);
         if (isBossId(pl.type) && pl.elite) errors.push(`Sluttbossen ${pl.id} kan ikke være elite.`);
         monsters.push({ placementId: pl.id, type: pl.type, elite: !!pl.elite && !isBossId(pl.type), room: r, pos: { x: wx + 0.5, y: wy + 0.5 } });
       } else {
@@ -303,6 +309,9 @@ export function buildCastleMap(castle: Castle): CastleMap {
     monsters,
     traps,
     links,
+    bossRoom: castle.rooms.findIndex((rm, i) => validRoom[i] && !!ROOM_TEMPLATES[rm.template]?.boss),
+    bossGate,
+    bossAggroDepth: ROOM_TEMPLATES[castle.rooms.find((rm) => !!ROOM_TEMPLATES[rm.template]?.boss)?.template ?? 'treasure']?.boss?.aggroDepth ?? 4,
     errors,
   };
 }
