@@ -1552,6 +1552,99 @@ function placementProblem(room, tile, p) {
 	if (room.placements.find((q) => q.id !== p.id && q.tile.x === tile.x && q.tile.y === tile.y)) return "ruten er opptatt";
 	return null;
 }
+// src/core/combat/table.ts
+/** Share of damage a block stops, and glancing blows' damage. */
+var BLOCK_REDUCTION = .4;
+var GLANCING_DAMAGE = .7;
+function missChance(r) {
+	const diff = r.defenderLevel - r.attackerLevel;
+	const base = r.spell ? .04 : .05;
+	const extra = diff <= 0 ? diff * .005 : r.spell && diff > 2 ? .02 + (diff - 2) * .02 : diff * .01;
+	return Math.max(.01, Math.min(r.spell ? .3 : .25, base + extra));
+}
+function rollAttack(rng, r) {
+	const roll = rng.next();
+	let edge = missChance(r);
+	if (roll < edge) return "miss";
+	if (r.spell) return rng.next() < r.crit ? "crit" : "hit";
+	const front = !r.behind;
+	const diff = Math.max(0, r.defenderLevel - r.attackerLevel);
+	if (front) {
+		edge += r.defense.dodge + diff * .002;
+		if (roll < edge) return "dodge";
+		edge += r.defense.parry + (r.defense.parry > 0 ? diff * .002 : 0);
+		if (roll < edge) return "parry";
+	}
+	if (r.auto && diff > 0) {
+		edge += Math.min(.3, .1 * diff);
+		if (roll < edge) return "glancing";
+	}
+	if (front && r.defense.block > 0) {
+		edge += r.defense.block;
+		if (roll < edge) return "block";
+	}
+	edge += Math.max(0, r.crit - diff * .002);
+	if (roll < edge) return "crit";
+	return "hit";
+}
+/** Is (ax, ay) behind something at (x, y) facing (fx, fy)? */
+function isBehind(x, y, fx, fy, ax, ay) {
+	const dx = ax - x;
+	const dy = ay - y;
+	const d = Math.hypot(dx, dy);
+	if (d < 1e-4) return false;
+	return (dx * fx + dy * fy) / d < -.35;
+}
+/** How monsters defend. Weapon fighters parry; shield guards block; little things dodge. */
+function monsterDefense(type, boss) {
+	switch (type) {
+		case "shield_guard": return {
+			dodge: .04,
+			parry: .06,
+			block: .2
+		};
+		case "troll":
+		case "troll_chieftain": return {
+			dodge: .03,
+			parry: .06,
+			block: 0
+		};
+		case "snotling":
+		case "fire_imp":
+		case "bomb_beetle": return {
+			dodge: .08,
+			parry: 0,
+			block: 0
+		};
+		case "skeleton_archer": return {
+			dodge: .06,
+			parry: .04,
+			block: 0
+		};
+		case "mimic": return {
+			dodge: 0,
+			parry: 0,
+			block: .1
+		};
+		default: return boss ? {
+			dodge: .04,
+			parry: .05,
+			block: 0
+		} : {
+			dodge: .05,
+			parry: 0,
+			block: 0
+		};
+	}
+}
+/** How the hero defends: plate classes parry, agile ones dodge, a shield blocks. */
+function heroDefense(classId, shield) {
+	return {
+		dodge: classId === "rogue" || classId === "hunter" || classId === "druid" ? .09 : classId === "warrior" || classId === "paladin" || classId === "deathknight" || classId === "shaman" ? .05 : .04,
+		parry: classId === "warrior" || classId === "paladin" || classId === "deathknight" ? .06 : classId === "rogue" ? .05 : 0,
+		block: shield ? .14 : 0
+	};
+}
 var TICK_SECONDS = .05;
 /** Seconds → whole simulation ticks. */
 var ticks = (seconds) => Math.round(seconds * 20);
@@ -1857,42 +1950,89 @@ function regen(sim) {
 	}
 	for (let i = 0; i < r.runes.length; i++) if ((r.runes[i] ?? 0) > 0) r.runes[i]--;
 }
-/** Deals hero damage to a target (with power, crit, lifesteal, procs). */
+/**
+* Deals hero damage to a target: power, the attack table (miss, dodge,
+* parry, glancing, block, crit), lifesteal and procs. DoTs and procs pass
+* noCrit and skip the table.
+*/
 function heroHit(sim, ref, base, school, spell, events, opts = {}) {
 	const h = sim.hero;
 	if (!targetSpot(sim, ref) || base <= 0) return 0;
-	const p = opts.noCrit ? {
-		amount: Math.round(base * sim.powerMult(spell) * 10) / 10,
-		crit: false
-	} : sim.heroPower(base, spell);
 	h.lastCombatTick = sim.tick;
+	let amount = base * sim.powerMult(spell);
+	let crit = false;
 	const m = monsterOf(sim, ref);
+	if (m && !opts.noCrit) {
+		const outcome = rollAttack(sim.rng, {
+			attackerLevel: sim.loadout.level,
+			defenderLevel: sim.monsterLevel,
+			spell,
+			auto: !!opts.auto,
+			behind: isBehind(m.x, m.y, m.fx, m.fy, opts.fromX ?? h.x, opts.fromY ?? h.y),
+			defense: monsterDefense(m.type, m.boss),
+			crit: sim.loadout.stats.crit + sim.buffSum("crit")
+		});
+		if (outcome === "miss" || outcome === "dodge" || outcome === "parry") {
+			events.push({
+				type: "avoided",
+				who: "monster",
+				id: m.id,
+				kind: outcome
+			});
+			if (m.mode !== "dead") sim.alert(m, events);
+			return 0;
+		}
+		if (outcome === "glancing") {
+			amount *= GLANCING_DAMAGE;
+			events.push({
+				type: "glancing",
+				id: m.id
+			});
+		}
+		if (outcome === "block") {
+			amount *= 1 - BLOCK_REDUCTION;
+			events.push({
+				type: "blocked",
+				who: "monster",
+				id: m.id
+			});
+		}
+		if (outcome === "crit") {
+			amount *= sim.loadout.stats.critMult;
+			crit = true;
+		}
+	} else if (!m && !opts.noCrit) {
+		const p = sim.heroPower(base, spell);
+		amount = p.amount;
+		crit = p.crit;
+	}
+	amount = Math.round(amount * 10) / 10;
 	if (m) {
 		const wasAlive = m.mode !== "dead";
-		const dealt = sim.heroDamageMonster(m, p.amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, p.crit, school !== "physical");
+		const dealt = sim.heroDamageMonster(m, amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, crit, school !== "physical");
 		events.push({
 			type: "spellHit",
 			id: m.id,
 			school,
 			amount: dealt,
-			crit: p.crit
+			crit
 		});
-		if (p.crit) procs(sim, "crit", events);
+		if (crit) procs(sim, "crit", events);
 		if (wasAlive && m.mode === "dead") procs(sim, "kill", events);
 		return dealt;
 	}
 	const t = trapOf(sim, ref);
 	if (t) {
-		sim.damageTrap(t, p.amount, events);
+		sim.damageTrap(t, amount, events);
 		events.push({
 			type: "spellHit",
 			id: t.id,
 			school,
-			amount: p.amount,
-			crit: p.crit,
+			amount,
+			crit,
 			trap: true
 		});
-		return p.amount;
+		return amount;
 	}
 	return 0;
 }
@@ -1950,7 +2090,7 @@ function applyFx(sim, fx, ctx, events) {
 		case "strike": {
 			if (!ctx.target || !spot) return;
 			const amount = (sim.auto.damage * fx.weapon + (fx.flat ?? 0)) * ctx.mult;
-			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events);
+			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events, { auto: ctx.auto });
 			if (fx.cleave) {
 				let n = 0;
 				for (const m of monstersNear(sim, spot.x, spot.y, 1.6)) {
@@ -2394,14 +2534,32 @@ function stepCast(sim, moving, events) {
 function stepAutoAttack(sim, events) {
 	const h = sim.hero;
 	if (h.swingTimer > 0) h.swingTimer--;
+	if (h.offTimer > 0) h.offTimer--;
 	if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.swapTicks > 0) return;
 	const spot = targetSpot(sim, h.target);
 	if (!spot) return;
 	const a = sim.auto;
 	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (a.ranged ? a.range : 1.25) || a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y)) return;
-	if (h.swingTimer > 0) return;
-	h.swingTimer = ticks(a.speed / sim.heroAttackSpeed());
 	const target = h.target;
+	const speed = ticks(a.speed / sim.heroAttackSpeed());
+	if (a.dual && !a.ranged && h.offTimer <= 0 && h.swingTimer > 0) {
+		h.offTimer = speed;
+		applyFx(sim, {
+			k: "strike",
+			weapon: .5,
+			school: a.school
+		}, {
+			target,
+			mult: 1,
+			combo: 1,
+			spell: false,
+			school: a.school,
+			auto: true
+		}, events);
+	}
+	if (h.swingTimer > 0) return;
+	h.swingTimer = speed;
+	if (a.dual && h.offTimer <= 0) h.offTimer = Math.floor(speed / 2);
 	if (a.ranged) applyFx(sim, {
 		k: "missile",
 		speed: a.look === "bolt" ? 12 : 16,
@@ -2417,7 +2575,8 @@ function stepAutoAttack(sim, events) {
 		mult: 1,
 		combo: 1,
 		spell: false,
-		school: a.school
+		school: a.school,
+		auto: true
 	}, events);
 	else applyFx(sim, {
 		k: "strike",
@@ -2428,7 +2587,8 @@ function stepAutoAttack(sim, events) {
 		mult: 1,
 		combo: 1,
 		spell: false,
-		school: a.school
+		school: a.school,
+		auto: true
 	}, events);
 	if (activeResource(sim) === "rage") h.res.rage = Math.min(100, h.res.rage + 9 * a.speed);
 	procs(sim, "auto", events);
@@ -5298,7 +5458,8 @@ var ROGUE = {
 		speed: .55,
 		range: 1.25,
 		ranged: false,
-		school: "physical"
+		school: "physical",
+		dual: true
 	},
 	power: 1.3,
 	shield: false,
@@ -16792,7 +16953,8 @@ function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
 			...p,
 			effect: scaleFx([p.effect], scale)[0]
 		})),
-		passives
+		passives,
+		...kit.shield && equippedItems(h, spec).some((i) => i.slot === "shield") ? { shield: true } : {}
 	};
 }
 /** A class's plain loadout (no hero data): bots, AI castles and tests. */
@@ -17352,7 +17514,7 @@ function meleeTick(sim, m, def, b, dist, events) {
 				y: m.y,
 				radius: ELITE.slamRadius
 			});
-			if (!h.dead && dist <= reach && sim.damageHero(sim.monsterDamage(m), "monster", events)) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? .8 : 0));
+			if (!h.dead && dist <= reach && (m.elite ? sim.damageHero(sim.monsterDamage(m), "monster", events) : sim.monsterSwing(m, events))) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? .8 : 0));
 			m.attackCooldown = cooldownTicks(m, b.attackCooldown) + sim.rng.int(0, 4);
 			m.mode = "recover";
 			m.modeTicks = b.kind === "guard" ? ticks(.6) : ticks(.15);
@@ -17864,6 +18026,7 @@ var RaidSim = class {
 			target: null,
 			autoAttack: false,
 			swingTimer: 0,
+			offTimer: 0,
 			gcd: 0,
 			cooldowns: lo.bar.map(() => 0),
 			cast: null,
@@ -18138,6 +18301,7 @@ var RaidSim = class {
 			amount,
 			source
 		});
+		this.pushBackCast(events);
 		if (h.hp === 0) {
 			h.dead = true;
 			h.respawnTicks = ticks(RULES.respawnDelaySeconds);
@@ -18251,6 +18415,59 @@ var RaidSim = class {
 	}
 	heroAttackSpeed() {
 		return this.loadout.stats.attackSpeedMult + this.buffSum("attackSpeed");
+	}
+	/**
+	* WoW pushback: a hit while casting adds half a second (three times at
+	* most); a hit while channelling cuts a fifth off the channel, and its
+	* ticks with it.
+	*/
+	pushBackCast(events) {
+		const c = this.hero.cast;
+		if (!c) return;
+		const s = this.loadout.bar[c.slot];
+		if (!s) return;
+		if (s.channel && s.channel > 0) {
+			c.ticks = Math.max(1, c.ticks - Math.ceil(c.total * .2));
+			c.pulsesLeft = Math.min(c.pulsesLeft, Math.ceil(c.ticks / c.total * s.channel));
+		} else {
+			if ((c.pushes ?? 0) >= 3) return;
+			c.pushes = (c.pushes ?? 0) + 1;
+			c.ticks = Math.min(c.total, c.ticks + ticks(.5));
+		}
+		events.push({ type: "castPushed" });
+	}
+	/** A monster's normal swing at the hero, through the attack table. True if it landed. */
+	monsterSwing(m, events) {
+		const h = this.hero;
+		const outcome = rollAttack(this.rng, {
+			attackerLevel: this.monsterLevel,
+			defenderLevel: this.loadout.level,
+			spell: false,
+			auto: false,
+			behind: isBehind(h.x, h.y, h.fx, h.fy, m.x, m.y),
+			defense: heroDefense(this.loadout.classId, !!this.loadout.shield),
+			crit: m.boss ? .08 : .05
+		});
+		if (outcome === "miss" || outcome === "dodge" || outcome === "parry") {
+			events.push({
+				type: "avoided",
+				who: "hero",
+				id: m.id,
+				kind: outcome
+			});
+			return false;
+		}
+		let dmg = this.monsterDamage(m);
+		if (outcome === "block") {
+			dmg *= 1 - BLOCK_REDUCTION;
+			events.push({
+				type: "blocked",
+				who: "hero",
+				id: m.id
+			});
+		}
+		if (outcome === "crit") dmg *= 1.5;
+		return this.damageHero(dmg, "monster", events);
 	}
 	/** Damage for a hero blow: power, buffs and maybe a critical hit. */
 	heroPower(base, spell) {

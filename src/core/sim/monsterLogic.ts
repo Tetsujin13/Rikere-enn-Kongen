@@ -175,7 +175,9 @@ function meleeTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Melee, dis
       // Elites slam the floor and hit everything around them.
       const reach = m.elite ? ELITE.slamRadius + HERO_RADIUS : def.radius + HERO_RADIUS + b.attackRange + 0.3;
       if (m.elite) events.push({ type: 'slam', x: m.x, y: m.y, radius: ELITE.slamRadius });
-      if (!h.dead && dist <= reach && sim.damageHero(sim.monsterDamage(m), 'monster', events)) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? 0.8 : 0));
+      // Elite slams hit everything around; a normal swing goes through the attack table (miss, dodge, parry, block, crit).
+      const landed = !h.dead && dist <= reach && (m.elite ? sim.damageHero(sim.monsterDamage(m), 'monster', events) : sim.monsterSwing(m, events));
+      if (landed) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? 0.8 : 0));
       // A little randomness so a swarm does not attack in lockstep.
       m.attackCooldown = cooldownTicks(m, b.attackCooldown) + sim.rng.int(0, 4);
       m.mode = 'recover';

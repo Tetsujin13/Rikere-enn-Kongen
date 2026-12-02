@@ -7,6 +7,7 @@ import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } f
 import { ELITE, HERO_RADIUS, HURT_INVULNERABLE, MONSTERS, TRAPS } from '../content';
 import { defaultLoadout, type Loadout } from '../hero/hero';
 import { createRng, hashString, type Rng } from '../rng';
+import { BLOCK_REDUCTION, heroDefense, isBehind, rollAttack } from '../combat/table';
 import { computeStars, MAX_LEVEL, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
 import { levelScale } from '../hero/stats';
 import type { Castle, ClassId, MonsterId, ProfileType } from '../types';
@@ -141,6 +142,7 @@ export class RaidSim {
       target: null,
       autoAttack: false,
       swingTimer: 0,
+      offTimer: 0,
       gcd: 0,
       cooldowns: lo.bar.map(() => 0),
       cast: null,
@@ -419,6 +421,7 @@ export class RaidSim {
     h.hp = Math.max(0, h.hp - amount);
     h.invulnerableTicks = ticks(HURT_INVULNERABLE);
     events.push({ type: 'heroHit', amount, source });
+    this.pushBackCast(events);
     if (h.hp === 0) {
       h.dead = true;
       h.respawnTicks = ticks(RULES.respawnDelaySeconds);
@@ -532,6 +535,52 @@ export class RaidSim {
 
   heroAttackSpeed(): number {
     return this.loadout.stats.attackSpeedMult + this.buffSum('attackSpeed');
+  }
+
+  /**
+   * WoW pushback: a hit while casting adds half a second (three times at
+   * most); a hit while channelling cuts a fifth off the channel, and its
+   * ticks with it.
+   */
+  pushBackCast(events: SimEvent[]): void {
+    const c = this.hero.cast;
+    if (!c) return;
+    const s = this.loadout.bar[c.slot];
+    if (!s) return;
+    if (s.channel && s.channel > 0) {
+      c.ticks = Math.max(1, c.ticks - Math.ceil(c.total * 0.2));
+      c.pulsesLeft = Math.min(c.pulsesLeft, Math.ceil((c.ticks / c.total) * s.channel));
+    } else {
+      if ((c.pushes ?? 0) >= 3) return;
+      c.pushes = (c.pushes ?? 0) + 1;
+      c.ticks = Math.min(c.total, c.ticks + ticks(0.5));
+    }
+    events.push({ type: 'castPushed' });
+  }
+
+  /** A monster's normal swing at the hero, through the attack table. True if it landed. */
+  monsterSwing(m: MonsterState, events: SimEvent[]): boolean {
+    const h = this.hero;
+    const outcome = rollAttack(this.rng, {
+      attackerLevel: this.monsterLevel,
+      defenderLevel: this.loadout.level,
+      spell: false,
+      auto: false,
+      behind: isBehind(h.x, h.y, h.fx, h.fy, m.x, m.y),
+      defense: heroDefense(this.loadout.classId, !!this.loadout.shield),
+      crit: m.boss ? 0.08 : 0.05,
+    });
+    if (outcome === 'miss' || outcome === 'dodge' || outcome === 'parry') {
+      events.push({ type: 'avoided', who: 'hero', id: m.id, kind: outcome });
+      return false;
+    }
+    let dmg = this.monsterDamage(m);
+    if (outcome === 'block') {
+      dmg *= 1 - BLOCK_REDUCTION;
+      events.push({ type: 'blocked', who: 'hero', id: m.id });
+    }
+    if (outcome === 'crit') dmg *= 1.5;
+    return this.damageHero(dmg, 'monster', events);
   }
 
   /** Damage for a hero blow: power, buffs and maybe a critical hit. */

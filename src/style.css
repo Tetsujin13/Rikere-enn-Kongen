@@ -3222,3 +3222,46 @@ button:disabled {
     font-size: 12px;
   }
 }
+
+/* Attack table words: misses, dodges and parries. */
+.floater.avoid {
+  color: #e8e0d0;
+  font-size: 15px;
+  font-style: italic;
+}
+
+.floater.avoid-me {
+  color: #9fd8ff;
+  font-size: 15px;
+  font-style: italic;
+}
+
+.buff-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.buff-bar .buff {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-edge);
+  background: rgba(20, 14, 10, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.buff-bar .buff small {
+  position: absolute;
+  bottom: -2px;
+  right: 1px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}

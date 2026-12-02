@@ -149,7 +149,7 @@ export const DEMO_CASTLE: Castle = migrateCastle({
     castleVersion: 2,
     structureHash: 'demo-v2',
     bpAtValidation: 120,
-    targetTimeMs: 70_000,
+    targetTimeMs: 95_000,
     sleepingPlacementIds: sleepy.map((p) => p.id),
     schema: 2,
   },
