@@ -1285,41 +1285,116 @@ function hashString(text) {
 	return h >>> 0;
 }
 // src/core/building.ts
-/** Slottshjerte levels: limits for building. Gold costs live in economy.ts. */
+/**
+* Slottshjerte levels: limits for building. Gold costs live in economy.ts.
+* `hero` is the hero level needed to upgrade the heart to this level.
+*/
 var HEART_LEVELS = [
 	{
 		level: 1,
-		maxRooms: 4,
-		buildPoints: 20
+		maxRooms: 5,
+		buildPoints: 40,
+		hero: 1
 	},
 	{
 		level: 2,
-		maxRooms: 5,
-		buildPoints: 30
+		maxRooms: 6,
+		buildPoints: 55,
+		hero: 1
 	},
 	{
 		level: 3,
-		maxRooms: 6,
-		buildPoints: 42
+		maxRooms: 7,
+		buildPoints: 75,
+		hero: 1
 	},
 	{
 		level: 4,
 		maxRooms: 8,
-		buildPoints: 56
+		buildPoints: 95,
+		hero: 5
 	},
 	{
 		level: 5,
 		maxRooms: 10,
-		buildPoints: 72
+		buildPoints: 120,
+		hero: 10
+	},
+	{
+		level: 6,
+		maxRooms: 11,
+		buildPoints: 145,
+		hero: 18
+	},
+	{
+		level: 7,
+		maxRooms: 12,
+		buildPoints: 170,
+		hero: 28
+	},
+	{
+		level: 8,
+		maxRooms: 13,
+		buildPoints: 200,
+		hero: 42
+	},
+	{
+		level: 9,
+		maxRooms: 14,
+		buildPoints: 230,
+		hero: 60
+	},
+	{
+		level: 10,
+		maxRooms: 16,
+		buildPoints: 260,
+		hero: 80
 	}
 ];
 var MAX_HEART_LEVEL = HEART_LEVELS.length;
-function heartLimits(level) {
+/** Extra build points from the owner's hero: one per level above 1. */
+function heroBuildPoints(heroLevel) {
+	return Math.max(0, Math.min(99, Math.floor(heroLevel) - 1));
+}
+function heartLimits(level, heroLevel = 1) {
 	const row = HEART_LEVELS[Math.max(1, Math.min(MAX_HEART_LEVEL, level)) - 1] ?? HEART_LEVELS[0];
+	const heroPoints = heroBuildPoints(heroLevel);
 	return {
 		maxRooms: row.maxRooms,
-		buildPoints: row.buildPoints
+		buildPoints: row.buildPoints + heroPoints,
+		heartPoints: row.buildPoints,
+		heroPoints
 	};
+}
+/** Hero level needed to upgrade the heart from `level` to `level + 1` (null at the top). */
+function heartHeroRequirement(level) {
+	return HEART_LEVELS[level]?.hero ?? null;
+}
+/** AI castles keep their own, smaller limits (five levels); their monsters scale with the raider instead. */
+var AI_LIMITS = [
+	{
+		maxRooms: 4,
+		buildPoints: 20
+	},
+	{
+		maxRooms: 5,
+		buildPoints: 30
+	},
+	{
+		maxRooms: 6,
+		buildPoints: 42
+	},
+	{
+		maxRooms: 8,
+		buildPoints: 56
+	},
+	{
+		maxRooms: 10,
+		buildPoints: 72
+	}
+];
+function aiLimits(level) {
+	return AI_LIMITS[Math.max(1, Math.min(AI_LIMITS.length, level)) - 1] ?? AI_LIMITS[0];
 }
 /** Build points one placement costs. Final bosses are free: every castle must have one. */
 function placementCost(p) {
@@ -1367,12 +1442,15 @@ function makeValidation(c, timeMs, killedPlacementIds) {
 		sleepingPlacementIds: sleeping
 	};
 }
-/** Everything wrong with a castle for its owner's heart level, in plain Norwegian. */
-function castleProblems(c) {
+/**
+* Everything wrong with a castle for its owner's heart level, in plain Norwegian.
+* AI castles (no owner) use the AI limits; player castles add the owner's hero points.
+*/
+function castleProblems(c, ownerHeroLevel = 1) {
 	const map = buildCastleMap(c);
 	const problems = [...map.errors];
 	if (problems.length === 0 && trapsBlockVault(map)) problems.push("Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.");
-	const limits = heartLimits(c.heartLevel);
+	const limits = c.ownerId === null ? aiLimits(c.heartLevel) : heartLimits(c.heartLevel, ownerHeroLevel);
 	if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertenivå ${c.heartLevel}.`);
 	const bp = castleBuildPoints(c);
 	if (bp > limits.buildPoints) problems.push(`For mange byggepoeng: ${bp} av maks ${limits.buildPoints}.`);
@@ -19207,7 +19285,7 @@ function generateLayout(opts, attemptSeed = 0) {
 	const seedRng = createRng(hashString(`ai:${opts.seed}:${level}:${attemptSeed}`));
 	const ids = Object.keys(PERSONALITIES);
 	const personality = PERSONALITIES[opts.personality ?? ids[Math.floor(seedRng.next() * ids.length)]];
-	const limits = heartLimits(level);
+	const limits = aiLimits(level);
 	const shape = LEVEL_SHAPE[level - 1];
 	const mainRooms = Math.min(shape.main + 1, limits.maxRooms - 1);
 	const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);
@@ -19432,10 +19510,24 @@ var HEART_UPGRADE_COST = [
 	400,
 	1200,
 	3e3,
-	7e3
+	7e3,
+	12e3,
+	2e4,
+	32e3,
+	5e4,
+	75e3
 ];
 function heartUpgradeCost(level) {
 	return level >= MAX_HEART_LEVEL ? null : HEART_UPGRADE_COST[level - 1] ?? null;
+}
+/** Why the heart can't go up a level right now, or null. */
+function heartUpgradeProblem(level, gold, heroLevel) {
+	const cost = heartUpgradeCost(level);
+	if (cost === null) return "Hjertet er allerede på toppnivå.";
+	const hero = heartHeroRequirement(level) ?? 1;
+	if (heroLevel < hero) return `Hjertenivå ${level + 1} krever heltenivå ${hero}.`;
+	if (gold < cost) return `Du trenger ${cost} gull.`;
+	return null;
 }
 /** The mine fills the vault slowly; collect it before it's full. */
 var MINE = {
@@ -19444,7 +19536,12 @@ var MINE = {
 		45,
 		65,
 		90,
-		120
+		120,
+		150,
+		185,
+		225,
+		270,
+		320
 	],
 	capHours: 8
 };
@@ -19576,7 +19673,8 @@ async function economyAction(db, accountId, req, now) {
 		case "upgrade-heart": {
 			const cost = heartUpgradeCost(eco.heartLevel);
 			if (cost === null) throw new EconomyError("invalid", "Hjertet er allerede på toppnivå.");
-			if (eco.gold < cost) throw new EconomyError("not-enough", `Du trenger ${cost} gull.`);
+			const why = heartUpgradeProblem(eco.heartLevel, eco.gold, levelForXp(eco.xp));
+			if (why) throw new EconomyError(eco.gold < cost ? "not-enough" : "invalid", why);
 			const mined = mineAmount(eco.mineCollectedAt, now, eco.heartLevel);
 			return db.applyEconomy(req.playerId, {
 				goldDelta: mined - cost,
@@ -19713,20 +19811,21 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 	if (req.validate) {
 		const own = await db.castle(me.id);
 		if (!own) throw new RaidError("not-found", "Du har ikke noe slott ennå.");
-		if (castleProblems(own.data).length > 0) throw new RaidError("invalid", "Slottet har problemer som må rettes først.");
 		const eco = await db.economy(me.id);
+		const myLevel = levelForXp(eco?.xp ?? 0);
+		if (castleProblems(own.data, myLevel).length > 0) throw new RaidError("invalid", "Slottet har problemer som må rettes først.");
 		castle = {
 			...own.data,
 			version: own.version,
 			validation: null,
 			heartLevel: eco?.heartLevel ?? 1
 		};
-		if (castleProblems(castle).length > 0) throw new RaidError("invalid", "Slottet bruker mer enn hjertenivået tillater.");
+		if (castleProblems(castle, myLevel).length > 0) throw new RaidError("invalid", "Slottet bruker mer enn hjertenivået tillater.");
 		const locked = lockedInCastle(castle, eco?.unlocks ?? []);
 		if (locked.length > 0) throw new RaidError("invalid", `Slottet bruker ting du ikke har låst opp: ${locked.join(", ")}.`);
 		mode = "validate";
 		ownerId = me.id;
-		castle.monsterLevel = levelForXp(eco?.xp ?? 0);
+		castle.monsterLevel = myLevel;
 	} else if (req.ownerId) {
 		if (req.ownerId === me.id) throw new RaidError("invalid", "Bruk validering for ditt eget slott.");
 		if (!await db.mayRaid(me.id, req.ownerId)) throw new RaidError("forbidden", "Dere er ikke venner.");
@@ -19740,7 +19839,7 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 			heartLevel: ownerEco?.heartLevel ?? 1,
 			monsterLevel: levelForXp(ownerEco?.xp ?? 0)
 		};
-		if (validationState(castle).kind === "needs-validation" || castleProblems(castle).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
+		if (validationState(castle).kind === "needs-validation" || castleProblems(castle, castle.monsterLevel).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
 		if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError("shielded", "Slottet har skjold etter et raid. Prøv igjen senere.");
 		ownerId = req.ownerId;
 		if (await db.raidsSince(me.id, ownerId, null, now - RULES.raidCooldownHours * 36e5) >= RULES.raidsPerCooldown) throw new RaidError("too-many", `Du har raidet dette slottet ${RULES.raidsPerCooldown} ganger nylig. Prøv igjen senere.`);

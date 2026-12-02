@@ -283,6 +283,14 @@ describe('server raids', () => {
     await expect(economyAction(db, 'acc2', { playerId: 'anna', action: 'collect' }, db.clock)).rejects.toMatchObject({ code: 'forbidden' });
   });
 
+  it('only grows the heart past level 3 with a strong enough hero', async () => {
+    const db = setup();
+    db.eco.set('anna', { ...db.eco.get('anna')!, gold: 99999, heartLevel: 4, xp: 0 });
+    await expect(economyAction(db, 'acc1', { playerId: 'anna', action: 'upgrade-heart' }, db.clock)).rejects.toMatchObject({ code: 'invalid' });
+    db.eco.set('anna', { ...db.eco.get('anna')!, xp: xpForLevel(10) });
+    expect((await economyAction(db, 'acc1', { playerId: 'anna', action: 'upgrade-heart' }, db.clock)).heartLevel).toBe(5);
+  });
+
   it('imports offline progress once, within limits', async () => {
     const db = setup();
     const castle = starterCastle('cy', 'x');

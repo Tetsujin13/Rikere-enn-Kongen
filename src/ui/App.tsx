@@ -290,6 +290,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           castle={profile.castle}
           unlocked={new Set(profile.unlocks)}
           gold={profile.gold}
+          heroLevel={heroLevel(profile.hero)}
           onUnlock={(id) => unlock(profile, id)}
           onSave={(c) => {
             store.update(profile.id, (p) => ({ ...p, castle: c }));

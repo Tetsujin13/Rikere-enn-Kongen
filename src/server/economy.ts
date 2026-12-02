@@ -7,6 +7,7 @@ import {
   AI_PAID_TRIES,
   grandfatheredUnlocks,
   heartUpgradeCost,
+  heartUpgradeProblem,
   mineAmount,
   PLUNDER,
   settleAiRaid,
@@ -16,7 +17,7 @@ import {
   type UnlockId,
 } from '../core/economy';
 import type { RaidOutcome } from '../core/sim/raidSim';
-import { DUAL_SPEC_COST, TALENT_RESET_COST, xpForLevel } from '../core/hero/hero';
+import { DUAL_SPEC_COST, TALENT_RESET_COST, levelForXp, xpForLevel } from '../core/hero/hero';
 import type { Castle } from '../core/types';
 
 export interface EconomyRow {
@@ -88,7 +89,8 @@ export async function economyAction(db: EconomyDb, accountId: string, req: Econo
     case 'upgrade-heart': {
       const cost = heartUpgradeCost(eco.heartLevel);
       if (cost === null) throw new EconomyError('invalid', 'Hjertet er allerede på toppnivå.');
-      if (eco.gold < cost) throw new EconomyError('not-enough', `Du trenger ${cost} gull.`);
+      const why = heartUpgradeProblem(eco.heartLevel, eco.gold, levelForXp(eco.xp));
+      if (why) throw new EconomyError(eco.gold < cost ? 'not-enough' : 'invalid', why);
       // Collect the mine first so the new rate starts now.
       const mined = mineAmount(eco.mineCollectedAt, now, eco.heartLevel);
       return db.applyEconomy(req.playerId, { goldDelta: mined - cost, heartLevel: eco.heartLevel + 1, mineCollectedAt: now });

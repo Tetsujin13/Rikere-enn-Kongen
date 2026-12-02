@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { starterCastle } from '../src/core/building';
-import { grandfatheredUnlocks, lockedInCastle, mineAmount, mineCapacity, settleAiRaid, settlePlayerRaid, STARTER_UNLOCKS, unlockProblem } from '../src/core/economy';
+import { heartUpgradeProblem, grandfatheredUnlocks, lockedInCastle, mineAmount, mineCapacity, settleAiRaid, settlePlayerRaid, STARTER_UNLOCKS, unlockProblem } from '../src/core/economy';
 
 describe('economy rules', () => {
+  it('needs gold and a strong enough hero to grow the heart', () => {
+    expect(heartUpgradeProblem(1, 400, 1)).toBeNull();
+    expect(heartUpgradeProblem(1, 399, 1)).toContain('gull');
+    expect(heartUpgradeProblem(4, 99999, 9)).toContain('heltenivå 10');
+    expect(heartUpgradeProblem(4, 99999, 10)).toBeNull();
+    expect(heartUpgradeProblem(10, 99999, 100)).toContain('toppnivå');
+  });
+
   it('protects 30 % and the owner loses half of the plunder', () => {
     const s = settlePlayerRaid({ stars: 3, roomGold: 20, ownerGold: 1000, attackerHeart: 1, ownerHeart: 1 });
     expect(s.plunder).toBe(Math.floor(700 * 0.16));

@@ -3,7 +3,7 @@
 // target time by letting the autopilot raid the result.
 // Same seed + level → same castle, so every player sees the same daily castles.
 
-import { castleProblems, doorLaneTiles, heartLimits, makeValidation, placementCost, placementProblem, templateChar } from '../building';
+import { aiLimits, castleProblems, doorLaneTiles, makeValidation, placementCost, placementProblem, templateChar } from '../building';
 import { Bot } from '../bot';
 import { CASTLE_CELLS, rotatedCells, rotateLocal, rotateSide, SIDE_STEP } from '../castleMap';
 import { createRng, hashString, type Rng } from '../rng';
@@ -312,7 +312,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
   const seedRng = createRng(hashString(`ai:${opts.seed}:${level}:${attemptSeed}`));
   const ids = Object.keys(PERSONALITIES) as PersonalityId[];
   const personality = PERSONALITIES[opts.personality ?? (ids[Math.floor(seedRng.next() * ids.length)] as PersonalityId)];
-  const limits = heartLimits(level);
+  const limits = aiLimits(level);
   const shape = LEVEL_SHAPE[level - 1]!;
   const mainRooms = Math.min(shape.main + 1, limits.maxRooms - 1); // + treasure
   const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);

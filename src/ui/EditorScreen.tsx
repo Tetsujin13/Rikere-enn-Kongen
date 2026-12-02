@@ -39,13 +39,15 @@ export interface EditorProps {
   onTest: (c: Castle, startRoom: number) => void;
   onValidate: (c: Castle) => void;
   onClose: () => void;
+  /** The owner's hero level: adds build points. */
+  heroLevel?: number;
 }
 
 const NORMAL_MONSTERS = (Object.keys(MONSTERS) as MonsterId[]).filter((id) => !isBossId(id));
 const TRAP_IDS = Object.keys(TRAPS) as TrapId[];
 const rotateBy = (r: Rotation): Rotation => ((r + 90) % 360) as Rotation;
 
-export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, onSave, onTest, onValidate, onClose }: EditorProps) {
+export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, onSave, onTest, onValidate, onClose, heroLevel = 1 }: EditorProps) {
   const [castle, setCastle] = useState<Castle>(initial);
   const [dirty, setDirty] = useState(false);
   const [roomId, setRoomId] = useState<string | null>(null);
@@ -62,14 +64,14 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
   const viewRef = useRef({ ox: 0, oy: 0, scale: 8 });
 
   const room = castle.rooms.find((r) => r.id === roomId) ?? null;
-  const limits = heartLimits(castle.heartLevel);
+  const limits = heartLimits(castle.heartLevel, heroLevel);
   const bp = castleBuildPoints(castle);
   const problems = useMemo(() => {
-    const list = castleProblems(castle);
+    const list = castleProblems(castle, heroLevel);
     const locked = unlocked ? lockedInCastle(castle, [...unlocked]) : [];
     if (locked.length > 0) list.push(`Slottet bruker noe du ikke har låst opp: ${locked.map((id) => (id === 'elite' ? 'eliter' : id in MONSTERS ? MONSTERS[id as MonsterId].name : TRAPS[id as TrapId].name)).join(', ')}.`);
     return list;
-  }, [castle, unlocked]);
+  }, [castle, unlocked, heroLevel]);
   const state = validationState(castle);
   const isLocked = (id: UnlockId) => !!unlocked && !unlocked.has(id);
   const lockText = (id: UnlockId) => (castle.heartLevel < UNLOCKS[id].heart ? `krever hjerte ${UNLOCKS[id].heart}` : `${UNLOCKS[id].gold} 💰`);

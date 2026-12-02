@@ -109,15 +109,16 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
   if (req.validate) {
     const own = await db.castle(me.id);
     if (!own) throw new RaidError('not-found', 'Du har ikke noe slott ennå.');
-    if (castleProblems(own.data).length > 0) throw new RaidError('invalid', 'Slottet har problemer som må rettes først.');
     const eco = await db.economy(me.id);
+    const myLevel = levelForXp(eco?.xp ?? 0);
+    if (castleProblems(own.data, myLevel).length > 0) throw new RaidError('invalid', 'Slottet har problemer som må rettes først.');
     castle = { ...own.data, version: own.version, validation: null, heartLevel: eco?.heartLevel ?? 1 };
-    if (castleProblems(castle).length > 0) throw new RaidError('invalid', 'Slottet bruker mer enn hjertenivået tillater.');
+    if (castleProblems(castle, myLevel).length > 0) throw new RaidError('invalid', 'Slottet bruker mer enn hjertenivået tillater.');
     const locked = lockedInCastle(castle, eco?.unlocks ?? []);
     if (locked.length > 0) throw new RaidError('invalid', `Slottet bruker ting du ikke har låst opp: ${locked.join(', ')}.`);
     mode = 'validate';
     ownerId = me.id;
-    castle.monsterLevel = levelForXp(eco?.xp ?? 0);
+    castle.monsterLevel = myLevel;
   } else if (req.ownerId) {
     if (req.ownerId === me.id) throw new RaidError('invalid', 'Bruk validering for ditt eget slott.');
     if (!(await db.mayRaid(me.id, req.ownerId))) throw new RaidError('forbidden', 'Dere er ikke venner.');
@@ -126,7 +127,7 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
     const ownerEco = await db.economy(req.ownerId);
     // Monsters are as strong as the owner's hero.
     castle = { ...target.data, version: target.version, validation: target.validation, heartLevel: ownerEco?.heartLevel ?? 1, monsterLevel: levelForXp(ownerEco?.xp ?? 0) };
-    if (validationState(castle).kind === 'needs-validation' || castleProblems(castle).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0)
+    if (validationState(castle).kind === 'needs-validation' || castleProblems(castle, castle.monsterLevel).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0)
       throw new RaidError('not-live', 'Slottet er ikke live.');
     if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError('shielded', 'Slottet har skjold etter et raid. Prøv igjen senere.');
     ownerId = req.ownerId;

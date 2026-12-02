@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { castleBuildPoints, heartLimits, validationState } from '../core/building';
+import { heroLevel } from '../core/hero/hero';
 import { demoCastleWithBoss } from '../core/castles/demo';
 import { CLASSES, MONSTERS } from '../core/content';
 import { BOSS_IDS, type BossId, type Castle, type ClassId } from '../core/types';
@@ -86,9 +87,9 @@ export function HomeScreen({
   const [muted, setMuted] = useState(sfx.muted);
   const castle = profile.castle;
   const state = validationState(castle);
-  const limits = heartLimits(castle.heartLevel);
+  const limits = heartLimits(castle.heartLevel, heroLevel(profile.hero));
 
-  const aiLevel = Math.max(1, castle.heartLevel);
+  const aiLevel = Math.max(1, Math.min(5, castle.heartLevel));
   const [ai, setAi] = useState<DailyAi[] | null>(() => cachedDailyAi(aiLevel));
   const [aiError, setAiError] = useState(false);
   useEffect(() => {

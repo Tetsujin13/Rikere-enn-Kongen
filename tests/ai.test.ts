@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { castleBuildPoints, castleProblems, heartLimits } from '../src/core/building';
+import { aiLimits, castleBuildPoints, castleProblems } from '../src/core/building';
 import { dailyAiSeeds, generateAiCastle, generateLayout } from '../src/core/ai/generator';
 import { PERSONALITIES, type PersonalityId } from '../src/core/ai/personalities';
 
@@ -10,7 +10,7 @@ describe('AI castle generator', () => {
       const level = (seed % 5) + 1;
       const ai = generateLayout({ seed, level });
       expect(castleProblems(ai.castle)).toEqual([]);
-      const limits = heartLimits(level);
+      const limits = aiLimits(level);
       expect(ai.castle.rooms.length).toBeLessThanOrEqual(limits.maxRooms);
       expect(castleBuildPoints(ai.castle)).toBeLessThanOrEqual(limits.buildPoints);
       rooms += ai.castle.rooms.length;

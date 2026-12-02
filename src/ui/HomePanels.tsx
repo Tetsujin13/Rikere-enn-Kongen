@@ -1,7 +1,7 @@
 // Home screen panels: treasury (gold, mine, heart), leaderboard, getting started.
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { MAX_HEART_LEVEL, heartLimits } from '../core/building';
+import { MAX_HEART_LEVEL, heartHeroRequirement, heartLimits } from '../core/building';
 import { heartUpgradeCost, mineAmount, mineCapacity, mineRate } from '../core/economy';
 import { sfx } from '../game/sound';
 import { store, type Profile } from '../meta/store';
@@ -70,7 +70,10 @@ export function TreasuryPanel({ profile }: { profile: Profile }) {
   const mined = mineAmount(profile.mineCollectedAt, now, heart);
   const cap = mineCapacity(heart);
   const cost = heartUpgradeCost(heart);
-  const next = heart < MAX_HEART_LEVEL ? heartLimits(heart + 1) : null;
+  const level = heroLevel(profile.hero);
+  const next = heart < MAX_HEART_LEVEL ? heartLimits(heart + 1, level) : null;
+  const needHero = heartHeroRequirement(heart);
+  const heroTooLow = needHero !== null && level < needHero;
 
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -124,14 +127,14 @@ export function TreasuryPanel({ profile }: { profile: Profile }) {
           {next && (
             <small className="dim">
               {' '}
-              → {next.maxRooms} rom, {next.buildPoints} BP
+              → {next.maxRooms} rom, {next.buildPoints} BP{heroTooLow && ` · krever heltenivå ${needHero}`}
             </small>
           )}
         </span>
         {cost !== null ? (
           <button
             className="go small"
-            disabled={busy || profile.gold < cost}
+            disabled={busy || profile.gold < cost || heroTooLow}
             onClick={() => {
               if (window.confirm(`Oppgradere hjertet til nivå ${heart + 1} for ${cost} gull?`)) run(() => upgradeHeart(profile).then(() => sfx.fanfare()));
             }}
