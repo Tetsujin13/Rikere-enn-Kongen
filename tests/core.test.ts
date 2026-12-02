@@ -113,7 +113,7 @@ describe('castle map', () => {
     expect(buildCastleMap(noTreasure).errors.join(' ')).toContain('skattkammer');
     const base = testCastle([]);
     const lonely: Castle = { ...base, rooms: [...base.rooms, { id: 'ensom', template: 'hall', cell: { x: 5, y: 5 }, rotation: 0, placements: [] }] };
-    expect(buildCastleMap(lonely).errors.join(' ')).toContain('ensom');
+    expect(buildCastleMap(lonely).errors.join(' ')).toContain('Hall er ikke koblet');
   });
 
   it('opens doors only between matching rooms', () => {

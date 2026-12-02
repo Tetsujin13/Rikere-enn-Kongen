@@ -2842,3 +2842,383 @@ button:disabled {
     margin-left: auto;
   }
 }
+
+/* ------------------------------------------------------- 3D editor (M16) */
+
+.editor3d {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.editor3d button {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-edge);
+  background: rgba(48, 32, 22, 0.92);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.editor3d button.on {
+  background: rgba(242, 193, 78, 0.25);
+  border-color: var(--gold);
+}
+
+.editor3d button.primary-small {
+  background: linear-gradient(180deg, #ffd56b, var(--gold-dark));
+  color: #2a1a08;
+  font-weight: 800;
+  border: none;
+}
+
+.editor3d button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+
+.editor3d .modal,
+.editor3d .ed-top,
+.editor3d .ed-stage,
+.editor3d .ed-palette,
+.editor3d .ed-float > * {
+  pointer-events: auto;
+}
+
+.ed-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+  background: linear-gradient(180deg, rgba(24, 16, 10, 0.96), rgba(24, 16, 10, 0.85));
+  border-bottom: 1px solid var(--panel-edge);
+}
+
+.ed-meters {
+  display: flex;
+  gap: 14px;
+}
+
+.ed-meter {
+  min-width: 120px;
+  font-size: 13px;
+}
+
+.ed-meter .bad {
+  color: #ff7a6b;
+}
+
+.ed-meter .meter-bar {
+  height: 7px;
+  margin: 3px 0 0;
+}
+
+.ed-stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ed-stage:active {
+  cursor: grabbing;
+}
+
+.ed-palette {
+  position: absolute;
+  top: var(--ed-top, 58px);
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: min(300px, 42vw);
+  display: flex;
+  flex-direction: column;
+  background: rgba(22, 15, 10, 0.93);
+  border-left: 1px solid var(--panel-edge);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.ed-palette .tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 8px 0;
+}
+
+.ed-palette .tabs button {
+  flex: 1;
+  padding: 8px 4px;
+}
+
+.ed-palette .items {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  touch-action: pan-y;
+}
+
+.ed-palette .hint {
+  margin: 2px 0;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.ed-palette .item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(242, 193, 78, 0.25);
+  background: rgba(48, 32, 22, 0.9);
+  cursor: grab;
+  touch-action: none;
+}
+
+.ed-palette .item:hover {
+  border-color: var(--gold);
+  background: rgba(70, 48, 30, 0.95);
+}
+
+.ed-palette .item b {
+  display: block;
+  font-size: 14px;
+}
+
+.ed-palette .item small {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-dim);
+  line-height: 1.3;
+}
+
+.ed-palette .item.locked {
+  opacity: 0.5;
+  cursor: pointer;
+}
+
+.room-thumb {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  background: #140f0c;
+}
+
+.ed-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ed-opts button {
+  flex: none;
+  padding: 6px 10px;
+}
+
+.ed-selected {
+  margin: 8px 8px 0;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--gold);
+  background: rgba(242, 193, 78, 0.12);
+}
+
+.ed-selected b {
+  display: block;
+  color: var(--gold);
+}
+
+.ed-selected small {
+  color: var(--ink-dim);
+}
+
+.ed-selected .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ed-selected .row button {
+  padding: 6px 10px;
+}
+
+.ed-trash {
+  margin: 8px 8px 0;
+  padding: 14px;
+  border-radius: 12px;
+  border: 2px dashed #ff7a6b;
+  color: #ff9d90;
+  font-weight: 800;
+  text-align: center;
+}
+
+.ed-float {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  right: calc(min(300px, 42vw) + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.ed-message {
+  max-width: 520px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: rgba(20, 14, 10, 0.92);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ed-problems {
+  max-width: 560px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(20, 14, 10, 0.88);
+  font-size: 13px;
+}
+
+.ed-problems.ok {
+  color: var(--good);
+}
+
+.ed-problems.bad {
+  color: #ffb36b;
+}
+
+.ed-problems ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.ed-cam {
+  display: flex;
+  gap: 6px;
+}
+
+.ed-cam button {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  font-size: 20px;
+}
+
+.ed-chip {
+  position: fixed;
+  z-index: 20;
+  transform: translate(-50%, -130%);
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(20, 14, 10, 0.95);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ed-chip.remove {
+  border-color: #ff7a6b;
+  color: #ff9d90;
+}
+
+.ed-help {
+  text-align: left;
+  padding-left: 18px;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .ed-meter {
+    min-width: 90px;
+  }
+
+  .ed-top .status {
+    display: none;
+  }
+
+  .ed-palette .item {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .ed-palette .item small {
+    display: none;
+  }
+
+  .room-thumb {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.ed-top .castle-name {
+  width: 190px;
+  min-width: 0;
+}
+
+.ed-top .status {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ed-top .head-buttons {
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 1100px) {
+  .ed-top .head-buttons button {
+    padding: 8px 9px;
+  }
+}
+
+@media (max-width: 760px) {
+  .ed-top {
+    gap: 6px 10px;
+  }
+
+  .ed-top .castle-name {
+    width: 140px;
+    font-size: 15px;
+  }
+
+  .ed-top .head-buttons button {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  .ed-palette .tabs {
+    gap: 3px;
+    padding: 6px 6px 0;
+  }
+
+  .ed-palette .tabs button {
+    padding: 6px 2px;
+    font-size: 12px;
+  }
+
+  .ed-palette .item b {
+    font-size: 12px;
+  }
+}

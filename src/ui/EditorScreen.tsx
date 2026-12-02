@@ -1,34 +1,37 @@
-// The castle editor: place rooms on the 6 × 6 grid, then fill each room with
-// monsters and traps. Shows build points, problems and validation status.
+// The castle editor, live in the game's own 3D view. Drag rooms, monsters and
+// traps from the menu on the right into the castle; drag them around to move
+// them, or back onto the menu to remove them. The camera pans by dragging
+// empty ground (or right mouse / two fingers) and zooms with the wheel or a pinch.
 
-import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
-import {
-  castleBuildPoints,
-  castleProblems,
-  heartLimits,
-  newId,
-  placementCost,
-  placementProblem,
-  roomFits,
-  roomTiles,
-  roomToLocal,
-  validationState,
-} from '../core/building';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type * as THREE from 'three';
+import { castleBuildPoints, castleProblems, heartLimits, placementCost, roomTiles, validationState } from '../core/building';
+import { rotateSide, SIDE_STEP } from '../core/castleMap';
 import { MONSTERS, TRAPS, ELITE } from '../core/content';
+import {
+  addPlacement,
+  addRoom,
+  findPlacement,
+  moveRoom,
+  movePlacement,
+  removePlacement,
+  removeRoom,
+  roomAtTile,
+  roomCellFor,
+  toggleElite,
+  turnTrap,
+  type EditResult,
+  type NewThing,
+} from '../core/editing';
 import { CELL_TILES, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES, isBossRoom } from '../core/rooms';
-import { BOSS_IDS, isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type RoomTemplateId, type Rotation, type TrapId } from '../core/types';
-import { DIRECTIONAL, drawCastle, drawRoom, MONSTER_STYLE, placementLabel, TRAP_STYLE } from './editorDraw';
+import { BOSS_IDS, isBossId, type Castle, type MonsterId, type RoomInstance, type Rotation, type TilePos, type TrapId } from '../core/types';
+import { EditorView, type EditorGhost } from '../game/editorView';
+import { DIRECTIONAL, drawRoom, MONSTER_STYLE, placementLabel, TRAP_STYLE } from './editorDraw';
 import { sfx } from '../game/sound';
 import { lockedInCastle, UNLOCKS, type UnlockId } from '../core/economy';
 
-type Tool =
-  | { kind: 'select' }
-  | { kind: 'room'; template: RoomTemplateId; rotation: Rotation }
-  | { kind: 'monster'; type: MonsterId; elite: boolean }
-  | { kind: 'trap'; type: TrapId; rotation: Rotation }
-  | { kind: 'erase' };
-
 export interface EditorProps {
+  gl: THREE.WebGLRenderer;
   castle: Castle;
   /** Gold-unlocked monster and trap types; undefined = everything. */
   unlocked?: Set<string>;
@@ -43,28 +46,69 @@ export interface EditorProps {
   heroLevel?: number;
 }
 
+type Drag =
+  | { src: 'new'; thing: NewThing }
+  | { src: 'placement'; id: string }
+  | { src: 'room'; id: string; grab: TilePos; rotation: Rotation }
+  | { src: 'pan' };
+
+interface DragState {
+  drag: Drag;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  moved: boolean;
+  /** For taps on the stage: what was under the pointer. */
+  tapRoom: string | null;
+}
+
 const NORMAL_MONSTERS = (Object.keys(MONSTERS) as MonsterId[]).filter((id) => !isBossId(id));
 const TRAP_IDS = Object.keys(TRAPS) as TrapId[];
 const rotateBy = (r: Rotation): Rotation => ((r + 90) % 360) as Rotation;
+const DRAG_START_PX = 7;
+const HELP_KEY = 'rek.editorHelpSeen';
 
-export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, onSave, onTest, onValidate, onClose, heroLevel = 1 }: EditorProps) {
+function thingName(t: NewThing): string {
+  if (t.kind === 'room') return ROOM_TEMPLATES[t.template].name;
+  if (t.kind === 'monster') return (t.elite ? `${ELITE.namePrefix} ` : '') + MONSTERS[t.type].name;
+  return TRAPS[t.type].name;
+}
+
+export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock, onSave, onTest, onValidate, onClose, heroLevel = 1 }: EditorProps) {
   const [castle, setCastle] = useState<Castle>(initial);
   const [dirty, setDirty] = useState(false);
-  const [roomId, setRoomId] = useState<string | null>(null);
-  const [editingRoom, setEditingRoom] = useState(false);
-  const [tool, setTool] = useState<Tool>({ kind: 'select' });
+  const [sel, setSel] = useState<{ roomId: string | null; pid: string | null }>({ roomId: null, pid: null });
   const [tab, setTab] = useState<'rooms' | 'monsters' | 'traps'>('rooms');
+  const [elite, setElite] = useState(false);
+  const [newRotation, setNewRotation] = useState<Rotation>(0);
   const [message, setMessage] = useState<string | null>(null);
-  const [selectedPlacement, setSelectedPlacement] = useState<string | null>(null);
+  const [chip, setChip] = useState<{ label: string; x: number; y: number; remove: boolean } | null>(null);
   const [showJson, setShowJson] = useState<'export' | 'import' | null>(null);
   const [jsonText, setJsonText] = useState('');
-  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef({ ox: 0, oy: 0, scale: 8 });
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [topH, setTopH] = useState(58);
+  const [help, setHelp] = useState(() => {
+    try {
+      return localStorage.getItem(HELP_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
 
-  const room = castle.rooms.find((r) => r.id === roomId) ?? null;
+  const viewRef = useRef<EditorView | null>(null);
+  const topRef = useRef<HTMLElement>(null);
+  const paletteRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const castleRef = useRef(castle);
+  castleRef.current = castle;
+
   const limits = heartLimits(castle.heartLevel, heroLevel);
+  const limitsRef = useRef(limits);
+  limitsRef.current = limits;
   const bp = castleBuildPoints(castle);
   const problems = useMemo(() => {
     const list = castleProblems(castle, heroLevel);
@@ -75,6 +119,7 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
   const state = validationState(castle);
   const isLocked = (id: UnlockId) => !!unlocked && !unlocked.has(id);
   const lockText = (id: UnlockId) => (castle.heartLevel < UNLOCKS[id].heart ? `krever hjerte ${UNLOCKS[id].heart}` : `${UNLOCKS[id].gold} 💰`);
+
   /** Picking a locked item offers to buy it. Returns true if it's usable now. */
   const ensureUnlocked = (id: UnlockId, name: string): boolean => {
     if (!isLocked(id)) return true;
@@ -99,184 +144,317 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
     return false;
   };
 
-  const change = (next: Castle) => {
-    setCastle(next);
+  const apply = useCallback((r: EditResult, select?: { roomId: string | null; pid: string | null }): boolean => {
+    if (!r.ok) {
+      setMessage(r.why);
+      sfx.click();
+      return false;
+    }
+    setCastle(r.castle);
     setDirty(true);
-  };
-  const updateRoom = (id: string, fn: (r: RoomInstance) => RoomInstance) => change({ ...castle, rooms: castle.rooms.map((r) => (r.id === id ? fn(r) : r)) });
+    setMessage(r.note ?? null);
+    if (r.selectRoom) setSel({ roomId: r.selectRoom, pid: null });
+    else if (select) setSel(select);
+    sfx.click();
+    return true;
+  }, []);
 
-  // ------------------------------------------------------------ drawing
+  // ------------------------------------------------------------ 3D view
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    if (!canvas || !wrap) return;
-    const draw = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = wrap.clientWidth;
-      const h = wrap.clientHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      if (editingRoom && room) {
-        const size = roomTiles(room);
-        const scale = Math.floor(Math.min((w - 16) / size.w, (h - 16) / size.h));
-        const view = { ox: Math.round((w - size.w * scale) / 2), oy: Math.round((h - size.h * scale) / 2), scale };
-        viewRef.current = view;
-        drawRoom(ctx, castle, room, view, selectedPlacement);
-      } else {
-        const scale = Math.max(2, Math.floor(Math.min((w - 16) / (CELL_TILES * 6), (h - 16) / (CELL_TILES * 6)) * 4) / 4);
-        const view = { ox: Math.round((w - CELL_TILES * 6 * scale) / 2), oy: Math.round((h - CELL_TILES * 6 * scale) / 2), scale };
-        viewRef.current = view;
-        drawCastle(ctx, castle, view, roomId, hover);
-      }
+    const view = new EditorView(gl);
+    viewRef.current = view;
+    const measure = () => {
+      const right = paletteRef.current?.getBoundingClientRect().width ?? 0;
+      const top = topRef.current?.getBoundingClientRect().height ?? 0;
+      setTopH(top);
+      view.setInset(right, top);
     };
-    draw();
-    const ro = new ResizeObserver(draw);
-    ro.observe(wrap);
-    return () => ro.disconnect();
-  }, [castle, roomId, editingRoom, room, selectedPlacement, hover]);
+    view.setCastle(castleRef.current);
+    measure();
+    view.frame(castleRef.current);
+    view.start();
+    const onResize = () => measure();
+    window.addEventListener('resize', onResize);
+    const ro = new ResizeObserver(onResize);
+    if (paletteRef.current) ro.observe(paletteRef.current);
+    if (topRef.current) ro.observe(topRef.current);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      ro.disconnect();
+      view.dispose();
+      viewRef.current = null;
+    };
+  }, [gl]);
 
-  // ----------------------------------------------------------- pointer
-  const toTile = (e: React.PointerEvent): { x: number; y: number } => {
-    const rect = (e.target as HTMLCanvasElement).getBoundingClientRect();
-    const v = viewRef.current;
-    return { x: Math.floor((e.clientX - rect.left - v.ox) / v.scale), y: Math.floor((e.clientY - rect.top - v.oy) / v.scale) };
+  useEffect(() => {
+    viewRef.current?.setCastle(castle);
+  }, [castle]);
+
+  useEffect(() => {
+    const room = castle.rooms.find((r) => r.id === sel.roomId) ?? null;
+    viewRef.current?.setSelection(sel.pid ? null : room, sel.pid);
+  }, [castle, sel]);
+
+  // Wheel zoom needs a non-passive listener.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      viewRef.current?.zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // ------------------------------------------------------------ drag & drop
+  const overPalette = (x: number, y: number) => {
+    const r = paletteRef.current?.getBoundingClientRect();
+    return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   };
 
-  const roomAtCell = (cx: number, cy: number) =>
-    castle.rooms.find((r) => {
-      const s = roomTiles(r);
-      return cx >= r.cell.x && cy >= r.cell.y && cx < r.cell.x + s.w / CELL_TILES && cy < r.cell.y + s.h / CELL_TILES;
-    }) ?? null;
+  /** What dropping the current drag here would do, and the ghost to show. */
+  const evaluate = (d: Drag, x: number, y: number): { result: EditResult | null; ghost: EditorGhost | null } => {
+    const c = castleRef.current;
+    const lim = limitsRef.current;
+    const view = viewRef.current;
+    if (!view || d.src === 'pan') return { result: null, ghost: null };
+    const tile = view.tileAt(x, y);
+    if (!tile) return { result: null, ghost: null };
+    const trapDir = (rotation: Rotation, at: TilePos): TilePos => {
+      const room = roomAtTile(c, at)?.room;
+      return SIDE_STEP[rotateSide('E', (((room?.rotation ?? 0) + rotation) % 360) as Rotation)];
+    };
+    if (d.src === 'new') {
+      const t = d.thing;
+      if (t.kind === 'room') {
+        const tpl = ROOM_TEMPLATES[t.template];
+        const turned = t.rotation === 90 || t.rotation === 270;
+        const w = turned ? tpl.cellsH : tpl.cellsW;
+        const h = turned ? tpl.cellsW : tpl.cellsH;
+        const cell = roomCellFor(tile, { x: Math.floor((w - 1) / 2), y: Math.floor((h - 1) / 2) });
+        const result = addRoom(c, t.template, t.rotation, cell, lim);
+        const room: RoomInstance = { id: 'ghost', template: t.template, cell, rotation: t.rotation, placements: [] };
+        return { result, ghost: { kind: 'room', room, valid: result.ok } };
+      }
+      const result = addPlacement(c, t, tile, lim);
+      const ghost: EditorGhost = t.kind === 'monster' ? { kind: 'monster', type: t.type, elite: t.elite, tile, valid: result.ok } : { kind: 'trap', type: t.type, dir: trapDir(t.rotation, tile), tile, valid: result.ok };
+      return { result, ghost };
+    }
+    if (d.src === 'placement') {
+      const found = findPlacement(c, d.id);
+      if (!found) return { result: null, ghost: null };
+      const p = found.placement;
+      const result = movePlacement(c, d.id, tile);
+      const ghost: EditorGhost = p.kind === 'monster' ? { kind: 'monster', type: p.type, elite: !!p.elite, tile, valid: result.ok } : { kind: 'trap', type: p.type, dir: trapDir(p.rotation ?? 0, tile), tile, valid: result.ok };
+      return { result, ghost };
+    }
+    const room = c.rooms.find((r) => r.id === d.id);
+    if (!room) return { result: null, ghost: null };
+    const cell = roomCellFor(tile, d.grab);
+    const result = moveRoom(c, d.id, cell, d.rotation);
+    return { result, ghost: { kind: 'room', room: { ...room, cell, rotation: d.rotation }, valid: result.ok } };
+  };
 
-  const onCastleClick = (tile: { x: number; y: number }) => {
-    const cx = Math.floor(tile.x / CELL_TILES);
-    const cy = Math.floor(tile.y / CELL_TILES);
-    if (cx < 0 || cy < 0 || cx > 5 || cy > 5) return;
-    const hit = roomAtCell(cx, cy);
-    if (tool.kind === 'room' && !hit) {
-      const oldBoss = isBossRoom(tool.template) ? castle.rooms.find((r) => isBossRoom(r.template)) : undefined;
-      if (oldBoss) {
-        // Swapping the boss room: the boss moves along, the rest of the old room's contents go.
-        const boss = oldBoss.placements.find((p) => p.kind === 'monster' && isBossId(p.type));
-        const at = ROOM_TEMPLATES[tool.template].boss!.bossAt;
-        const swapped: RoomInstance = { id: oldBoss.id, template: tool.template, cell: { x: cx, y: cy }, rotation: tool.rotation, placements: boss ? [{ ...boss, tile: { ...at } }] : [] };
-        const without = { ...castle, rooms: castle.rooms.filter((r) => r.id !== oldBoss.id) };
-        if (!roomFits(without, swapped)) return setMessage('Bossrommet får ikke plass der.');
-        change({ ...without, rooms: [...without.rooms, swapped] });
-        setRoomId(swapped.id);
-        setMessage(`Bossrommet er nå ${ROOM_TEMPLATES[tool.template].name.toLowerCase()}. Bossen ble med, resten må plasseres på nytt.`);
-        sfx.click();
+  const dragLabel = (d: Drag): string => {
+    const c = castleRef.current;
+    if (d.src === 'new') return thingName(d.thing);
+    if (d.src === 'placement') {
+      const f = findPlacement(c, d.id);
+      return f ? placementLabel(f.placement) : '';
+    }
+    if (d.src === 'room') {
+      const r = c.rooms.find((x) => x.id === d.id);
+      return r ? ROOM_TEMPLATES[r.template].name : '';
+    }
+    return '';
+  };
+
+  const refreshDrag = (ds: DragState) => {
+    const view = viewRef.current;
+    if (!view || ds.drag.src === 'pan' || !ds.moved) return;
+    const onPalette = overPalette(ds.lastX, ds.lastY);
+    if (onPalette) {
+      view.setGhost(null);
+      setChip({ label: dragLabel(ds.drag), x: ds.lastX, y: ds.lastY, remove: ds.drag.src !== 'new' });
+      return;
+    }
+    setChip(null);
+    view.setGhost(evaluate(ds.drag, ds.lastX, ds.lastY).ghost);
+  };
+
+  const beginDrag = (drag: Drag, e: React.PointerEvent, tapRoom: string | null = null) => {
+    dragRef.current = { drag, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, tapRoom };
+    if (drag.src === 'new') setMessage(null);
+  };
+
+  const endDrag = (ds: DragState, cancelled: boolean) => {
+    const view = viewRef.current;
+    dragRef.current = null;
+    view?.setGhost(null);
+    view?.setHidden([]);
+    setChip(null);
+    if (cancelled) return;
+    const d = ds.drag;
+    if (!ds.moved) {
+      // A tap.
+      if (d.src === 'new') {
+        setMessage(`Dra ${thingName(d.thing).toLowerCase()} inn i slottet.`);
         return;
       }
-      if (castle.rooms.length >= limits.maxRooms) return setMessage(`Maks ${limits.maxRooms} rom på hjertenivå ${castle.heartLevel}.`);
-      const newRoom: RoomInstance = { id: newId('r'), template: tool.template, cell: { x: cx, y: cy }, rotation: tool.rotation, placements: [] };
-      if (!roomFits(castle, newRoom)) return setMessage('Rommet får ikke plass der.');
-      if (tool.template === 'entrance' && castle.rooms.some((r) => r.template === 'entrance')) return setMessage('Slottet har allerede en inngang.');
-      change({ ...castle, rooms: [...castle.rooms, newRoom] });
-      setRoomId(newRoom.id);
-      setMessage(null);
-      sfx.click();
-      return;
-    }
-    if (tool.kind === 'erase' && hit) {
-      if (hit.template === 'entrance' || isBossRoom(hit.template)) return setMessage('Inngang og bossrom kan flyttes, men ikke slettes.');
-      change({ ...castle, rooms: castle.rooms.filter((r) => r.id !== hit.id) });
-      setRoomId(null);
-      return;
-    }
-    if (hit) {
-      if (hit.id === roomId) setEditingRoom(true);
-      setRoomId(hit.id);
-      setMessage(null);
-    } else {
-      setRoomId(null);
-    }
-  };
-
-  const onRoomClick = (tile: { x: number; y: number }) => {
-    if (!room) return;
-    const size = roomTiles(room);
-    if (tile.x < 0 || tile.y < 0 || tile.x >= size.w || tile.y >= size.h) return;
-    const local = roomToLocal(room, tile);
-    const existing = room.placements.find((p) => p.tile.x === local.x && p.tile.y === local.y);
-    if (tool.kind === 'erase' || (tool.kind === 'select' && existing && existing.id === selectedPlacement)) {
-      if (existing) {
-        if (existing.kind === 'monster' && isBossId(existing.type)) return setMessage('Sluttbossen kan byttes ut, men ikke fjernes.');
-        updateRoom(room.id, (r) => ({ ...r, placements: r.placements.filter((p) => p.id !== existing.id) }));
-        setSelectedPlacement(null);
+      if (d.src === 'placement') {
+        const f = findPlacement(castleRef.current, d.id);
+        setSel({ roomId: f?.room.id ?? null, pid: d.id });
+        return;
       }
+      if (d.src === 'room') {
+        setSel({ roomId: d.id, pid: null });
+        return;
+      }
+      setSel({ roomId: ds.tapRoom, pid: null });
       return;
     }
-    if (tool.kind === 'select') {
-      setSelectedPlacement(existing?.id ?? null);
+    if (d.src === 'pan') return;
+    if (overPalette(ds.lastX, ds.lastY)) {
+      if (d.src === 'placement') apply(removePlacement(castleRef.current, d.id), { roomId: null, pid: null });
+      if (d.src === 'room') apply(removeRoom(castleRef.current, d.id), { roomId: null, pid: null });
       return;
     }
-    if (tool.kind === 'room') return;
-    if (isLocked(tool.type)) return setMessage('Denne er ikke låst opp ennå.');
-    if (tool.kind === 'monster' && tool.elite && isLocked('elite')) return setMessage('Eliter er ikke låst opp ennå.');
-    // Final boss: replaces the current one.
-    if (tool.kind === 'monster' && isBossId(tool.type)) {
-      if (!isBossRoom(room.template)) return setMessage('Sluttbossen må stå i bossrommet.');
-      const why = placementProblem({ ...room, placements: room.placements.filter((p) => !(p.kind === 'monster' && isBossId(p.type))) }, local, { kind: 'monster', type: tool.type });
-      if (why) return setMessage(`Kan ikke stå der: ${why}.`);
-      updateRoom(room.id, (r) => ({
-        ...r,
-        placements: [...r.placements.filter((p) => !(p.kind === 'monster' && isBossId(p.type))), { id: newId('b'), kind: 'monster', type: tool.type, tile: local }],
-      }));
-      sfx.click();
-      return;
-    }
-    const placement: Placement =
-      tool.kind === 'monster'
-        ? { id: newId('m'), kind: 'monster', type: tool.type, tile: local, ...(tool.elite ? { elite: true } : {}) }
-        : { id: newId('t'), kind: 'trap', type: tool.type, tile: local, ...(DIRECTIONAL.includes(tool.type) ? { rotation: tool.rotation } : {}) };
-    const why = placementProblem(room, local, placement);
-    if (why) return setMessage(`Kan ikke stå der: ${why}.`);
-    if (bp + placementCost(placement) > limits.buildPoints) return setMessage(`Ikke nok byggepoeng (${bp + placementCost(placement)} av ${limits.buildPoints}).`);
-    updateRoom(room.id, (r) => ({ ...r, placements: [...r.placements, placement] }));
-    setMessage(null);
-    sfx.click();
+    const { result } = evaluate(d, ds.lastX, ds.lastY);
+    if (!result) return;
+    if (d.src === 'placement') apply(result, { roomId: null, pid: d.id });
+    else if (d.src === 'room') apply(result, { roomId: d.id, pid: null });
+    else apply(result);
   };
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    const tile = toTile(e);
-    if (editingRoom) onRoomClick(tile);
-    else onCastleClick(tile);
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (editingRoom || e.pointerType === 'touch') return;
-    const t = toTile(e);
-    const c = { x: Math.floor(t.x / CELL_TILES), y: Math.floor(t.y / CELL_TILES) };
-    if (c.x < 0 || c.y < 0 || c.x > 5 || c.y > 5) setHover(null);
-    else if (!hover || hover.x !== c.x || hover.y !== c.y) setHover(c);
+  // One set of window listeners follows every drag, wherever the pointer goes.
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const t = touches.current.get(e.pointerId);
+      if (t) {
+        if (touches.current.size >= 2) {
+          // Two fingers: pan with the middle, zoom with the spread.
+          const [a, b] = [...touches.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+          const midBefore = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          const spreadBefore = Math.hypot(a.x - b.x, a.y - b.y);
+          t.x = e.clientX;
+          t.y = e.clientY;
+          const [a2, b2] = [...touches.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
+          const midAfter = { x: (a2.x + b2.x) / 2, y: (a2.y + b2.y) / 2 };
+          const spreadAfter = Math.hypot(a2.x - b2.x, a2.y - b2.y);
+          viewRef.current?.pan(midBefore.x, midBefore.y, midAfter.x, midAfter.y);
+          if (spreadBefore > 10 && spreadAfter > 10) viewRef.current?.zoom(spreadBefore / spreadAfter, midAfter.x, midAfter.y);
+          return;
+        }
+        t.x = e.clientX;
+        t.y = e.clientY;
+      }
+      const ds = dragRef.current;
+      if (!ds || ds.pointerId !== e.pointerId) return;
+      if (!ds.moved && Math.hypot(e.clientX - ds.startX, e.clientY - ds.startY) > DRAG_START_PX) {
+        ds.moved = true;
+        if (ds.drag.src === 'placement') viewRef.current?.setHidden([ds.drag.id]);
+      }
+      if (ds.drag.src === 'pan' && ds.moved) viewRef.current?.pan(ds.lastX, ds.lastY, e.clientX, e.clientY);
+      ds.lastX = e.clientX;
+      ds.lastY = e.clientY;
+      refreshDrag(ds);
+    };
+    const up = (e: PointerEvent) => {
+      touches.current.delete(e.pointerId);
+      const ds = dragRef.current;
+      if (!ds || ds.pointerId !== e.pointerId) return;
+      endDrag(ds, e.type === 'pointercancel');
+    };
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA') return;
+      const ds = dragRef.current;
+      if (e.key === 'r' || e.key === 'R') {
+        if (ds && ds.drag.src === 'new' && ds.drag.thing.kind !== 'monster') {
+          ds.drag = { src: 'new', thing: { ...ds.drag.thing, rotation: rotateBy(ds.drag.thing.rotation) } };
+          refreshDrag(ds);
+        } else if (ds && ds.drag.src === 'room') {
+          ds.drag = { ...ds.drag, rotation: rotateBy(ds.drag.rotation) };
+          refreshDrag(ds);
+        } else turnSelected();
+      }
+      if (e.key === 'Escape') {
+        if (ds) endDrag(ds, true);
+        else setSel({ roomId: null, pid: null });
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
+      if (e.key === 'f' || e.key === 'F') viewRef.current?.frame(castleRef.current);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('keydown', key);
+    };
+  });
+
+  const onStageDown = (e: React.PointerEvent) => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size >= 2) {
+        // Second finger: stop whatever the first one was doing.
+        if (dragRef.current) endDrag(dragRef.current, true);
+        return;
+      }
+    }
+    if (e.button === 1 || e.button === 2) {
+      beginDrag({ src: 'pan' }, e);
+      return;
+    }
+    const pid = view.placementAt(e.clientX, e.clientY);
+    if (pid) {
+      beginDrag({ src: 'placement', id: pid }, e);
+      return;
+    }
+    const tile = view.tileAt(e.clientX, e.clientY);
+    const at = tile ? roomAtTile(castleRef.current, tile) : null;
+    if (at && tile) {
+      const grab = { x: Math.floor(tile.x / CELL_TILES) - at.room.cell.x, y: Math.floor(tile.y / CELL_TILES) - at.room.cell.y };
+      beginDrag({ src: 'room', id: at.room.id, grab, rotation: at.room.rotation }, e);
+      return;
+    }
+    beginDrag({ src: 'pan' }, e, null);
   };
 
-  // ----------------------------------------------------------- actions
-  const rotateRoom = () => {
-    if (!room) return;
-    const next = { ...room, rotation: rotateBy(room.rotation) };
-    if (!roomFits(castle, next, room.id)) return setMessage('Rommet får ikke plass når det roteres.');
-    updateRoom(room.id, () => next);
+  const startNew = (thing: NewThing, unlock: UnlockId | null, name: string) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    if (unlock && !ensureUnlocked(unlock, name)) return;
+    if (thing.kind === 'monster' && thing.elite && !ensureUnlocked('elite', 'Eliter')) return;
+    e.preventDefault();
+    beginDrag({ src: 'new', thing }, e);
   };
-  const moveRoom = (dx: number, dy: number) => {
-    if (!room) return;
-    const next = { ...room, cell: { x: room.cell.x + dx, y: room.cell.y + dy } };
-    if (!roomFits(castle, next, room.id)) return setMessage('Rommet får ikke plass der.');
-    updateRoom(room.id, () => next);
-  };
-  const rotatePlacement = () => {
-    if (!room || !selectedPlacement) return;
-    updateRoom(room.id, (r) => ({
-      ...r,
-      placements: r.placements.map((p) => (p.id === selectedPlacement && p.kind === 'trap' ? { ...p, rotation: rotateBy(p.rotation ?? 0) } : p)),
-    }));
-  };
+
+  // ------------------------------------------------------------ selection actions
+  const selRoom = castle.rooms.find((r) => r.id === sel.roomId) ?? null;
+  const selPlacement = sel.pid ? findPlacement(castle, sel.pid) : null;
+
+  function turnSelected() {
+    const c = castleRef.current;
+    if (sel.pid) {
+      const f = findPlacement(c, sel.pid);
+      if (f?.placement.kind === 'trap' && DIRECTIONAL.includes(f.placement.type)) apply(turnTrap(c, sel.pid), sel);
+      return;
+    }
+    const room = c.rooms.find((r) => r.id === sel.roomId);
+    if (room) apply(moveRoom(c, room.id, room.cell, rotateBy(room.rotation)), sel);
+  }
+  function removeSelected() {
+    const c = castleRef.current;
+    if (sel.pid) apply(removePlacement(c, sel.pid), { roomId: sel.roomId, pid: null });
+    else if (sel.roomId) apply(removeRoom(c, sel.roomId), { roomId: null, pid: null });
+  }
+
   const save = () => {
     const next = dirty ? { ...castle, version: castle.version + 1 } : castle;
     setCastle(next);
@@ -285,54 +463,53 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
     setMessage('Lagret.');
     return next;
   };
-  const roomIndex = room ? castle.rooms.findIndex((r) => r.id === room.id) : -1;
-
-  const statusText =
-    state.kind === 'live' ? 'Live – andre kan raide slottet' : state.kind === 'adjusted' ? 'Live (justert etter validering)' : `Må valideres: ${state.reason}`;
+  const roomIndex = selRoom ? castle.rooms.findIndex((r) => r.id === selRoom.id) : -1;
+  const statusText = state.kind === 'live' ? '● Live' : state.kind === 'adjusted' ? '● Live (justert)' : '○ Ikke validert';
+  const statusTitle = state.kind === 'live' ? 'Andre kan raide slottet.' : state.kind === 'adjusted' ? 'Live, men justert etter validering.' : state.reason;
+  const closeHelp = () => {
+    setHelp(false);
+    try {
+      localStorage.setItem(HELP_KEY, '1');
+    } catch {
+      // Private mode: show it again next time.
+    }
+  };
 
   // --------------------------------------------------------------- UI
   return (
-    <div className="editor">
-      <header className="editor-head">
-        <input
-          className="castle-name"
-          value={castle.name}
-          maxLength={32}
-          onChange={(e) => change({ ...castle, name: e.target.value })}
-          aria-label="Navn på slottet"
-        />
-        <div className="meters">
-          <span className={bp > limits.buildPoints ? 'bad' : ''}>
-            {bp}/{limits.buildPoints} BP
-          </span>
-          <span className={castle.rooms.length > limits.maxRooms ? 'bad' : ''}>
-            {castle.rooms.length}/{limits.maxRooms} rom
-          </span>
-          <span>Hjerte {castle.heartLevel}</span>
+    <div className="editor3d" onContextMenu={(e) => e.preventDefault()}>
+      <header className="ed-top" ref={topRef}>
+        <input className="castle-name" value={castle.name} maxLength={32} onChange={(e) => (setCastle({ ...castle, name: e.target.value }), setDirty(true))} aria-label="Navn på slottet" />
+        <div className="ed-meters">
+          <Meter label="Byggepoeng" used={bp} max={limits.buildPoints} title={`${limits.heartPoints} fra hjertet + ${limits.heroPoints} fra helten`} />
+          <Meter label="Rom" used={castle.rooms.length} max={limits.maxRooms} />
         </div>
-        <div className={`status ${state.kind}`}>{statusText}</div>
+        <div className={`status ${state.kind}`} title={statusTitle}>
+          {statusText}
+        </div>
         <div className="head-buttons">
           <button onClick={save} disabled={!dirty}>
-            Lagre
+            💾 Lagre
           </button>
           <button
+            title={selRoom ? 'Test fra det valgte rommet' : 'Test fra inngangen'}
             onClick={() => {
               const c = dirty ? save() : castle;
               if (problems.length === 0) onTest(c, Math.max(0, roomIndex));
-              else setMessage('Rett opp problemene først.');
+              else (setMessage('Rett opp problemene først.'), setProblemsOpen(true));
             }}
           >
-            Test {room ? 'fra rommet' : ''}
+            ▶ Test
           </button>
           <button
             className="primary-small"
             onClick={() => {
               const c = dirty ? save() : castle;
               if (problems.length === 0) onValidate(c);
-              else setMessage('Rett opp problemene først.');
+              else (setMessage('Rett opp problemene først.'), setProblemsOpen(true));
             }}
           >
-            Valider
+            ✔ Valider
           </button>
           <button
             onClick={() => {
@@ -341,6 +518,9 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
             }}
           >
             Del
+          </button>
+          <button onClick={() => setHelp(true)} title="Hjelp">
+            ?
           </button>
           <button
             onClick={() => {
@@ -352,194 +532,233 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
         </div>
       </header>
 
-      <div className="editor-body">
-        <div className="editor-canvas" ref={wrapRef}>
-          <canvas ref={canvasRef} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerLeave={() => setHover(null)} />
-          {editingRoom && room && (
-            <div className="canvas-bar">
-              <button onClick={() => setEditingRoom(false)}>← Hele slottet</button>
-              <b>{ROOM_TEMPLATES[room.template].name}</b>
-              {selectedPlacement && <span>Trykk på den valgte en gang til for å fjerne den</span>}
-            </div>
-          )}
-          {!editingRoom && room && (
-            <div className="canvas-bar">
-              <b>{ROOM_TEMPLATES[room.template].name}</b>
-              <button onClick={() => setEditingRoom(true)}>Rediger innhold</button>
-              <button onClick={rotateRoom}>Roter</button>
-              <button onClick={() => moveRoom(0, -1)} aria-label="Flytt opp">
-                ↑
+      <div className="ed-stage" ref={stageRef} onPointerDown={onStageDown} />
+
+      <div className="ed-float">
+        {message && (
+          <div className="ed-message" onClick={() => setMessage(null)}>
+            {message}
+          </div>
+        )}
+        <div className={`ed-problems ${problems.length ? 'bad' : 'ok'}`}>
+          {problems.length === 0 ? (
+            <span>✔ Ingen problemer. {state.kind === 'needs-validation' ? 'Valider slottet for å gjøre det live.' : ''}</span>
+          ) : (
+            <>
+              <button className="link" onClick={() => setProblemsOpen(!problemsOpen)}>
+                ⚠ {problems.length} {problems.length === 1 ? 'problem' : 'problemer'} {problemsOpen ? '▾' : '▸'}
               </button>
-              <button onClick={() => moveRoom(0, 1)} aria-label="Flytt ned">
-                ↓
-              </button>
-              <button onClick={() => moveRoom(-1, 0)} aria-label="Flytt venstre">
-                ←
-              </button>
-              <button onClick={() => moveRoom(1, 0)} aria-label="Flytt høyre">
-                →
-              </button>
-            </div>
+              {problemsOpen && (
+                <ul>
+                  {problems.slice(0, 8).map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                  {problems.length > 8 && <li>… og {problems.length - 8} til</li>}
+                </ul>
+              )}
+            </>
           )}
         </div>
-
-        <aside className="palette">
-          <div className="tools">
-            <button className={tool.kind === 'select' ? 'on' : ''} onClick={() => setTool({ kind: 'select' })}>
-              Velg
-            </button>
-            <button className={tool.kind === 'erase' ? 'on' : ''} onClick={() => setTool({ kind: 'erase' })}>
-              Fjern
-            </button>
-            {selectedPlacement && editingRoom && (
-              <button onClick={rotatePlacement} title="Roter fellen">
-                Roter felle
-              </button>
-            )}
-          </div>
-          <div className="tabs">
-            <button className={tab === 'rooms' ? 'on' : ''} onClick={() => setTab('rooms')}>
-              Rom
-            </button>
-            <button className={tab === 'monsters' ? 'on' : ''} onClick={() => setTab('monsters')}>
-              Monstre
-            </button>
-            <button className={tab === 'traps' ? 'on' : ''} onClick={() => setTab('traps')}>
-              Feller
-            </button>
-          </div>
-
-          {tab === 'rooms' && (
-            <div className="items">
-              <p className="hint">Velg et rom og trykk på en tom rute i rutenettet. Trykk på et rom for å flytte, rotere eller fylle det.</p>
-              {ROOM_TEMPLATE_LIST.map((t, i) => (
-                <Fragment key={t.id}>
-                {t.boss && !ROOM_TEMPLATE_LIST[i - 1]?.boss && <p className="hint">Bossrom: ett per slott. Velg et annet for å bytte. Bossen våkner først når helten er langt inne, og da låses porten.</p>}
-                <button
-                  className={`item ${tool.kind === 'room' && tool.template === t.id ? 'on' : ''}`}
-                  onClick={() => setTool({ kind: 'room', template: t.id, rotation: tool.kind === 'room' ? tool.rotation : 0 })}
-                >
-                  <b>{t.name}</b>
-                  <small>
-                    {t.cellsW} × {t.cellsH}
-                    {t.boss ? ` · ${t.boss.size} bossrom` : ''} · {t.description}
-                  </small>
-                </button>
-                </Fragment>
-              ))}
-              {tool.kind === 'room' && (
-                <button className="item" onClick={() => setTool({ ...tool, rotation: rotateBy(tool.rotation) })}>
-                  <b>Rotasjon for nytt rom: {tool.rotation}°</b>
-                </button>
-              )}
-            </div>
-          )}
-
-          {tab === 'monsters' && (
-            <div className="items">
-              <p className="hint">{editingRoom ? 'Trykk på gulvet for å plassere.' : 'Åpne et rom med «Rediger innhold» først.'}</p>
-              <label className="elite-toggle">
-                <input
-                  type="checkbox"
-                  checked={tool.kind === 'monster' && tool.elite}
-                  onChange={(e) => {
-                    if (tool.kind !== 'monster') return;
-                    if (e.target.checked && !ensureUnlocked('elite', 'Eliter')) return;
-                    setTool({ ...tool, elite: e.target.checked });
-                  }}
-                  disabled={tool.kind !== 'monster' || isBossId(tool.type)}
-                />
-                Elite (×{ELITE.buildPointFactor} BP, vokter bonuskister i rommet){isLocked('elite') ? ` · låst (${lockText('elite')})` : ''}
-              </label>
-              {NORMAL_MONSTERS.map((id) => (
-                <PaletteItem
-                  key={id}
-                  on={tool.kind === 'monster' && tool.type === id}
-                  locked={isLocked(id)}
-                  lockText={lockText(id)}
-                  color={MONSTER_STYLE[id].color}
-                  label={MONSTER_STYLE[id].label}
-                  name={MONSTERS[id].name}
-                  detail={`${MONSTERS[id].buildPoints} BP · ${MONSTERS[id].description}`}
-                  onClick={() => ensureUnlocked(id, MONSTERS[id].name) && setTool({ kind: 'monster', type: id, elite: tool.kind === 'monster' ? tool.elite : false })}
-                />
-              ))}
-              <p className="hint">Sluttboss (bare i skattkammeret, gratis):</p>
-              {BOSS_IDS.map((id) => (
-                <PaletteItem
-                  key={id}
-                  on={tool.kind === 'monster' && tool.type === id}
-                  locked={isLocked(id)}
-                  lockText={lockText(id)}
-                  color={MONSTER_STYLE[id].color}
-                  label={MONSTER_STYLE[id].label}
-                  name={MONSTERS[id].name}
-                  detail={MONSTERS[id].description}
-                  onClick={() => ensureUnlocked(id, MONSTERS[id].name) && setTool({ kind: 'monster', type: id, elite: false })}
-                />
-              ))}
-            </div>
-          )}
-
-          {tab === 'traps' && (
-            <div className="items">
-              <p className="hint">{editingRoom ? 'Trykk på gulvet for å plassere. Piler viser retning.' : 'Åpne et rom med «Rediger innhold» først.'}</p>
-              {tool.kind === 'trap' && DIRECTIONAL.includes(tool.type) && (
-                <button className="item" onClick={() => setTool({ ...tool, rotation: rotateBy(tool.rotation) })}>
-                  <b>Retning for ny felle: {['øst', 'sør', 'vest', 'nord'][tool.rotation / 90]}</b>
-                </button>
-              )}
-              {TRAP_IDS.map((id) => (
-                <PaletteItem
-                  key={id}
-                  on={tool.kind === 'trap' && tool.type === id}
-                  locked={isLocked(id)}
-                  lockText={lockText(id)}
-                  color={TRAP_STYLE[id].color}
-                  label={TRAP_STYLE[id].label}
-                  name={TRAPS[id].name}
-                  detail={`${TRAPS[id].buildPoints} BP · ${TRAPS[id].description}`}
-                  square
-                  onClick={() => ensureUnlocked(id, TRAPS[id].name) && setTool({ kind: 'trap', type: id, rotation: tool.kind === 'trap' ? tool.rotation : 0 })}
-                />
-              ))}
-            </div>
-          )}
-        </aside>
+        <div className="ed-cam">
+          <button onClick={() => viewRef.current?.zoom(1 / 1.25, window.innerWidth / 2, window.innerHeight / 2)} aria-label="Zoom inn">
+            ＋
+          </button>
+          <button onClick={() => viewRef.current?.zoom(1.25, window.innerWidth / 2, window.innerHeight / 2)} aria-label="Zoom ut">
+            －
+          </button>
+          <button onClick={() => viewRef.current?.frame(castle)} title="Vis hele slottet (F)">
+            ⛶
+          </button>
+        </div>
       </div>
 
-      <footer className="editor-foot">
-        {message && <div className="message">{message}</div>}
-        {problems.length > 0 ? (
-          <ul className="problems">
-            {problems.slice(0, 6).map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-            {problems.length > 6 && <li>… og {problems.length - 6} til</li>}
-          </ul>
-        ) : (
-          <div className="ok">Ingen problemer. {state.kind === 'needs-validation' ? 'Valider slottet for å gjøre det live.' : ''}</div>
+      <aside className="ed-palette" ref={paletteRef} style={{ top: topH }}>
+        {(selRoom || selPlacement) && (
+          <div className="ed-selected">
+            {selPlacement ? (
+              <>
+                <b>{placementLabel(selPlacement.placement)}</b>
+                <small>
+                  {placementCost(selPlacement.placement)} BP · i {ROOM_TEMPLATES[selPlacement.room.template].name.toLowerCase()}
+                </small>
+                <div className="row">
+                  {selPlacement.placement.kind === 'monster' && !isBossId(selPlacement.placement.type) && (
+                    <button onClick={() => (!isLocked('elite') || ensureUnlocked('elite', 'Eliter')) && apply(toggleElite(castle, sel.pid!, limits), sel)}>
+                      ★ {selPlacement.placement.elite ? 'Vanlig' : 'Elite'}
+                    </button>
+                  )}
+                  {selPlacement.placement.kind === 'trap' && DIRECTIONAL.includes(selPlacement.placement.type) && <button onClick={turnSelected}>⟳ Snu</button>}
+                  {!(selPlacement.placement.kind === 'monster' && isBossId(selPlacement.placement.type)) && <button onClick={removeSelected}>🗑 Fjern</button>}
+                  <button onClick={() => setSel({ roomId: null, pid: null })}>✕</button>
+                </div>
+              </>
+            ) : (
+              selRoom && (
+                <>
+                  <b>{ROOM_TEMPLATES[selRoom.template].name}</b>
+                  <small>
+                    {selRoom.placements.length} ting · {selRoom.placements.reduce((s, p) => s + placementCost(p), 0)} BP
+                  </small>
+                  <div className="row">
+                    <button onClick={turnSelected}>⟳ Snu</button>
+                    {selRoom.template !== 'entrance' && !isBossRoom(selRoom.template) && <button onClick={removeSelected}>🗑 Fjern</button>}
+                    <button onClick={() => setSel({ roomId: null, pid: null })}>✕</button>
+                  </div>
+                </>
+              )
+            )}
+          </div>
         )}
-        {editingRoom && room && room.placements.length > 0 && (
-          <div className="room-list">
-            {room.placements.map((p) => (
-              <span key={p.id} className={p.id === selectedPlacement ? 'sel' : ''} onClick={() => setSelectedPlacement(p.id)}>
-                {placementLabel(p)}
-              </span>
+
+        <div className="tabs">
+          <button className={tab === 'rooms' ? 'on' : ''} onClick={() => setTab('rooms')}>
+            Rom
+          </button>
+          <button className={tab === 'monsters' ? 'on' : ''} onClick={() => setTab('monsters')}>
+            Monstre
+          </button>
+          <button className={tab === 'traps' ? 'on' : ''} onClick={() => setTab('traps')}>
+            Feller
+          </button>
+        </div>
+
+        {chip?.remove && <div className="ed-trash">Slipp her for å fjerne</div>}
+
+        {tab === 'rooms' && (
+          <div className="items">
+            <div className="ed-opts">
+              <span className="hint">Dra inn i slottet. Gylne piler viser ledige dører.</span>
+              <button onClick={() => setNewRotation(rotateBy(newRotation))} title="Snu (R)">
+                ⟳ {newRotation}°
+              </button>
+            </div>
+            {ROOM_TEMPLATE_LIST.map((t, i) => (
+              <div key={t.id}>
+                {t.boss && !ROOM_TEMPLATE_LIST[i - 1]?.boss && <p className="hint">Bossrom – ett per slott. Dra et nytt inn for å bytte.</p>}
+                <div className="item drag" onPointerDown={startNew({ kind: 'room', template: t.id, rotation: newRotation }, null, t.name)}>
+                  <RoomThumb template={t.id} rotation={newRotation} />
+                  <span className="item-text">
+                    <b>{t.name}</b>
+                    <small>
+                      {t.cellsW} × {t.cellsH}
+                      {t.boss ? ` · ${t.boss.size}` : ''} · {t.description}
+                    </small>
+                  </span>
+                </div>
+              </div>
             ))}
           </div>
         )}
-      </footer>
+
+        {tab === 'monsters' && (
+          <div className="items">
+            <label className="elite-toggle">
+              <input
+                type="checkbox"
+                checked={elite}
+                onChange={(e) => {
+                  if (e.target.checked && !ensureUnlocked('elite', 'Eliter')) return;
+                  setElite(e.target.checked);
+                }}
+              />
+              Elite (×{ELITE.buildPointFactor} BP, vokter bonuskister){isLocked('elite') ? ` · 🔒 ${lockText('elite')}` : ''}
+            </label>
+            {NORMAL_MONSTERS.map((id) => (
+              <PaletteItem
+                key={id}
+                locked={isLocked(id)}
+                lockText={lockText(id)}
+                color={MONSTER_STYLE[id].color}
+                label={MONSTER_STYLE[id].label}
+                name={MONSTERS[id].name}
+                detail={`${MONSTERS[id].buildPoints * (elite ? ELITE.buildPointFactor : 1)} BP · ${MONSTERS[id].description}`}
+                onPointerDown={startNew({ kind: 'monster', type: id, elite }, id, MONSTERS[id].name)}
+              />
+            ))}
+            <p className="hint">Sluttboss (gratis, i bossrommet – erstatter den gamle):</p>
+            {BOSS_IDS.map((id) => (
+              <PaletteItem
+                key={id}
+                locked={isLocked(id)}
+                lockText={lockText(id)}
+                color={MONSTER_STYLE[id].color}
+                label={MONSTER_STYLE[id].label}
+                name={MONSTERS[id].name}
+                detail={MONSTERS[id].description}
+                onPointerDown={startNew({ kind: 'monster', type: id, elite: false }, id, MONSTERS[id].name)}
+              />
+            ))}
+          </div>
+        )}
+
+        {tab === 'traps' && (
+          <div className="items">
+            <div className="ed-opts">
+              <span className="hint">Retning for nye feller:</span>
+              <button onClick={() => setNewRotation(rotateBy(newRotation))} title="Snu (R)">
+                ⟳ {['øst', 'sør', 'vest', 'nord'][newRotation / 90]}
+              </button>
+            </div>
+            {TRAP_IDS.map((id) => (
+              <PaletteItem
+                key={id}
+                locked={isLocked(id)}
+                lockText={lockText(id)}
+                color={TRAP_STYLE[id].color}
+                label={TRAP_STYLE[id].label}
+                name={TRAPS[id].name}
+                detail={`${TRAPS[id].buildPoints} BP · ${TRAPS[id].description}`}
+                square
+                onPointerDown={startNew({ kind: 'trap', type: id, rotation: newRotation }, id, TRAPS[id].name)}
+              />
+            ))}
+          </div>
+        )}
+      </aside>
+
+      {chip && (
+        <div className={`ed-chip ${chip.remove ? 'remove' : ''}`} style={{ left: chip.x, top: chip.y }}>
+          {chip.remove ? '🗑 ' : ''}
+          {chip.label}
+        </div>
+      )}
+
+      {help && (
+        <div className="modal" onClick={closeHelp}>
+          <div className="card" onClick={(e) => e.stopPropagation()}>
+            <h2>Slik bygger du</h2>
+            <ul className="ed-help">
+              <li>
+                <b>Dra</b> rom, monstre og feller fra menyen til høyre inn i slottet.
+              </li>
+              <li>
+                <b>Grønt</b> betyr at det passer, <b>rødt</b> at det ikke gjør det. Gylne piler viser dører som ikke leder noe sted ennå.
+              </li>
+              <li>
+                <b>Dra</b> et rom eller et monster for å flytte det. Dra det tilbake til menyen for å fjerne det.
+              </li>
+              <li>
+                <b>Trykk</b> på noe for å velge det: da kan du snu det, gjøre et monster til elite eller fjerne det.
+              </li>
+              <li>
+                <b>Kameraet:</b> dra i tomt område, høyreklikk eller to fingre for å flytte. Hjul eller klyp for å zoome.
+              </li>
+              <li>
+                <b>Tastatur:</b> R snur, Delete fjerner, F viser hele slottet, Esc avbryter.
+              </li>
+            </ul>
+            <button className="primary" onClick={closeHelp}>
+              Sett i gang!
+            </button>
+          </div>
+        </div>
+      )}
 
       {showJson && (
         <div className="modal" onClick={() => setShowJson(null)}>
           <div className="card wide" onClick={(e) => e.stopPropagation()}>
             <h2>{showJson === 'export' ? 'Del slottet' : 'Hent et slott'}</h2>
-            <p>
-              {showJson === 'export'
-                ? 'Kopier teksten og send den til noen. De kan lime den inn under «Hent».'
-                : 'Lim inn teksten du har fått. Det erstatter slottet du redigerer nå.'}
-            </p>
+            <p>{showJson === 'export' ? 'Kopier teksten og send den til noen. De kan lime den inn under «Hent».' : 'Lim inn teksten du har fått. Det erstatter slottet du redigerer nå.'}</p>
             <textarea value={jsonText} onChange={(e) => setJsonText(e.target.value)} rows={10} spellCheck={false} />
             <div className="row">
               {showJson === 'export' ? (
@@ -569,11 +788,12 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
                     try {
                       const parsed = JSON.parse(jsonText) as Castle;
                       if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.rooms)) throw new Error('feil format');
-                      change({ ...parsed, id: castle.id, ownerId: castle.ownerId, heartLevel: castle.heartLevel, validation: null });
+                      setCastle({ ...parsed, id: castle.id, ownerId: castle.ownerId, heartLevel: castle.heartLevel, validation: null });
+                      setDirty(true);
                       setShowJson(null);
-                      setRoomId(null);
-                      setEditingRoom(false);
+                      setSel({ roomId: null, pid: null });
                       setMessage('Slottet er hentet. Lagre og valider det.');
+                      viewRef.current?.frame(parsed);
                     } catch {
                       setMessage('Teksten er ikke et gyldig slott.');
                     }
@@ -591,9 +811,22 @@ export function EditorScreen({ castle: initial, unlocked, gold = 0, onUnlock, on
   );
 }
 
-function PaletteItem(props: { on: boolean; locked: boolean; lockText?: string; color: string; label: string; name: string; detail: string; square?: boolean; onClick: () => void }) {
+function Meter({ label, used, max, title }: { label: string; used: number; max: number; title?: string }) {
   return (
-    <button className={`item ${props.on ? 'on' : ''} ${props.locked ? 'locked' : ''}`} onClick={props.onClick}>
+    <div className="ed-meter" title={title}>
+      <span>
+        {label} <b className={used > max ? 'bad' : ''}>{used}</b>/{max}
+      </span>
+      <div className="meter-bar">
+        <div className="meter-fill" style={{ width: `${Math.min(100, (used / Math.max(1, max)) * 100)}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function PaletteItem(props: { locked: boolean; lockText?: string; color: string; label: string; name: string; detail: string; square?: boolean; onPointerDown: (e: React.PointerEvent) => void }) {
+  return (
+    <div className={`item drag ${props.locked ? 'locked' : ''}`} onPointerDown={props.onPointerDown}>
       <span className={`swatch ${props.square ? 'sq' : ''}`} style={{ background: props.color }}>
         {props.label}
       </span>
@@ -604,6 +837,26 @@ function PaletteItem(props: { on: boolean; locked: boolean; lockText?: string; c
         </b>
         <small>{props.detail}</small>
       </span>
-    </button>
+    </div>
   );
+}
+
+/** A small top-down plan of a room template, so you can see its shape and doors. */
+function RoomThumb({ template, rotation }: { template: RoomInstance['template']; rotation: Rotation }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const room: RoomInstance = { id: 'thumb', template, cell: { x: 0, y: 0 }, rotation, placements: [] };
+    const castle: Castle = { schemaVersion: 1, id: 'thumb', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [room] };
+    const size = roomTiles(room);
+    const px = 52;
+    canvas.width = px;
+    canvas.height = px;
+    const scale = Math.floor((px - 2) / Math.max(size.w, size.h));
+    ctx.clearRect(0, 0, px, px);
+    drawRoom(ctx, castle, room, { ox: Math.floor((px - size.w * scale) / 2), oy: Math.floor((px - size.h * scale) / 2), scale }, null);
+  }, [template, rotation]);
+  return <canvas className="room-thumb" ref={ref} />;
 }
