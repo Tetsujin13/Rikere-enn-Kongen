@@ -5,6 +5,7 @@
 
 import { aiCastleFromKey } from '../core/ai/generator';
 import { castleProblems, makeValidation, validationState } from '../core/building';
+import { migrateCastle } from '../core/castleMap';
 import { RULES, TICK_RATE, aiMonsterLevel } from '../core/rules';
 import { decodeInputs } from '../core/sim/input';
 import { RaidSim, type RaidOutcome } from '../core/sim/raidSim';
@@ -112,7 +113,7 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
     const eco = await db.economy(me.id);
     const myLevel = levelForXp(eco?.xp ?? 0);
     if (castleProblems(own.data, myLevel).length > 0) throw new RaidError('invalid', 'Slottet har problemer som må rettes først.');
-    castle = { ...own.data, version: own.version, validation: null, heartLevel: eco?.heartLevel ?? 1 };
+    castle = migrateCastle({ ...own.data, version: own.version, validation: null, heartLevel: eco?.heartLevel ?? 1 });
     if (castleProblems(castle, myLevel).length > 0) throw new RaidError('invalid', 'Slottet bruker mer enn hjertenivået tillater.');
     const locked = lockedInCastle(castle, eco?.unlocks ?? []);
     if (locked.length > 0) throw new RaidError('invalid', `Slottet bruker ting du ikke har låst opp: ${locked.join(', ')}.`);
@@ -126,7 +127,7 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
     if (!target) throw new RaidError('not-found', 'Slottet finnes ikke.');
     const ownerEco = await db.economy(req.ownerId);
     // Monsters are as strong as the owner's hero.
-    castle = { ...target.data, version: target.version, validation: target.validation, heartLevel: ownerEco?.heartLevel ?? 1, monsterLevel: levelForXp(ownerEco?.xp ?? 0) };
+    castle = migrateCastle({ ...target.data, version: target.version, validation: target.validation, heartLevel: ownerEco?.heartLevel ?? 1, monsterLevel: levelForXp(ownerEco?.xp ?? 0) });
     if (validationState(castle).kind === 'needs-validation' || castleProblems(castle, castle.monsterLevel).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0)
       throw new RaidError('not-live', 'Slottet er ikke live.');
     if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError('shielded', 'Slottet har skjold etter et raid. Prøv igjen senere.');

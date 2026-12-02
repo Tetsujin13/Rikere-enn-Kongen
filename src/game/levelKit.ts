@@ -67,21 +67,36 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
     new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw).clone(), new THREE.Vector3(sx, sy, sz));
 
   // ---------------------------------------------------------------- floors
-  // Mostly clean stone, now and then a crack, weeds or bones.
+  // Rooms are built from 2 × 2 blocks (the design grid at double size): a block
+  // of plain floor gets one big tile, the rest small ones.
   const pickFloor = (h: number) =>
     h < 0.8 ? 'floor_tile_small' : h < 0.87 ? 'floor_tile_small_broken_A' : h < 0.93 ? 'floor_tile_small_broken_B' : h < 0.965 ? 'floor_tile_small_weeds_A' : h < 0.985 ? 'floor_tile_small_weeds_B' : 'floor_tile_small_decorated';
+  const plain = (x: number, y: number) => {
+    const t = at(x, y);
+    return t === Tile.Floor || t === Tile.Vault;
+  };
   const slabs: [number, number][] = [];
+  const bigDone = new Set<number>();
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
       const t = at(x, y);
       if (t === Tile.Wall || t === Tile.Pit) continue;
-      const h = hash(x, y);
-      add(pickFloor(h), place(x + 0.5, 0, y + 0.5, Math.floor(hash(x, y, 1) * 4) * (Math.PI / 2), S, S, S));
       if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx!, y + dy!) === Tile.Pit)) slabs.push([x, y]);
-      if (t === Tile.Pillar) add(hash(x, y, 2) < 0.3 ? 'pillar_decorated' : 'pillar', place(x + 0.5, 0, y + 0.5, 0, 0.42, 0.42, 0.42));
-      if (t === Tile.Table) {
+      const anchor = x % 2 === 0 && y % 2 === 0;
+      if (bigDone.has(y * map.width + x)) continue;
+      if (anchor && plain(x, y) && plain(x + 1, y) && plain(x, y + 1) && plain(x + 1, y + 1) && hash(x, y, 7) < 0.8) {
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) bigDone.add((y + dy) * map.width + x + dx);
+        add('floor_tile_large', place(x + 1, 0, y + 1, Math.floor(hash(x, y, 1) * 4) * (Math.PI / 2), S, S, S));
+        continue;
+      }
+      add(pickFloor(hash(x, y)), place(x + 0.5, 0, y + 0.5, Math.floor(hash(x, y, 1) * 4) * (Math.PI / 2), S, S, S));
+      // Pillars and tables fill 2 × 2 blocks: one big piece per block.
+      if (!anchor) continue;
+      if (t === Tile.Pillar && at(x + 1, y + 1) === Tile.Pillar) add(hash(x, y, 2) < 0.3 ? 'pillar_decorated' : 'pillar', place(x + 1, 0, y + 1, 0, 0.8, 0.5, 0.8));
+      else if (t === Tile.Pillar) add('pillar', place(x + 0.5, 0, y + 0.5, 0, 0.42, 0.42, 0.42));
+      if (t === Tile.Table && at(x + 1, y + 1) === Tile.Table) {
         const r = hash(x, y, 3);
-        add(r < 0.45 ? 'table_medium_decorated_A' : r < 0.6 ? 'table_medium_broken' : 'table_medium', place(x + 0.5, 0, y + 0.5, Math.floor(hash(x, y, 4) * 2) * (Math.PI / 2), S, S, S));
+        add(r < 0.45 ? 'table_medium_decorated_A' : r < 0.6 ? 'table_medium_broken' : 'table_medium', place(x + 1, 0, y + 1, Math.floor(hash(x, y, 4) * 2) * (Math.PI / 2), 1, 0.9, 1));
       }
     }
   }
@@ -93,11 +108,7 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
     slab.receiveShadow = true;
     group.add(slab);
   }
-  // The deep below the pits.
-  const abyss = new THREE.Mesh(new THREE.PlaneGeometry(map.width, map.height), new THREE.MeshBasicMaterial({ color: 0x050307 }));
-  abyss.rotation.x = -Math.PI / 2;
-  abyss.position.set(map.width / 2, -4, map.height / 2);
-  group.add(abyss);
+  // (The pits' darkness and the rock below come from environment.ts.)
 
   // ---------------------------------------------------------------- walls
   // Every floor edge that touches a wall tile, grouped into straight runs.
@@ -119,6 +130,17 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
   const BANNERS = ['banner_patternA_red', 'banner_shield_red', 'banner_thin_yellow', 'banner_red', 'banner_triple_red', 'banner_patternB_blue'];
   const flameMat = new THREE.SpriteMaterial({ map: glow(), color: 0xffb060, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
   let torchCount = 0;
+  // Battlements: a stone tooth on every other half tile along the top of the walls you see.
+  const addMerlons = (centre: THREE.Vector3, horizontal: boolean, top: number, yaw: number, tiles: number) => {
+    for (let k = 0; k < tiles * 2; k += 2) {
+      const off = -tiles / 2 + 0.25 + k * 0.5;
+      const x = centre.x + (horizontal ? off : 0);
+      const z = centre.z + (horizontal ? 0 : off);
+      // wall_half runs 0..2 units in x; 0.12 of that is a quarter tile.
+      const start = horizontal ? x - 0.125 : z - 0.125;
+      add('wall_half', horizontal ? place(start, top, z, 0, 0.125, 0.1, 0.5) : place(x, top, start, -Math.PI / 2, 0.125, 0.1, 0.5));
+    }
+  };
 
   for (const [key, coords] of runs) {
     const [d, lineStr] = key.split(':') as [Dir, string];
@@ -146,6 +168,7 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
         const m = place(pos.x, 0, pos.z, yaw, S, ys, S);
         add(piece, m);
         const wallTop = 4 * ys;
+        if (d !== 'S') addMerlons(pos, horizontal, wallTop, yaw, 2);
         // Torches on the walls you see, about every fourth tile.
         if (d !== 'S' && sinceTorch >= (d === 'N' ? 3 : 4) && piece !== 'wall_window_closed' && piece !== 'wall_shelves') {
           sinceTorch = 0;
@@ -172,6 +195,7 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
         const startAlong = d === 'N' || d === 'E' ? c : c + 1;
         const pos = at3(startAlong);
         add('wall_half', place(pos.x, 0, pos.z, yaw, S, ys, S));
+        if (d !== 'S') addMerlons(at3(c + 0.5), horizontal, 4 * ys, yaw, 1);
         sinceTorch += 1;
         i += 1;
       }

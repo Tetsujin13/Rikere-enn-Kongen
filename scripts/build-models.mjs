@@ -9,6 +9,7 @@
 //   git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0
 //   git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
 //   git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0
+//   git clone --depth 1 https://github.com/KayKit-Game-Assets/KayKit-Halloween-Bits-1.0
 
 import { mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,11 +28,12 @@ await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
 const DUNGEON = join(src, 'KayKit-Dungeon-Remastered-1.0/addons/kaykit_dungeon_remastered/Assets/gltf');
+const HALLOWEEN = join(src, 'KayKit-Halloween-Bits-1.0/addons/kaykit_halloween_bits/Assets/gltf');
 const ADVENTURERS = join(src, 'KayKit-Character-Pack-Adventures-1.0/addons/kaykit_character_pack_adventures/Characters/gltf');
 const SKELETONS = join(src, 'KayKit-Character-Pack-Skeletons-1.0/addons/kaykit_character_pack_skeletons');
 
 const DUNGEON_PIECES = [
-  'floor_tile_small', 'floor_tile_small_broken_A', 'floor_tile_small_broken_B', 'floor_tile_small_decorated', 'floor_tile_small_weeds_A', 'floor_tile_small_weeds_B',
+  'floor_tile_large', 'floor_tile_large_rocks', 'floor_tile_small', 'floor_tile_small_broken_A', 'floor_tile_small_broken_B', 'floor_tile_small_decorated', 'floor_tile_small_weeds_A', 'floor_tile_small_weeds_B',
   'floor_tile_grate', 'floor_dirt_small_A', 'floor_dirt_small_B',
   'wall_half', 'wall', 'wall_cracked', 'wall_broken', 'wall_shelves', 'wall_window_closed', 'wall_arched', 'wall_doorway', 'wall_corner_small',
   'pillar', 'pillar_decorated', 'column',
@@ -102,8 +104,20 @@ async function finish(doc, name, { animations = false } = {}) {
   console.log(`${name}: ${(statSync(path).size / 1024).toFixed(0)} KB`);
 }
 
-// 1. Dungeon kit.
-await finish(await pack(DUNGEON_PIECES.map((n) => [join(DUNGEON, n.startsWith('chest') || n === 'floor_tile_big_spikes' || n === 'wall_doorway' ? `${n}.glb` : `${n}.gltf.glb`), n])), 'dungeon.glb');
+// Trees, lanterns, fences and bones for the islands the castle floats on.
+const NATURE = [
+  'tree_pine_orange_large', 'tree_pine_orange_medium', 'tree_pine_yellow_large', 'tree_pine_yellow_medium', 'tree_dead_large', 'tree_dead_medium',
+  'lantern_standing', 'post_lantern', 'fence', 'fence_pillar', 'bone_A', 'skull', 'gravestone', 'pumpkin_orange',
+];
+
+// 1. Dungeon kit (and the nature bits).
+await finish(
+  await pack([
+    ...DUNGEON_PIECES.map((n) => [join(DUNGEON, n.startsWith('chest') || n === 'floor_tile_big_spikes' || n === 'wall_doorway' ? `${n}.glb` : `${n}.gltf.glb`), n]),
+    ...NATURE.map((n) => [join(HALLOWEEN, `${n}.gltf`), n]),
+  ]),
+  'dungeon.glb',
+);
 
 // 2. Characters without their animations.
 await finish(await pack(CHARACTERS.map(([dir, n]) => [join(dir, `${n}.glb`), n]), { dropAnimations: true }), 'characters.glb');

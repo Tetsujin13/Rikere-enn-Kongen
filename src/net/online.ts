@@ -2,6 +2,7 @@
 // castles shared with friends, and raids checked by the server.
 // Everything still works offline; this only adds to it.
 
+import { migrateCastle } from '../core/castleMap';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { RaidOutcome } from '../core/sim/raidSim';
 import type { Castle, Validation } from '../core/types';
@@ -264,7 +265,7 @@ class Online {
     return ((data ?? []) as { player_id: string; name: string; data: Castle; version: number; validation: Validation | null; family: boolean }[]).map((r) => ({
       playerId: r.player_id,
       name: r.name,
-      castle: { ...r.data, version: r.version, validation: r.validation },
+      castle: migrateCastle({ ...r.data, version: r.version, validation: r.validation }),
       family: r.family,
     }));
   }

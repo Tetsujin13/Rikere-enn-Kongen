@@ -1,6 +1,7 @@
-// Room templates. A room fills 1 × 1 or 2 × 1 cells on the macro grid; a
-// cell is 13 × 13 tiles, so rotated rooms still fit. Doors are 3 tiles wide,
-// centred on a cell edge (tiles 5–7 of that cell).
+// Room templates. A room fills 1 × 1, 1 × 2 or 2 × 2 cells on the macro grid.
+// Templates are drawn on a 13 × 13 design grid per cell and built at twice
+// that size (26 × 26 tiles per cell), so rooms are roomy, as in Mighty Quest.
+// Doors are 6 tiles wide and 2 deep, centred on a cell edge (tiles 10–15).
 //
 // Legend: '#' wall, '.' floor, 'o' pillar, '~' pit (blocks walking, not sight),
 // 't' table (blocks walking, not sight), 'S' hero start, 'T' the vault.
@@ -9,8 +10,15 @@
 
 import type { RoomTemplateId } from './types';
 
-export const CELL_TILES = 13;
-export const DOOR_OFFSETS = [5, 6, 7] as const;
+/** Tiles per cell on the design grid the templates are drawn on. */
+export const DESIGN_TILES = 13;
+/** Every design tile becomes ROOM_SCALE × ROOM_SCALE tiles. */
+export const ROOM_SCALE = 2;
+export const CELL_TILES = DESIGN_TILES * ROOM_SCALE;
+/** Door tiles along a cell edge, and how deep the doorway goes into the room. */
+export const DOOR_OFFSETS = [10, 11, 12, 13, 14, 15] as const;
+export const DOOR_MID = 12;
+export const DOOR_DEPTH = 2;
 
 export type Side = 'N' | 'E' | 'S' | 'W';
 
@@ -34,7 +42,7 @@ export interface RoomTemplate {
 }
 
 export interface BossRoomInfo {
-  /** Where the boss waits (local tile, before rotation). */
+  /** Where the boss waits (local tile on the game grid, before rotation). */
   bossAt: { x: number; y: number };
   /** The boss wakes when you are this many tiles from every door. */
   aggroDepth: number;
@@ -46,7 +54,20 @@ export interface BossRoomInfo {
 type Grid = string[][];
 
 function blank(cellsW: number, cellsH: number): Grid {
-  return Array.from({ length: cellsH * CELL_TILES }, () => Array.from({ length: cellsW * CELL_TILES }, () => '#'));
+  return Array.from({ length: cellsH * DESIGN_TILES }, () => Array.from({ length: cellsW * DESIGN_TILES }, () => '#'));
+}
+
+/** Design grid → game grid. The start and the vault stay single tiles (top-left of their block). */
+function upscale(g: Grid): string[] {
+  const out: string[] = [];
+  g.forEach((row) => {
+    for (let dy = 0; dy < ROOM_SCALE; dy++) {
+      let line = '';
+      for (const ch of row) for (let dx = 0; dx < ROOM_SCALE; dx++) line += (ch === 'S' || ch === 'T') && (dx > 0 || dy > 0) ? '.' : ch;
+      out.push(line);
+    }
+  });
+  return out;
 }
 
 function fill(g: Grid, x0: number, y0: number, x1: number, y1: number, ch: string): void {
@@ -64,10 +85,6 @@ function put(g: Grid, points: readonly (readonly [number, number])[], ch: string
   }
 }
 
-function toRows(g: Grid): string[] {
-  return g.map((r) => r.join(''));
-}
-
 function template(
   id: RoomTemplateId,
   name: string,
@@ -80,7 +97,8 @@ function template(
 ): RoomTemplate {
   const g = blank(cellsW, cellsH);
   draw(g);
-  return { id, name, description, cellsW, cellsH, rows: toRows(g), doors, ...(boss ? { boss } : {}) };
+  const scaledBoss = boss ? { ...boss, bossAt: { x: boss.bossAt.x * ROOM_SCALE, y: boss.bossAt.y * ROOM_SCALE }, aggroDepth: boss.aggroDepth * ROOM_SCALE } : undefined;
+  return { id, name, description, cellsW, cellsH, rows: upscale(g), doors, ...(scaledBoss ? { boss: scaledBoss } : {}) };
 }
 
 function circle(g: Grid, cx: number, cy: number, r: number, ch: string): void {

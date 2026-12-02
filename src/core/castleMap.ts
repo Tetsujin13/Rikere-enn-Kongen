@@ -1,7 +1,7 @@
 // Turns a Castle (rooms on a macro grid) into one tile map the simulation
 // can walk on, and checks that the castle is playable.
 
-import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
+import { CELL_TILES, DOOR_DEPTH, DOOR_OFFSETS, ROOM_SCALE, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
 import { isBossId, type Castle, type MonsterId, type Rotation, type TilePos, type TrapId } from './types';
 
 export const CASTLE_CELLS = 6;
@@ -114,23 +114,48 @@ function charToTile(ch: string): Tile {
   }
 }
 
-/** Local edge tiles of a door, before rotation. */
+/** Local tiles of a doorway, before rotation: the edge row first, then the rows behind it. */
 function doorTiles(t: RoomTemplate, door: DoorDef): TilePos[] {
   const w = t.cellsW * CELL_TILES;
   const h = t.cellsH * CELL_TILES;
   const base = door.seg * CELL_TILES;
-  return DOOR_OFFSETS.map((o) => {
-    switch (door.side) {
-      case 'N':
-        return { x: base + o, y: 0 };
-      case 'S':
-        return { x: base + o, y: h - 1 };
-      case 'W':
-        return { x: 0, y: base + o };
-      case 'E':
-        return { x: w - 1, y: base + o };
+  const out: TilePos[] = [];
+  for (let k = 0; k < DOOR_DEPTH; k++) {
+    for (const o of DOOR_OFFSETS) {
+      switch (door.side) {
+        case 'N':
+          out.push({ x: base + o, y: k });
+          break;
+        case 'S':
+          out.push({ x: base + o, y: h - 1 - k });
+          break;
+        case 'W':
+          out.push({ x: k, y: base + o });
+          break;
+        case 'E':
+          out.push({ x: w - 1 - k, y: base + o });
+          break;
+      }
     }
-  });
+  }
+  return out;
+}
+
+/** Index of the middle edge tile in a doorway's tile list. */
+export const DOOR_MID_INDEX = Math.floor(DOOR_OFFSETS.length / 2);
+
+/**
+ * Castles saved before rooms grew (schema 1) have placements on the 13-tile
+ * design grid: move them to the game grid. Validations from then are stale
+ * (see validationState), but kept so ids and history survive.
+ */
+export function migrateCastle(c: Castle): Castle {
+  if (c.schemaVersion === 2) return c;
+  return {
+    ...c,
+    schemaVersion: 2,
+    rooms: c.rooms.map((r) => ({ ...r, placements: r.placements.map((p) => ({ ...p, tile: { x: p.tile.x * ROOM_SCALE, y: p.tile.y * ROOM_SCALE } })) })),
+  };
 }
 
 interface DoorRecord {
@@ -144,7 +169,8 @@ function roomLabel(template: string): string {
   return ROOM_TEMPLATES[template as keyof typeof ROOM_TEMPLATES]?.name ?? 'Et rom';
 }
 
-export function buildCastleMap(castle: Castle): CastleMap {
+export function buildCastleMap(input: Castle): CastleMap {
+  const castle = migrateCastle(input);
   const width = MAP_TILES;
   const height = MAP_TILES;
   const tiles = new Uint8Array(width * height).fill(Tile.Wall);
@@ -226,7 +252,7 @@ export function buildCastleMap(castle: Castle): CastleMap {
   // 2. Open doors where two rooms both have a door facing each other.
   for (const door of doors) {
     const step = SIDE_STEP[door.side];
-    const mid = door.tiles[1] as TilePos;
+    const mid = door.tiles[DOOR_MID_INDEX] as TilePos;
     const otherIndex = doorAt.get(`${mid.x + step.x},${mid.y + step.y}`);
     if (otherIndex === undefined) continue;
     const other = doors[otherIndex] as DoorRecord;

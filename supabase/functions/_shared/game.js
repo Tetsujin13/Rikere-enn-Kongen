@@ -1,10 +1,26 @@
+/** Door tiles along a cell edge, and how deep the doorway goes into the room. */
 var DOOR_OFFSETS = [
-	5,
-	6,
-	7
+	10,
+	11,
+	12,
+	13,
+	14,
+	15
 ];
 function blank(cellsW, cellsH) {
 	return Array.from({ length: cellsH * 13 }, () => Array.from({ length: cellsW * 13 }, () => "#"));
+}
+/** Design grid → game grid. The start and the vault stay single tiles (top-left of their block). */
+function upscale(g) {
+	const out = [];
+	g.forEach((row) => {
+		for (let dy = 0; dy < 2; dy++) {
+			let line = "";
+			for (const ch of row) for (let dx = 0; dx < 2; dx++) line += (ch === "S" || ch === "T") && (dx > 0 || dy > 0) ? "." : ch;
+			out.push(line);
+		}
+	});
+	return out;
 }
 function fill(g, x0, y0, x1, y1, ch) {
 	for (let y = y0; y <= y1; y++) {
@@ -19,21 +35,26 @@ function put(g, points, ch) {
 		if (row && x >= 0 && x < row.length) row[x] = ch;
 	}
 }
-function toRows(g) {
-	return g.map((r) => r.join(""));
-}
 function template(id, name, description, cellsW, cellsH, doors, draw, boss) {
 	const g = blank(cellsW, cellsH);
 	draw(g);
+	const scaledBoss = boss ? {
+		...boss,
+		bossAt: {
+			x: boss.bossAt.x * 2,
+			y: boss.bossAt.y * 2
+		},
+		aggroDepth: boss.aggroDepth * 2
+	} : void 0;
 	return {
 		id,
 		name,
 		description,
 		cellsW,
 		cellsH,
-		rows: toRows(g),
+		rows: upscale(g),
 		doors,
-		...boss ? { boss } : {}
+		...scaledBoss ? { boss: scaledBoss } : {}
 	};
 }
 function circle(g, cx, cy, r, ch) {
@@ -305,7 +326,7 @@ function toClassId(v) {
 	const s = typeof v === "string" ? v : "";
 	return CLASS_IDS.includes(s) ? s : LEGACY_CLASSES[s] ?? "warrior";
 }
-var MAP_TILES = 78;
+var MAP_TILES = 156;
 var Tile = /* @__PURE__ */ function(Tile) {
 	Tile[Tile["Floor"] = 0] = "Floor";
 	Tile[Tile["Wall"] = 1] = "Wall";
@@ -361,7 +382,7 @@ function rotateSide(side, rotation) {
 * Rotates a tile position clockwise inside a w × h grid (w, h before rotation).
 * Defaults to one square cell.
 */
-function rotateLocal(pos, rotation, w = 13, h = 13) {
+function rotateLocal(pos, rotation, w = 26, h = 26) {
 	let { x, y } = pos;
 	let cw = w;
 	let ch = h;
@@ -397,36 +418,67 @@ function charToTile(ch) {
 		default: return 0;
 	}
 }
-/** Local edge tiles of a door, before rotation. */
+/** Local tiles of a doorway, before rotation: the edge row first, then the rows behind it. */
 function doorTiles(t, door) {
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
-	const base = door.seg * 13;
-	return DOOR_OFFSETS.map((o) => {
-		switch (door.side) {
-			case "N": return {
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
+	const base = door.seg * 26;
+	const out = [];
+	for (let k = 0; k < 2; k++) for (const o of DOOR_OFFSETS) switch (door.side) {
+		case "N":
+			out.push({
 				x: base + o,
-				y: 0
-			};
-			case "S": return {
+				y: k
+			});
+			break;
+		case "S":
+			out.push({
 				x: base + o,
-				y: h - 1
-			};
-			case "W": return {
-				x: 0,
+				y: h - 1 - k
+			});
+			break;
+		case "W":
+			out.push({
+				x: k,
 				y: base + o
-			};
-			case "E": return {
-				x: w - 1,
-				y: base + o
-			};
-		}
-	});
+			});
+			break;
+		case "E": out.push({
+			x: w - 1 - k,
+			y: base + o
+		});
+	}
+	return out;
+}
+/** Index of the middle edge tile in a doorway's tile list. */
+var DOOR_MID_INDEX = Math.floor(DOOR_OFFSETS.length / 2);
+/**
+* Castles saved before rooms grew (schema 1) have placements on the 13-tile
+* design grid: move them to the game grid. Validations from then are stale
+* (see validationState), but kept so ids and history survive.
+*/
+function migrateCastle(c) {
+	if (c.schemaVersion === 2) return c;
+	return {
+		...c,
+		schemaVersion: 2,
+		rooms: c.rooms.map((r) => ({
+			...r,
+			placements: r.placements.map((p) => ({
+				...p,
+				tile: {
+					x: p.tile.x * 2,
+					y: p.tile.y * 2
+				}
+			}))
+		}))
+	};
 }
 function roomLabel(template) {
 	return ROOM_TEMPLATES[template]?.name ?? "Et rom";
 }
-function buildCastleMap(castle) {
+function buildCastleMap(input) {
+	const castle = migrateCastle(input);
 	const width = MAP_TILES;
 	const height = MAP_TILES;
 	const tiles = new Uint8Array(width * height).fill(1);
@@ -465,10 +517,10 @@ function buildCastleMap(castle) {
 		}
 		for (const c of cells) occupied.set(c, r);
 		validRoom.push(true);
-		const tw = t.cellsW * 13;
-		const th = t.cellsH * 13;
-		const ox = room.cell.x * 13;
-		const oy = room.cell.y * 13;
+		const tw = t.cellsW * 26;
+		const th = t.cellsH * 26;
+		const ox = room.cell.x * 26;
+		const oy = room.cell.y * 26;
 		for (let ly = 0; ly < th; ly++) {
 			const row = t.rows[ly] ?? "";
 			for (let lx = 0; lx < tw; lx++) {
@@ -516,7 +568,7 @@ function buildCastleMap(castle) {
 	});
 	for (const door of doors) {
 		const step = SIDE_STEP[door.side];
-		const mid = door.tiles[1];
+		const mid = door.tiles[DOOR_MID_INDEX];
 		const otherIndex = doorAt.get(`${mid.x + step.x},${mid.y + step.y}`);
 		if (otherIndex === void 0) continue;
 		const other = doors[otherIndex];
@@ -529,12 +581,12 @@ function buildCastleMap(castle) {
 	castle.rooms.forEach((room, r) => {
 		if (!validRoom[r]) return;
 		const t = ROOM_TEMPLATES[room.template];
-		const tw = t.cellsW * 13;
-		const th = t.cellsH * 13;
+		const tw = t.cellsW * 26;
+		const th = t.cellsH * 26;
 		for (const pl of room.placements) {
 			const p = rotateLocal(pl.tile, room.rotation, tw, th);
-			const wx = room.cell.x * 13 + p.x;
-			const wy = room.cell.y * 13 + p.y;
+			const wx = room.cell.x * 26 + p.x;
+			const wy = room.cell.y * 26 + p.y;
 			if (tiles[idx(wx, wy)] !== 0) {
 				errors.push(`Noe står ikke på gulvet i ${roomLabel(room.template).toLowerCase()}.`);
 				continue;
@@ -1404,6 +1456,10 @@ function validationState(c) {
 		kind: "needs-validation",
 		reason: "Slottet er ikke validert ennå."
 	};
+	if ((v.schema ?? 1) < 2) return {
+		kind: "needs-validation",
+		reason: "Rommene er blitt større. Valider slottet på nytt."
+	};
 	if (v.structureHash !== structureHash(c)) return {
 		kind: "needs-validation",
 		reason: "Rom eller dører er endret."
@@ -1423,14 +1479,16 @@ function makeValidation(c, timeMs, killedPlacementIds) {
 		structureHash: structureHash(c),
 		bpAtValidation: castleBuildPoints(c),
 		targetTimeMs: timeMs,
-		sleepingPlacementIds: sleeping
+		sleepingPlacementIds: sleeping,
+		schema: 2
 	};
 }
 /**
 * Everything wrong with a castle for its owner's heart level, in plain Norwegian.
 * AI castles (no owner) get the heart's points only; player castles add the owner's hero points.
 */
-function castleProblems(c, ownerHeroLevel = 1) {
+function castleProblems(input, ownerHeroLevel = 1) {
+	const c = migrateCastle(input);
 	const map = buildCastleMap(c);
 	const problems = [...map.errors];
 	if (problems.length === 0 && trapsBlockVault(map)) problems.push("Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.");
@@ -1469,20 +1527,19 @@ function placementName(p) {
 function templateChar(room, p) {
 	return ROOM_TEMPLATES[room.template].rows[p.y]?.[p.x] ?? "#";
 }
-/** Local tiles of the door lanes: 3 tiles in from each door's centre. Only barricades may stand there. */
+/** Local tiles of the door lanes: the two middle columns, four tiles in past each doorway. Only barricades may stand there. */
 function doorLaneTiles(room) {
 	const t = ROOM_TEMPLATES[room.template];
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
 	const out = /* @__PURE__ */ new Set();
-	const mid = DOOR_OFFSETS[1];
 	for (const d of t.doors) {
-		const base = d.seg * 13 + mid;
-		for (let k = 1; k <= 3; k++) {
-			if (d.side === "N") out.add(`${base},${k}`);
-			if (d.side === "S") out.add(`${base},${h - 1 - k}`);
-			if (d.side === "W") out.add(`${k},${base}`);
-			if (d.side === "E") out.add(`${w - 1 - k},${base}`);
+		const base = d.seg * 26 + 12;
+		for (const across of [base, base + 1]) for (let k = 2; k < 6; k++) {
+			if (d.side === "N") out.add(`${across},${k}`);
+			if (d.side === "S") out.add(`${across},${h - 1 - k}`);
+			if (d.side === "W") out.add(`${k},${across}`);
+			if (d.side === "E") out.add(`${w - 1 - k},${across}`);
 		}
 	}
 	return out;
@@ -19109,9 +19166,9 @@ function layout(rng, mainRooms, branches, personality, level = 3) {
 /** Template-space centre of a door. */
 function doorCentre(template, door) {
 	const t = ROOM_TEMPLATES[template];
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
-	const base = door.seg * 13 + 6;
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
+	const base = door.seg * 26 + 12;
 	if (door.side === "N") return {
 		x: base,
 		y: 0
@@ -19132,8 +19189,8 @@ function doorCentre(template, door) {
 /** Free floor tiles of a room in template space, nearest the entry door first. */
 function floorByDepth(p) {
 	const t = ROOM_TEMPLATES[p.room.template];
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
 	const lanes = doorLaneTiles(p.room);
 	const from = p.entry ? doorCentre(p.room.template, p.entry) : {
 		x: Math.floor(w / 2),
@@ -19248,7 +19305,7 @@ function placeBoss(p, boss, id) {
 		tile: { ...at }
 	};
 	const tiles = floorByDepth(p);
-	const centreX = ROOM_TEMPLATES[p.room.template].cellsW * 13 / 2;
+	const centreX = ROOM_TEMPLATES[p.room.template].cellsW * 26 / 2;
 	const sorted = tiles.slice(Math.floor(tiles.length * .4)).sort((a, b) => Math.abs(a.x + .5 - centreX) - Math.abs(b.x + .5 - centreX));
 	for (const tile of sorted) if (!placementProblem(p.room, tile, {
 		kind: "monster",
@@ -19384,7 +19441,7 @@ function generateLayout(opts, attemptSeed = 0) {
 		const owner = personality.owners[Math.floor(rng.next() * personality.owners.length)];
 		const castleName = personality.castleNames[Math.floor(rng.next() * personality.castleNames.length)];
 		const castle = {
-			schemaVersion: 1,
+			schemaVersion: 2,
 			id: `ai-${opts.seed}-${level}`,
 			ownerId: null,
 			name: castleName,
@@ -19858,12 +19915,12 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		const eco = await db.economy(me.id);
 		const myLevel = levelForXp(eco?.xp ?? 0);
 		if (castleProblems(own.data, myLevel).length > 0) throw new RaidError("invalid", "Slottet har problemer som må rettes først.");
-		castle = {
+		castle = migrateCastle({
 			...own.data,
 			version: own.version,
 			validation: null,
 			heartLevel: eco?.heartLevel ?? 1
-		};
+		});
 		if (castleProblems(castle, myLevel).length > 0) throw new RaidError("invalid", "Slottet bruker mer enn hjertenivået tillater.");
 		const locked = lockedInCastle(castle, eco?.unlocks ?? []);
 		if (locked.length > 0) throw new RaidError("invalid", `Slottet bruker ting du ikke har låst opp: ${locked.join(", ")}.`);
@@ -19876,13 +19933,13 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		const target = await db.castle(req.ownerId);
 		if (!target) throw new RaidError("not-found", "Slottet finnes ikke.");
 		const ownerEco = await db.economy(req.ownerId);
-		castle = {
+		castle = migrateCastle({
 			...target.data,
 			version: target.version,
 			validation: target.validation,
 			heartLevel: ownerEco?.heartLevel ?? 1,
 			monsterLevel: levelForXp(ownerEco?.xp ?? 0)
-		};
+		});
 		if (validationState(castle).kind === "needs-validation" || castleProblems(castle, castle.monsterLevel).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
 		if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError("shielded", "Slottet har skjold etter et raid. Prøv igjen senere.");
 		ownerId = req.ownerId;

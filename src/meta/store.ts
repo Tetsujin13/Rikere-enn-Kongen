@@ -3,6 +3,7 @@
 // blocked, it just isn't remembered. The online backend (M5) syncs the same
 // shapes.
 
+import { migrateCastle } from '../core/castleMap';
 import { starterCastle } from '../core/building';
 import { grandfatheredUnlocks, STARTER_UNLOCKS } from '../core/economy';
 import { migrateHero, newHero, specClass, type HeroData } from '../core/hero/hero';
@@ -67,6 +68,7 @@ function upgradeProfile(p: Partial<Profile> & Pick<Profile, 'id' | 'name' | 'typ
     forgeCounter: 0,
     quests: { progress: {}, claimed: [] },
     ...p,
+    castle: migrateCastle(p.castle),
     classId: toClassId(p.classId),
     // Heroes from before ten classes are reset (weapons and talents); the rest is kept.
     hero: p.hero ? migrateHero(p.hero) : newHero(toClassId(p.classId)),

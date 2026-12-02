@@ -103,10 +103,13 @@ export interface Validation {
   targetTimeMs: number;
   /** Monsters the owner did not kill while validating start asleep. */
   sleepingPlacementIds: string[];
+  /** Castle schema the castle had when validated; older ones need a new run. */
+  schema?: number;
 }
 
 export interface Castle {
-  schemaVersion: 1;
+  /** 1 = placements on the old 13-tile grid (migrated on load), 2 = current. */
+  schemaVersion: 1 | 2;
   id: string;
   /** null = AI castle. */
   ownerId: string | null;

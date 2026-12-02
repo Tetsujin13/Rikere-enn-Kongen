@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 import { castleBuildPoints, castleProblems, heartLimits, placementCost, roomTiles, validationState } from '../core/building';
-import { rotateSide, SIDE_STEP } from '../core/castleMap';
+import { migrateCastle, rotateSide, SIDE_STEP } from '../core/castleMap';
 import { MONSTERS, TRAPS, ELITE } from '../core/content';
 import {
   addPlacement,
@@ -787,8 +787,8 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
                   onClick={() => {
                     try {
                       const parsed = JSON.parse(jsonText) as Castle;
-                      if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.rooms)) throw new Error('feil format');
-                      setCastle({ ...parsed, id: castle.id, ownerId: castle.ownerId, heartLevel: castle.heartLevel, validation: null });
+                      if ((parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) || !Array.isArray(parsed.rooms)) throw new Error('feil format');
+                      setCastle({ ...migrateCastle(parsed), id: castle.id, ownerId: castle.ownerId, heartLevel: castle.heartLevel, validation: null });
                       setDirty(true);
                       setShowJson(null);
                       setSel({ roomId: null, pid: null });
@@ -849,12 +849,12 @@ function RoomThumb({ template, rotation }: { template: RoomInstance['template'];
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const room: RoomInstance = { id: 'thumb', template, cell: { x: 0, y: 0 }, rotation, placements: [] };
-    const castle: Castle = { schemaVersion: 1, id: 'thumb', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [room] };
+    const castle: Castle = { schemaVersion: 2, id: 'thumb', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [room] };
     const size = roomTiles(room);
     const px = 52;
     canvas.width = px;
     canvas.height = px;
-    const scale = Math.floor((px - 2) / Math.max(size.w, size.h));
+    const scale = (px - 2) / Math.max(size.w, size.h);
     ctx.clearRect(0, 0, px, px);
     drawRoom(ctx, castle, room, { ox: Math.floor((px - size.w * scale) / 2), oy: Math.floor((px - size.h * scale) / 2), scale }, null);
   }, [template, rotation]);

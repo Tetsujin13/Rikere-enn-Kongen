@@ -13,6 +13,10 @@ import type { TargetRef } from '../core/sim/state';
 
 export interface AimSource {
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null;
+  /** Turns the stick / WASD vector to follow the camera. */
+  moveToWorld?(mx: number, my: number): { x: number; y: number };
+  /** True if the press that just ended turned the camera. */
+  wasCameraDrag?(): boolean;
 }
 
 /** How far Tab looks for targets. */
@@ -50,10 +54,11 @@ export class Controls {
       this.mouse = { x: m.clientX, y: m.clientY };
       this.usingTouch = false;
     });
-    this.listen(canvas, 'mousedown', (e) => {
+    this.listen(canvas, 'mouseup', (e) => {
       const m = e as MouseEvent;
       if (m.button !== 0 && m.button !== 2) return;
-      // Clicking picks what's under the cursor; clicking an enemy also attacks it.
+      // A drag turned the camera; only a click picks what's under the cursor (and attacks an enemy).
+      if (this.aim.wasCameraDrag?.()) return;
       this.clickLatched = { x: m.clientX, y: m.clientY, attack: true };
     });
     this.listen(canvas, 'contextmenu', (e) => e.preventDefault());
@@ -75,6 +80,11 @@ export class Controls {
     if (this.stick.active) {
       mx = this.stick.x;
       my = this.stick.y;
+    }
+    if (this.aim.moveToWorld && (mx !== 0 || my !== 0)) {
+      const w = this.aim.moveToWorld(mx, my);
+      mx = w.x;
+      my = w.y;
     }
 
     let attack = this.attackLatched || this.touchAttack;

@@ -129,8 +129,8 @@ describe('building rules', () => {
     const laneTile = { x: lane[0], y: lane[1] };
     expect(placementProblem(hall, laneTile, { kind: 'trap', type: 'spikes' })).toMatch(/døråpningen/);
     expect(placementProblem(hall, laneTile, { kind: 'trap', type: 'barricade' })).toBeNull();
-    expect(placementProblem(hall, { x: 4, y: 5 }, { kind: 'trap', type: 'spikes' })).toBe('ruten er opptatt');
-    expect(placementProblem(hall, { x: 4, y: 5 }, { kind: 'monster', type: 'troll_chieftain' })).toMatch(/bossrommet/);
+    expect(placementProblem(hall, { x: 8, y: 10 }, { kind: 'trap', type: 'spikes' })).toBe('ruten er opptatt');
+    expect(placementProblem(hall, { x: 8, y: 11 }, { kind: 'monster', type: 'troll_chieftain' })).toMatch(/bossrommet/);
   });
 
   it('does not let rooms overlap or leave the grid', () => {
@@ -150,14 +150,14 @@ describe('building rules', () => {
       ...c,
       rooms: c.rooms.map((r) =>
         r.template === 'corridor'
-          ? { ...r, placements: [5, 6, 7].map((x) => ({ id: `a${x}`, kind: 'trap' as const, type: 'arrow_trap' as const, tile: { x, y: 2 } })) }
+          ? { ...r, placements: [10, 11, 12, 13, 14, 15].map((x) => ({ id: `a${x}`, kind: 'trap' as const, type: 'arrow_trap' as const, tile: { x, y: 3 } })) }
           : r,
       ),
     };
     expect(castleProblems(wall).some((p) => p.includes('sperrer veien'))).toBe(true);
     const barricades: Castle = {
       ...c,
-      rooms: c.rooms.map((r) => (r.template === 'corridor' ? { ...r, placements: [5, 6, 7].map((x) => ({ id: `b${x}`, kind: 'trap' as const, type: 'barricade' as const, tile: { x, y: 2 } })) } : r)),
+      rooms: c.rooms.map((r) => (r.template === 'corridor' ? { ...r, placements: [10, 11, 12, 13, 14, 15].map((x) => ({ id: `b${x}`, kind: 'trap' as const, type: 'barricade' as const, tile: { x, y: 3 } })) } : r)),
     };
     expect(castleProblems(barricades)).toEqual([]);
   });

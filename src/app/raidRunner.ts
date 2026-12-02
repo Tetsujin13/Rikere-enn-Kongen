@@ -46,8 +46,14 @@ export class RaidRunner {
     this.controls = new Controls(canvas, this.view);
     this.hud = new Hud(this.sim, this.view);
     this.bot = start.bot ? new Bot(this.sim) : null;
+    const camBtn = document.getElementById('btn-camera');
+    const toggle = () => this.view.rig.toggle();
+    camBtn?.addEventListener('click', toggle);
+    this.unbind = () => camBtn?.removeEventListener('click', toggle);
     this.loop();
   }
+
+  private unbind: () => void = () => undefined;
 
   private loop(): void {
     let last = performance.now();
@@ -94,6 +100,7 @@ export class RaidRunner {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.unbind();
     this.controls.dispose();
     this.hud.hide();
     this.view.dispose();

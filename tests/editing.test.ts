@@ -32,7 +32,7 @@ describe('drag-and-drop editing', () => {
     expect(at.room.template).toBe('hall');
     expect(at.local).toEqual({ x: 2, y: 2 });
     expect(roomAtTile(c, { x: 0, y: 0 })).toBeNull();
-    expect(roomCellFor({ x: 30, y: 15 }, { x: 1, y: 0 })).toEqual({ x: 1, y: 1 });
+    expect(roomCellFor({ x: 60, y: 30 }, { x: 1, y: 0 })).toEqual({ x: 1, y: 1 });
   });
 
   it('adds rooms where they fit, within the room limit, with one entrance', () => {
@@ -84,7 +84,7 @@ describe('drag-and-drop editing', () => {
   it('moves placements between rooms, removes them, but never the boss', () => {
     const c = starterCastle('p', 'x');
     const corridor = c.rooms.find((r) => r.id === 'korridor')!;
-    const target = placementWorldTile(corridor, { id: 'x', kind: 'monster', type: 'snotling', tile: { x: 6, y: 6 } });
+    const target = placementWorldTile(corridor, { id: 'x', kind: 'monster', type: 'snotling', tile: { x: 12, y: 12 } });
     const moved = ok(movePlacement(c, 's1', target));
     expect(findPlacement(moved, 's1')!.room.id).toBe('korridor');
     expect(moved.rooms.find((r) => r.id === 'hall')!.placements.some((p) => p.id === 's1')).toBe(false);

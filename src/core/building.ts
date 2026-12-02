@@ -2,10 +2,10 @@
 // server: build points, room limits, placement rules, and whether a castle
 // still counts as validated after a change ("soft" vs "full" change).
 
-import { buildCastleMap, floodDistances, rotatedCells, rotateLocal, walkMask, CASTLE_CELLS, type CastleMap } from './castleMap';
+import { buildCastleMap, floodDistances, migrateCastle, rotatedCells, rotateLocal, walkMask, CASTLE_CELLS, type CastleMap } from './castleMap';
 import { ELITE, MONSTERS, TRAPS } from './content';
 import { hashString } from './rng';
-import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES, isBossRoom } from './rooms';
+import { CELL_TILES, DOOR_DEPTH, DOOR_MID, ROOM_TEMPLATES, isBossRoom } from './rooms';
 import { isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type Rotation, type TilePos, type TrapId, type Validation } from './types';
 
 /**
@@ -86,6 +86,7 @@ export type ValidationState =
 export function validationState(c: Castle): ValidationState {
   const v = c.validation;
   if (!v) return { kind: 'needs-validation', reason: 'Slottet er ikke validert ennå.' };
+  if ((v.schema ?? 1) < 2) return { kind: 'needs-validation', reason: 'Rommene er blitt større. Valider slottet på nytt.' };
   if (v.structureHash !== structureHash(c)) return { kind: 'needs-validation', reason: 'Rom eller dører er endret.' };
   if (castleBuildPoints(c) > v.bpAtValidation * 1.1 + 0.001) return { kind: 'needs-validation', reason: 'Mer enn 10 % flere byggepoeng enn ved validering.' };
   return v.castleVersion === c.version ? { kind: 'live' } : { kind: 'adjusted' };
@@ -103,14 +104,15 @@ export function makeValidation(c: Castle, timeMs: number, killedPlacementIds: Se
       if (p.kind === 'monster' && !isBossId(p.type) && !killedPlacementIds.has(p.id)) sleeping.push(p.id);
     }
   }
-  return { castleVersion: c.version, structureHash: structureHash(c), bpAtValidation: castleBuildPoints(c), targetTimeMs: timeMs, sleepingPlacementIds: sleeping };
+  return { castleVersion: c.version, structureHash: structureHash(c), bpAtValidation: castleBuildPoints(c), targetTimeMs: timeMs, sleepingPlacementIds: sleeping, schema: 2 };
 }
 
 /**
  * Everything wrong with a castle for its owner's heart level, in plain Norwegian.
  * AI castles (no owner) get the heart's points only; player castles add the owner's hero points.
  */
-export function castleProblems(c: Castle, ownerHeroLevel = 1): string[] {
+export function castleProblems(input: Castle, ownerHeroLevel = 1): string[] {
+  const c = migrateCastle(input);
   const map = buildCastleMap(c);
   const problems = [...map.errors];
   if (problems.length === 0 && trapsBlockVault(map)) problems.push('Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.');
@@ -179,20 +181,21 @@ export function templateChar(room: RoomInstance, p: TilePos): string {
   return ROOM_TEMPLATES[room.template].rows[p.y]?.[p.x] ?? '#';
 }
 
-/** Local tiles of the door lanes: 3 tiles in from each door's centre. Only barricades may stand there. */
+/** Local tiles of the door lanes: the two middle columns, four tiles in past each doorway. Only barricades may stand there. */
 export function doorLaneTiles(room: RoomInstance): Set<string> {
   const t = ROOM_TEMPLATES[room.template];
   const w = t.cellsW * CELL_TILES;
   const h = t.cellsH * CELL_TILES;
   const out = new Set<string>();
-  const mid = DOOR_OFFSETS[1];
   for (const d of t.doors) {
-    const base = d.seg * CELL_TILES + mid;
-    for (let k = 1; k <= 3; k++) {
-      if (d.side === 'N') out.add(`${base},${k}`);
-      if (d.side === 'S') out.add(`${base},${h - 1 - k}`);
-      if (d.side === 'W') out.add(`${k},${base}`);
-      if (d.side === 'E') out.add(`${w - 1 - k},${base}`);
+    const base = d.seg * CELL_TILES + DOOR_MID;
+    for (const across of [base, base + 1]) {
+      for (let k = DOOR_DEPTH; k < DOOR_DEPTH + 4; k++) {
+        if (d.side === 'N') out.add(`${across},${k}`);
+        if (d.side === 'S') out.add(`${across},${h - 1 - k}`);
+        if (d.side === 'W') out.add(`${k},${across}`);
+        if (d.side === 'E') out.add(`${w - 1 - k},${across}`);
+      }
     }
   }
   return out;
@@ -234,7 +237,8 @@ export function newId(prefix: string): string {
 
 /** A small castle every new player starts with. */
 export function starterCastle(ownerId: string, name: string): Castle {
-  return {
+  // Drawn on the design grid, then moved to the game grid.
+  return migrateCastle({
     schemaVersion: 1,
     id: `castle-${ownerId}`,
     ownerId,
@@ -260,5 +264,5 @@ export function starterCastle(ownerId: string, name: string): Castle {
       { id: 'skattkammer', template: 'treasure', cell: { x: 2, y: 1 }, rotation: 0, placements: [{ id: 'boss', kind: 'monster', type: 'troll_chieftain', tile: { x: 6, y: 5 } }] },
     ],
     validation: null,
-  };
+  });
 }
