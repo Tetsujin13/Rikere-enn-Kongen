@@ -1,7 +1,7 @@
 // Economy rules, shared by the app (offline) and the server (online):
 // gold, the mine, heart upgrades, unlocks, plunder, shields and crowns.
 
-import { MAX_HEART_LEVEL } from './building';
+import { MAX_HEART_LEVEL, heartHeroRequirement } from './building';
 import type { Castle, MonsterId, TrapId } from './types';
 
 export type UnlockId = MonsterId | TrapId | 'elite';
@@ -39,15 +39,25 @@ export const UNLOCKS: Record<UnlockId, UnlockRule> = {
 export const STARTER_UNLOCKS: UnlockId[] = (Object.keys(UNLOCKS) as UnlockId[]).filter((id) => UNLOCKS[id].gold === 0);
 
 /** Gold to go from `level` to `level + 1`. */
-export const HEART_UPGRADE_COST = [400, 1200, 3000, 7000];
+export const HEART_UPGRADE_COST = [400, 1200, 3000, 7000, 12000, 20000, 32000, 50000, 75000];
 
 export function heartUpgradeCost(level: number): number | null {
   return level >= MAX_HEART_LEVEL ? null : (HEART_UPGRADE_COST[level - 1] ?? null);
 }
 
+/** Why the heart can't go up a level right now, or null. */
+export function heartUpgradeProblem(level: number, gold: number, heroLevel: number): string | null {
+  const cost = heartUpgradeCost(level);
+  if (cost === null) return 'Hjertet er allerede på toppnivå.';
+  const hero = heartHeroRequirement(level) ?? 1;
+  if (heroLevel < hero) return `Hjertenivå ${level + 1} krever heltenivå ${hero}.`;
+  if (gold < cost) return `Du trenger ${cost} gull.`;
+  return null;
+}
+
 /** The mine fills the vault slowly; collect it before it's full. */
 export const MINE = {
-  perHour: [30, 45, 65, 90, 120],
+  perHour: [30, 45, 65, 90, 120, 150, 185, 225, 270, 320],
   capHours: 8,
 };
 

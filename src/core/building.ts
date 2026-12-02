@@ -8,20 +8,60 @@ import { hashString } from './rng';
 import { CELL_TILES, DOOR_OFFSETS, ROOM_TEMPLATES, isBossRoom } from './rooms';
 import { isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type Rotation, type TilePos, type TrapId, type Validation } from './types';
 
-/** Slottshjerte levels: limits for building. Gold costs live in economy.ts. */
+/**
+ * Slottshjerte levels: limits for building. Gold costs live in economy.ts.
+ * `hero` is the hero level needed to upgrade the heart to this level.
+ */
 export const HEART_LEVELS = [
-  { level: 1, maxRooms: 4, buildPoints: 20 },
-  { level: 2, maxRooms: 5, buildPoints: 30 },
-  { level: 3, maxRooms: 6, buildPoints: 42 },
-  { level: 4, maxRooms: 8, buildPoints: 56 },
-  { level: 5, maxRooms: 10, buildPoints: 72 },
+  { level: 1, maxRooms: 5, buildPoints: 40, hero: 1 },
+  { level: 2, maxRooms: 6, buildPoints: 55, hero: 1 },
+  { level: 3, maxRooms: 7, buildPoints: 75, hero: 1 },
+  { level: 4, maxRooms: 8, buildPoints: 95, hero: 5 },
+  { level: 5, maxRooms: 10, buildPoints: 120, hero: 10 },
+  { level: 6, maxRooms: 11, buildPoints: 145, hero: 18 },
+  { level: 7, maxRooms: 12, buildPoints: 170, hero: 28 },
+  { level: 8, maxRooms: 13, buildPoints: 200, hero: 42 },
+  { level: 9, maxRooms: 14, buildPoints: 230, hero: 60 },
+  { level: 10, maxRooms: 16, buildPoints: 260, hero: 80 },
 ] as const;
 
 export const MAX_HEART_LEVEL = HEART_LEVELS.length;
 
-export function heartLimits(level: number): { maxRooms: number; buildPoints: number } {
+/** Extra build points from the owner's hero: one per level above 1. */
+export function heroBuildPoints(heroLevel: number): number {
+  return Math.max(0, Math.min(99, Math.floor(heroLevel) - 1));
+}
+
+export interface HeartLimits {
+  maxRooms: number;
+  /** Total: the heart's points plus the hero's. */
+  buildPoints: number;
+  heartPoints: number;
+  heroPoints: number;
+}
+
+export function heartLimits(level: number, heroLevel = 1): HeartLimits {
   const row = HEART_LEVELS[Math.max(1, Math.min(MAX_HEART_LEVEL, level)) - 1] ?? HEART_LEVELS[0];
-  return { maxRooms: row.maxRooms, buildPoints: row.buildPoints };
+  const heroPoints = heroBuildPoints(heroLevel);
+  return { maxRooms: row.maxRooms, buildPoints: row.buildPoints + heroPoints, heartPoints: row.buildPoints, heroPoints };
+}
+
+/** Hero level needed to upgrade the heart from `level` to `level + 1` (null at the top). */
+export function heartHeroRequirement(level: number): number | null {
+  return HEART_LEVELS[level]?.hero ?? null;
+}
+
+/** AI castles keep their own, smaller limits (five levels); their monsters scale with the raider instead. */
+const AI_LIMITS = [
+  { maxRooms: 4, buildPoints: 20 },
+  { maxRooms: 5, buildPoints: 30 },
+  { maxRooms: 6, buildPoints: 42 },
+  { maxRooms: 8, buildPoints: 56 },
+  { maxRooms: 10, buildPoints: 72 },
+] as const;
+
+export function aiLimits(level: number): { maxRooms: number; buildPoints: number } {
+  return AI_LIMITS[Math.max(1, Math.min(AI_LIMITS.length, level)) - 1] ?? AI_LIMITS[0];
 }
 
 /** Build points one placement costs. Final bosses are free: every castle must have one. */
@@ -79,12 +119,15 @@ export function makeValidation(c: Castle, timeMs: number, killedPlacementIds: Se
   return { castleVersion: c.version, structureHash: structureHash(c), bpAtValidation: castleBuildPoints(c), targetTimeMs: timeMs, sleepingPlacementIds: sleeping };
 }
 
-/** Everything wrong with a castle for its owner's heart level, in plain Norwegian. */
-export function castleProblems(c: Castle): string[] {
+/**
+ * Everything wrong with a castle for its owner's heart level, in plain Norwegian.
+ * AI castles (no owner) use the AI limits; player castles add the owner's hero points.
+ */
+export function castleProblems(c: Castle, ownerHeroLevel = 1): string[] {
   const map = buildCastleMap(c);
   const problems = [...map.errors];
   if (problems.length === 0 && trapsBlockVault(map)) problems.push('Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.');
-  const limits = heartLimits(c.heartLevel);
+  const limits = c.ownerId === null ? aiLimits(c.heartLevel) : heartLimits(c.heartLevel, ownerHeroLevel);
   if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertenivå ${c.heartLevel}.`);
   const bp = castleBuildPoints(c);
   if (bp > limits.buildPoints) problems.push(`For mange byggepoeng: ${bp} av maks ${limits.buildPoints}.`);

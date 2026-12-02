@@ -3,7 +3,9 @@ import {
   castleBuildPoints,
   castleProblems,
   doorLaneTiles,
+  heartHeroRequirement,
   heartLimits,
+  MAX_HEART_LEVEL,
   localToRoom,
   makeValidation,
   placementProblem,
@@ -38,6 +40,29 @@ describe('building rules', () => {
     expect(c.rooms.length).toBeLessThanOrEqual(limits.maxRooms);
     expect(castleBuildPoints(c)).toBeLessThanOrEqual(limits.buildPoints);
     expect(validationState(c).kind).toBe('needs-validation');
+  });
+
+  it('gives more build points with the heart level and the hero level', () => {
+    expect(heartLimits(1, 1)).toMatchObject({ buildPoints: 40, heartPoints: 40, heroPoints: 0, maxRooms: 5 });
+    expect(heartLimits(1, 30).buildPoints).toBe(69);
+    expect(heartLimits(10, 100)).toMatchObject({ buildPoints: 359, maxRooms: 16 });
+    expect(heartLimits(99, 500).buildPoints).toBe(359);
+    for (let h = 2; h <= MAX_HEART_LEVEL; h++) expect(heartLimits(h).buildPoints).toBeGreaterThan(heartLimits(h - 1).buildPoints);
+    expect(heartHeroRequirement(4)).toBe(10);
+    expect(heartHeroRequirement(MAX_HEART_LEVEL)).toBeNull();
+  });
+
+  it("counts the owner's hero level when checking a castle", () => {
+    const c = starterCastle('p1', 'Testborg');
+    const hall = c.rooms.find((r) => r.template === 'hall')!;
+    const spots = [
+      [3, 3], [9, 3], [3, 9], [9, 9], [5, 3], [7, 3], [5, 9], [7, 9],
+    ];
+    hall.placements.push(...spots.map(([x, y], i) => ({ id: `t${i}`, kind: 'monster' as const, type: 'troll' as const, tile: { x: x!, y: y! } })));
+    const bp = castleBuildPoints(c);
+    expect(bp).toBeGreaterThan(40);
+    expect(castleProblems(c, 1).some((p) => p.includes('byggepoeng'))).toBe(true);
+    expect(castleProblems(c, bp - 39).some((p) => p.includes('byggepoeng'))).toBe(false);
   });
 
   it('validates by beating the castle, then tells soft and full changes apart', () => {

@@ -4,6 +4,7 @@
 import { MAX_HEART_LEVEL } from '../core/building';
 import {
   heartUpgradeCost,
+  heartUpgradeProblem,
   mineAmount,
   PLUNDER,
   settleAiRaid,
@@ -12,6 +13,7 @@ import {
   unlockProblem,
   type UnlockId,
 } from '../core/economy';
+import { heroLevel } from '../core/hero/hero';
 import type { RaidOutcome } from '../core/sim/raidSim';
 import { online } from '../net/online';
 import { store, type Profile } from './store';
@@ -47,8 +49,8 @@ export async function collectMine(profile: Profile): Promise<number> {
 export async function upgradeHeart(profile: Profile): Promise<void> {
   const p = latest(profile);
   const cost = heartUpgradeCost(p.castle.heartLevel);
-  if (cost === null) throw new Error('Hjertet er allerede på toppnivå.');
-  if (p.gold < cost) throw new Error(`Du trenger ${cost} gull.`);
+  const why = heartUpgradeProblem(p.castle.heartLevel, p.gold, heroLevel(p.hero));
+  if (why || cost === null) throw new Error(why ?? 'Hjertet er allerede på toppnivå.');
   if (useServer(p)) {
     await online.economy(p, { action: 'upgrade-heart' });
     return;
