@@ -270,6 +270,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       return (
         <EditorScreen
           key={profile.id}
+          gl={gl}
           castle={profile.castle}
           unlocked={new Set(profile.unlocks)}
           gold={profile.gold}

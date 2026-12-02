@@ -56,13 +56,13 @@ describe('building rules', () => {
     const c = starterCastle('p1', 'Testborg');
     const hall = c.rooms.find((r) => r.template === 'hall')!;
     const spots = [
-      [3, 3], [9, 3], [3, 9], [9, 9], [5, 3], [7, 3], [5, 9], [7, 9],
+      [2, 2], [10, 2], [2, 10], [10, 10], [5, 2], [7, 2], [5, 10], [7, 10],
     ];
     hall.placements.push(...spots.map(([x, y], i) => ({ id: `t${i}`, kind: 'monster' as const, type: 'troll' as const, tile: { x: x!, y: y! } })));
     const bp = castleBuildPoints(c);
     expect(bp).toBeGreaterThan(40);
     expect(castleProblems(c, 1).some((p) => p.includes('byggepoeng'))).toBe(true);
-    expect(castleProblems(c, bp - 39).some((p) => p.includes('byggepoeng'))).toBe(false);
+    expect(castleProblems(c, bp - 39)).toEqual([]);
   });
 
   it('validates by beating the castle, then tells soft and full changes apart', () => {

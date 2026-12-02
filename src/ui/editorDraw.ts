@@ -1,4 +1,4 @@
-// Canvas drawing for the castle editor: a clear top-down plan, not the 3D view.
+// Top-down room plans (the editor's room thumbnails) and the editor's colours and labels.
 
 import { buildCastleMap, Tile, type CastleMap } from '../core/castleMap';
 import { ELITE, MONSTERS, TRAPS } from '../core/content';
@@ -98,38 +98,6 @@ function drawMarker(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: nu
     ctx.stroke();
     ctx.restore();
   }
-}
-
-/** Whole castle on the 6 × 6 macro grid. */
-export function drawCastle(ctx: CanvasRenderingContext2D, castle: Castle, view: View, selected: string | null, hoverCell: { x: number; y: number } | null): CastleMap {
-  const map = buildCastleMap(castle);
-  const cellPx = CELL_TILES * view.scale;
-  ctx.fillStyle = '#140f0c';
-  ctx.fillRect(view.ox, view.oy, cellPx * 6, cellPx * 6);
-  // Empty cells.
-  ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = 'rgba(242,193,78,0.18)';
-  ctx.lineWidth = 1;
-  for (let cy = 0; cy < 6; cy++) for (let cx = 0; cx < 6; cx++) ctx.strokeRect(view.ox + cx * cellPx + 2, view.oy + cy * cellPx + 2, cellPx - 4, cellPx - 4);
-  ctx.setLineDash([]);
-  if (hoverCell) {
-    ctx.fillStyle = 'rgba(242,193,78,0.12)';
-    ctx.fillRect(view.ox + hoverCell.x * cellPx, view.oy + hoverCell.y * cellPx, cellPx, cellPx);
-  }
-  drawTiles(ctx, map, 0, 0, map.width, map.height, view);
-  const r = Math.max(2.5, view.scale * 0.45);
-  for (const m of map.monsters) drawMarker(ctx, view.ox + m.pos.x * view.scale, view.oy + m.pos.y * view.scale, r, { kind: 'monster', type: m.type, elite: m.elite }, false);
-  for (const t of map.traps) drawMarker(ctx, view.ox + (t.tile.x + 0.5) * view.scale, view.oy + (t.tile.y + 0.5) * view.scale, r * 0.8, { kind: 'trap', type: t.type }, false);
-  // Room outlines and names.
-  for (const room of castle.rooms) {
-    const size = roomTiles(room);
-    const x = view.ox + room.cell.x * cellPx;
-    const y = view.oy + room.cell.y * cellPx;
-    ctx.strokeStyle = room.id === selected ? '#f2c14e' : 'rgba(255,247,230,0.25)';
-    ctx.lineWidth = room.id === selected ? 3 : 1;
-    ctx.strokeRect(x + 1, y + 1, size.w * view.scale - 2, size.h * view.scale - 2);
-  }
-  return map;
 }
 
 /** One room, zoomed in, with door lanes and placements. */

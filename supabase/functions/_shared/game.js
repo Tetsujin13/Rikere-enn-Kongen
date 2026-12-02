@@ -423,6 +423,9 @@ function doorTiles(t, door) {
 		}
 	});
 }
+function roomLabel(template) {
+	return ROOM_TEMPLATES[template]?.name ?? "Et rom";
+}
 function buildCastleMap(castle) {
 	const width = MAP_TILES;
 	const height = MAP_TILES;
@@ -451,12 +454,12 @@ function buildCastleMap(castle) {
 		const cells = [];
 		for (let cy = room.cell.y; cy < room.cell.y + size.h; cy++) for (let cx = room.cell.x; cx < room.cell.x + size.w; cx++) cells.push(`${cx},${cy}`);
 		if (room.cell.x < 0 || room.cell.y < 0 || room.cell.x + size.w > 6 || room.cell.y + size.h > 6) {
-			errors.push(`Rom ${room.id} ligger utenfor rutenettet.`);
+			errors.push(`${roomLabel(room.template)} ligger utenfor rutenettet.`);
 			validRoom.push(false);
 			return;
 		}
 		if (cells.some((c) => occupied.has(c))) {
-			errors.push(`Rom ${room.id} overlapper et annet rom.`);
+			errors.push(`${roomLabel(room.template)} overlapper et annet rom.`);
 			validRoom.push(false);
 			return;
 		}
@@ -518,6 +521,7 @@ function buildCastleMap(castle) {
 		if (otherIndex === void 0) continue;
 		const other = doors[otherIndex];
 		if (other.room === door.room || other.side !== OPPOSITE$1[door.side]) continue;
+		door.open = true;
 		if (door.room < other.room) links.push([door.room, other.room]);
 		for (const p of door.tiles) tiles[idx(p.x, p.y)] = 0;
 		if (ROOM_TEMPLATES[castle.rooms[door.room].template]?.boss) bossGate.push(...door.tiles);
@@ -532,7 +536,7 @@ function buildCastleMap(castle) {
 			const wx = room.cell.x * 13 + p.x;
 			const wy = room.cell.y * 13 + p.y;
 			if (tiles[idx(wx, wy)] !== 0) {
-				errors.push(`${pl.id} står ikke på gulvet i rom ${room.id}.`);
+				errors.push(`Noe står ikke på gulvet i ${roomLabel(room.template).toLowerCase()}.`);
 				continue;
 			}
 			if (pl.kind === "monster") {
@@ -582,7 +586,7 @@ function buildCastleMap(castle) {
 			}
 		}
 		castle.rooms.forEach((rm, i) => {
-			if (validRoom[i] && !seen.has(i)) errors.push(`Rom ${rm.id} er ikke koblet til inngangen.`);
+			if (validRoom[i] && !seen.has(i)) errors.push(`${roomLabel(rm.template)} er ikke koblet til inngangen. Snu eller flytt det så dørene møtes.`);
 		});
 	}
 	const start = heroStart;
@@ -617,6 +621,12 @@ function buildCastleMap(castle) {
 		bossRoom: castle.rooms.findIndex((rm, i) => validRoom[i] && !!ROOM_TEMPLATES[rm.template]?.boss),
 		bossGate,
 		bossAggroDepth: ROOM_TEMPLATES[castle.rooms.find((rm) => !!ROOM_TEMPLATES[rm.template]?.boss)?.template ?? "treasure"]?.boss?.aggroDepth ?? 4,
+		doors: doors.map((d) => ({
+			room: d.room,
+			side: d.side,
+			tiles: d.tiles,
+			open: !!d.open
+		})),
 		errors
 	};
 }
