@@ -2,8 +2,12 @@
 
 import './style.css';
 import { createRoot } from 'react-dom/client';
+import { loadAssets } from './game/assets';
 import { RaidRenderer } from './game/renderer';
 import { App } from './ui/App';
+
+// The KayKit models load in the background; until then the game uses simple shapes.
+void loadAssets();
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const gl = RaidRenderer.createGL(canvas);
