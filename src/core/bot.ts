@@ -454,6 +454,14 @@ export class Bot {
       const d = Math.hypot(dx, dy);
       if (d < p.blastRadius + 0.6) return d > 1e-3 ? { x: dx / d, y: dy / d, dash: false } : { x: 1, y: 0, dash: false };
     }
+    // Lava (Vulkansk): step out of the red ring.
+    for (const st of sim.strikes) {
+      if (!st.hostile) continue;
+      const dx = h.x - st.x;
+      const dy = h.y - st.y;
+      const d = Math.hypot(dx, dy);
+      if (d < st.radius + 0.5) return d > 1e-3 ? { x: dx / d, y: dy / d, dash: false } : { x: Math.cos(this.heroIndex * 2.1), y: Math.sin(this.heroIndex * 2.1), dash: false };
+    }
     return null;
   }
 }

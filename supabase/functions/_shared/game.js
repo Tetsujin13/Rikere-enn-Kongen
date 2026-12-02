@@ -2859,6 +2859,13 @@ function stepStrikes(sim, events) {
 			y: s.y,
 			radius: s.radius
 		});
+		if (s.hostile) {
+			for (const h of sim.heroes) {
+				if (h.dead || (h.x - s.x) ** 2 + (h.y - s.y) ** 2 > (s.radius + .3) ** 2) continue;
+				sim.withHero(h.id, () => sim.damageHero(s.damage, "blast", events), events);
+			}
+			continue;
+		}
 		sim.withHero(s.owner, () => {
 			for (const m of monstersNear(sim, s.x, s.y, s.radius)) sim.heroDamageMonster(m, s.damage, s.x, s.y, events, false, true);
 		});
@@ -3464,9 +3471,226 @@ var Bot = class {
 				dash: false
 			};
 		}
+		for (const st of sim.strikes) {
+			if (!st.hostile) continue;
+			const dx = h.x - st.x;
+			const dy = h.y - st.y;
+			const d = Math.hypot(dx, dy);
+			if (d < st.radius + .5) return d > .001 ? {
+				x: dx / d,
+				y: dy / d,
+				dash: false
+			} : {
+				x: Math.cos(this.heroIndex * 2.1),
+				y: Math.sin(this.heroIndex * 2.1),
+				dash: false
+			};
+		}
 		return null;
 	}
 };
+// src/core/dungeons.ts
+var DIFFICULTIES = [
+	"normal",
+	"elite",
+	"heroic",
+	"mythic"
+];
+var DIFFICULTY = {
+	normal: {
+		name: "Normal",
+		levelBonus: 0,
+		hp: 1,
+		damage: 1,
+		eliteShare: 0,
+		luck: 1,
+		itemLevelBonus: 0,
+		extraDrops: 0,
+		minRarity: "common",
+		gold: 1,
+		xp: 1,
+		color: "#d8d0c0"
+	},
+	elite: {
+		name: "Elite",
+		levelBonus: 1,
+		hp: 1.3,
+		damage: 1.15,
+		eliteShare: .2,
+		luck: 1.6,
+		itemLevelBonus: 1,
+		extraDrops: 1,
+		minRarity: "uncommon",
+		gold: 1.6,
+		xp: 1.35,
+		color: "#6fd36b"
+	},
+	heroic: {
+		name: "Heroisk",
+		levelBonus: 3,
+		hp: 1.6,
+		damage: 1.35,
+		eliteShare: .35,
+		luck: 2.4,
+		itemLevelBonus: 3,
+		extraDrops: 1,
+		minRarity: "rare",
+		gold: 2.4,
+		xp: 1.8,
+		color: "#5aa8ff"
+	},
+	mythic: {
+		name: "Mytisk",
+		levelBonus: 5,
+		hp: 2.1,
+		damage: 1.6,
+		eliteShare: .5,
+		luck: 3.5,
+		itemLevelBonus: 5,
+		extraDrops: 2,
+		minRarity: "epic",
+		gold: 3.5,
+		xp: 2.5,
+		color: "#c77dff"
+	}
+};
+/** The week's two affixes (the same for everyone, from the ISO week). */
+function weeklyAffixes(weekKey) {
+	const rng = createRng(hashString(`affix:${weekKey}`));
+	const big = rng.next() < .5 ? "fortified" : "tyrannical";
+	const small = [
+		"raging",
+		"bolstering",
+		"volcanic"
+	];
+	return [big, small[Math.floor(rng.next() * small.length)]];
+}
+/** "2026-W49": the ISO week of a date. */
+function weekKey$1(now = /* @__PURE__ */ new Date()) {
+	const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+	const day = d.getUTCDay() || 7;
+	d.setUTCDate(d.getUTCDate() + 4 - day);
+	const year = d.getUTCFullYear();
+	const week = Math.ceil(((d.getTime() - Date.UTC(year, 0, 1)) / 864e5 + 1) / 7);
+	return `${year}-W${String(week).padStart(2, "0")}`;
+}
+var DUNGEONS = [
+	{
+		id: "snorrgruvene",
+		name: "Snørrgruvene",
+		kind: "dungeon",
+		blurb: "Klissete ganger der snørrklanen graver etter gull. Bra første tur.",
+		size: 4,
+		minLevel: 1,
+		personality: "snot",
+		seed: 1101
+	},
+	{
+		id: "pilhvelvet",
+		name: "Pilhvelvet",
+		kind: "dungeon",
+		blurb: "Skyttere på hver hylle. Hold deg i bevegelse og bruk skjold.",
+		size: 5,
+		minLevel: 4,
+		personality: "archers",
+		seed: 2202
+	},
+	{
+		id: "fellekjelleren",
+		name: "Fellekjelleren",
+		kind: "dungeon",
+		blurb: "Ingeniør Oops har bygget om kjelleren. Se hvor du tråkker.",
+		size: 6,
+		minLevel: 8,
+		personality: "trapper",
+		seed: 3303
+	},
+	{
+		id: "trollfestningen",
+		name: "Trollfestningen",
+		kind: "keep",
+		blurb: "En hel festning full av troll. Ta med en tank.",
+		size: 8,
+		minLevel: 12,
+		personality: "brutes",
+		seed: 4404
+	},
+	{
+		id: "askeborgen",
+		name: "Askeborgen",
+		kind: "keep",
+		blurb: "Ildheksas borg på toppen av vulkanen. Det blir varmt.",
+		size: 9,
+		minLevel: 18,
+		personality: "fire",
+		seed: 5505
+	},
+	{
+		id: "kongens-hvelv",
+		name: "Kongens hvelv",
+		kind: "keep",
+		blurb: "Den største skatten i riket. Bare for de modigste gruppene.",
+		size: 10,
+		minLevel: 25,
+		personality: "brutes",
+		seed: 6606
+	}
+];
+var dungeonById = (id) => DUNGEONS.find((d) => d.id === id);
+/** Record and server key: "dng:<id>:<difficulty>". */
+var dungeonKey = (id, d) => `dng:${id}:${d}`;
+function parseDungeonKey(key) {
+	const [tag, id, diff] = key.split(":");
+	const dungeon = tag === "dng" && id ? dungeonById(id) : void 0;
+	if (!dungeon || !DIFFICULTIES.includes(diff)) return null;
+	return {
+		dungeon,
+		difficulty: diff
+	};
+}
+/** The difficulty you must clear first (null for Normal). */
+var previousDifficulty = (d) => d === "normal" ? null : DIFFICULTIES[DIFFICULTIES.indexOf(d) - 1];
+/** Monster level for a hero of this level. */
+function dungeonMonsterLevel(dungeon, d, heroLevel) {
+	return Math.max(1, Math.min(100, Math.max(dungeon.minLevel, heroLevel) + DIFFICULTY[d].levelBonus));
+}
+var castleCache = /* @__PURE__ */ new Map();
+/** The dungeon's castle at a difficulty: the same layout, with more elites the harder it gets. */
+function dungeonCastle(dungeon, d) {
+	const key = `${dungeon.id}:${d}`;
+	const cached = castleCache.get(key);
+	if (cached) return structuredClone(cached);
+	const ai = generateAiCastle({
+		seed: dungeon.seed,
+		level: dungeon.size,
+		personality: dungeon.personality
+	});
+	const castle = structuredClone(ai.castle);
+	castle.id = `dungeon-${dungeon.id}`;
+	castle.name = dungeon.name;
+	castle.ownerId = null;
+	const share = DIFFICULTY[d].eliteShare;
+	if (share > 0) {
+		const rng = createRng(hashString(`${dungeon.id}:elites`));
+		for (const room of castle.rooms) for (const p of room.placements) {
+			if (p.kind !== "monster" || p.elite || p.id === "boss") continue;
+			if (rng.next() < share) p.elite = true;
+		}
+	}
+	castleCache.set(key, castle);
+	return structuredClone(castle);
+}
+/** Gold for a dungeon run: the AI vault scale times the difficulty. */
+function dungeonGold(dungeon, d, stars, roomGold, firstClear) {
+	const vault = 60 + dungeon.size * 40;
+	const starShare = [
+		0,
+		.4,
+		.7,
+		1
+	][stars] ?? 0;
+	return Math.round((roomGold + vault * starShare * (firstClear ? 2 : 1)) * DIFFICULTY[d].gold);
+}
 // src/core/classes/kit.ts
 function spells(classId, list) {
 	return list.map((s) => ({
@@ -13801,6 +14025,13 @@ var EQUIP_SLOTS = [
 function itemSlotOf(slot) {
 	return slot === "ring1" || slot === "ring2" ? "ring" : slot === "trinket1" || slot === "trinket2" ? "trinket" : slot === "offhand" ? "shield" : slot;
 }
+var RARITIES = [
+	"common",
+	"uncommon",
+	"rare",
+	"epic",
+	"legendary"
+];
 var RARITY_BUDGET = {
 	common: 1,
 	uncommon: 1.4,
@@ -16647,30 +16878,37 @@ function rollWeaponDrops(seed, f, level, knownPlans) {
 	}
 	if (f.reachedTreasure && rng.next() < .08) add("crystal", 1);
 	if (f.bossKilled && rng.next() < .015) add("kings_gold", 1);
+	const diff = DIFFICULTY[f.difficulty ?? "normal"];
+	const dIndex = DIFFICULTIES.indexOf(f.difficulty ?? "normal");
+	if (dIndex > 0) for (const k of Object.keys(materials)) materials[k] = Math.round((materials[k] ?? 0) * (1 + dIndex * .6));
 	for (const k of Object.keys(materials)) if (materials[k] === 0) delete materials[k];
+	const floorAt = RARITIES.indexOf(diff.minRarity);
+	const atLeast = (r) => RARITIES.indexOf(r) < floorAt ? diff.minRarity : r;
+	const wLevel = Math.max(1, Math.min(100, level + diff.itemLevelBonus));
 	const weapons = [];
 	const kills = Object.values(f.killedTypes).reduce((a, b) => a + (b ?? 0), 0);
 	const classes = CLASS_IDS.filter((c) => NODES.some((x) => x.classId === c && x.tier === 2));
-	if (rng.next() < Math.min(.35, kills * .02)) {
+	if (rng.next() < Math.min(.35 + dIndex * .15, kills * .02 * (1 + dIndex * .5))) {
 		const shield = rng.next() < .125;
 		const cls = classes[Math.floor(rng.next() * classes.length)];
 		const pool = NODES.filter((x) => x.tier === 2 && (shield ? x.kind === "shield" : x.classId === cls));
 		const tier2 = pool[Math.floor(rng.next() * pool.length)];
-		const rarity = rng.next() < .2 ? "rare" : rng.next() < .6 ? "uncommon" : "common";
+		const rarity = atLeast(rng.next() < .2 ? "rare" : rng.next() < .6 ? "uncommon" : "common");
 		weapons.push(makeWeapon(rng, tier2, {
-			level: Math.max(1, Math.min(100, level)),
+			level: wLevel,
 			rarity,
 			prefix: PREFIXES[rarity]
 		}));
 	}
-	if (f.bossKilled && rng.next() < .06) {
+	if (f.bossKilled && rng.next() < .06 + dIndex * .08) {
 		const cls = classes[Math.floor(rng.next() * classes.length)];
 		const options = NODES.filter((x) => x.classId === cls && x.tier === 3);
 		const node = options[Math.floor(rng.next() * options.length)];
+		const top = dIndex >= 3 && rng.next() < .25 ? "legendary" : "epic";
 		weapons.push(makeWeapon(rng, node, {
-			level: Math.max(1, Math.min(100, level)),
-			rarity: "epic",
-			prefix: PREFIXES.epic
+			level: wLevel,
+			rarity: top,
+			prefix: PREFIXES[top]
 		}));
 	}
 	const plans = [];
@@ -17102,19 +17340,24 @@ var BOSSES = [
 function raidXp(f, xpBonus, practice) {
 	const base = f.killedBp * 4 + f.stars * 25 + (f.bossKilled ? 40 : 0) + f.chestsOpened * 10;
 	const levelFactor = 1 + (Math.max(1, f.monsterLevel ?? 1) - 1) * .06;
-	return Math.round(base * xpBonus * levelFactor * (practice ? .25 : 1));
+	const diff = DIFFICULTY[f.difficulty ?? "normal"].xp;
+	return Math.round(base * xpBonus * levelFactor * diff * (practice ? .25 : 1));
 }
 /** Loot: deterministic from the raid seed, so the server rolls the same items. */
 function rollDrops(seed, f, level) {
 	const rng = createRng((seed ^ 0x5bd1e995) >>> 0);
+	const diff = DIFFICULTY[f.difficulty ?? "normal"];
 	let count = f.chestsOpened + (f.bossKilled ? 1 : 0);
 	if (rng.next() < (f.reachedTreasure ? .3 : .15)) count++;
-	count = Math.min(4, count);
-	const luck = 1 + f.stars * .15 + (f.bossKilled ? .3 : 0);
+	if (f.reachedTreasure || f.bossKilled) count += diff.extraDrops;
+	count = Math.min(4 + diff.extraDrops, count);
+	const luck = (1 + f.stars * .15 + (f.bossKilled ? .3 : 0)) * diff.luck;
+	const floor = RARITIES.indexOf(diff.minRarity);
+	const atLeast = (r) => RARITIES.indexOf(r) < floor ? diff.minRarity : r;
 	const items = [];
 	const boss = f.bossKilled ? BOSSES.find((b) => (f.killedTypes?.[b] ?? 0) > 0) : void 0;
-	if (boss && rng.next() < .25) {
-		const unique = rollBossItem(rng, boss, Math.max(1, Math.min(100, level + 1)));
+	if (boss && rng.next() < .25 + DIFFICULTIES.indexOf(f.difficulty ?? "normal") * .15) {
+		const unique = rollBossItem(rng, boss, Math.max(1, Math.min(100, level + 1 + diff.itemLevelBonus)));
 		if (unique) {
 			items.push({
 				...unique,
@@ -17124,9 +17367,9 @@ function rollDrops(seed, f, level) {
 		}
 	}
 	for (let i = 0; i < count; i++) {
-		const itemLevel = Math.max(1, Math.min(100, level + (rng.next() < .3 ? 1 : 0)));
+		const itemLevel = Math.max(1, Math.min(100, level + diff.itemLevelBonus + (rng.next() < .3 ? 1 : 0)));
 		items.push({
-			...rollItem(rng, itemLevel, rollRarity(rng, luck)),
+			...rollItem(rng, itemLevel, atLeast(rollRarity(rng, luck))),
 			uid: newUid(rng)
 		});
 	}
@@ -17256,7 +17499,7 @@ function bossTick(sim, m, def, b, dist, events) {
 			const hit = sim.heroes.filter((x) => !x.dead && (x.x - m.x) ** 2 + (x.y - m.y) ** 2 <= reach * reach);
 			if (hit.length > 0) m.chargeHit = true;
 			for (const x of hit) sim.withHero(x.id, () => {
-				if (sim.damageHero(p.damage, "monster", events)) sim.knockHero(m.x, m.y, p.knockback);
+				if (sim.damageHero(sim.patternDamage(m, p.damage), "monster", events)) sim.knockHero(m.x, m.y, p.knockback);
 			}, events);
 		}
 		if (stopped || m.chargeTicks <= 0) {
@@ -17354,7 +17597,7 @@ function strike(sim, m, def, p, events) {
 			for (const x of sim.heroes) {
 				if (x.dead || (x.x - m.x) ** 2 + (x.y - m.y) ** 2 > (p.radius + .35) ** 2) continue;
 				sim.withHero(x.id, () => {
-					if (sim.damageHero(p.damage, "monster", events)) sim.knockHero(m.x, m.y, p.knockback);
+					if (sim.damageHero(sim.patternDamage(m, p.damage), "monster", events)) sim.knockHero(m.x, m.y, p.knockback);
 				}, events);
 			}
 			break;
@@ -17395,7 +17638,7 @@ function strike(sim, m, def, p, events) {
 					y: m.y + dy * (def.radius + .2),
 					vx: dx * p.speed,
 					vy: dy * p.speed,
-					damage: p.damage,
+					damage: sim.patternDamage(m, p.damage),
 					ticksLeft: ticks(p.range / p.speed),
 					tx: 0,
 					ty: 0,
@@ -17431,7 +17674,7 @@ function strike(sim, m, def, p, events) {
 					y: m.y + dy / d * .5,
 					vx: dx / d * p.speed,
 					vy: dy / d * p.speed,
-					damage: p.damage,
+					damage: sim.patternDamage(m, p.damage),
 					ticksLeft: Math.max(1, Math.ceil(d / (p.speed * TICK_SECONDS))),
 					tx,
 					ty,
@@ -18085,6 +18328,8 @@ var RaidSim = class {
 	* hero and +10 % damage, so five heroes don't just walk through a castle built for one.
 	*/
 	groupHpScale = 1;
+	difficulty;
+	affixes;
 	/** The final boss has been pulled: the gate is shut until it dies. */
 	bossPulled = false;
 	notReadyTick = -1e3;
@@ -18137,10 +18382,13 @@ var RaidSim = class {
 		this.seed = options.seed;
 		this.rng = createRng(options.seed);
 		this.targetTimeMs = castle.validation?.targetTimeMs ?? 6e4;
-		this.timeLimitTicks = ticks(options.timeLimitSeconds ?? timeLimitSeconds(this.targetTimeMs, options.profile));
+		const dungeonLimit = castle.difficulty ? castle.difficulty === "mythic" ? 600 : 900 : null;
+		this.timeLimitTicks = ticks(options.timeLimitSeconds ?? dungeonLimit ?? timeLimitSeconds(this.targetTimeMs, options.profile));
 		this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * .5));
 		this.monsterLevel = Math.max(1, Math.min(100, Math.round(options.monsterLevel ?? castle.monsterLevel ?? 1)));
 		this.dangerScale = levelScale(this.monsterLevel);
+		this.difficulty = options.difficulty ?? castle.difficulty ?? "normal";
+		this.affixes = new Set(options.affixes ?? castle.affixes ?? []);
 		const { width, height } = this.map;
 		this.baseWalk = walkMask(this.map.tiles);
 		this.grid = {
@@ -18161,7 +18409,11 @@ var RaidSim = class {
 		const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
 		const newMonster = (id, placementId, type, x, y, elite, room) => {
 			const def = MONSTERS[type];
-			const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale;
+			const big = !!def.boss || elite;
+			const diff = DIFFICULTY[this.difficulty];
+			const affixHp = this.affixes.has("fortified") && !big ? 1.2 : this.affixes.has("tyrannical") && big ? 1.3 : 1;
+			const affixDmg = this.affixes.has("fortified") && !big ? 1.2 : this.affixes.has("tyrannical") && big ? 1.15 : 1;
+			const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale * diff.hp * affixHp;
 			return {
 				id,
 				placementId,
@@ -18198,6 +18450,8 @@ var RaidSim = class {
 				resetting: false,
 				stunTicks: 0,
 				dots: [],
+				dmgMult: affixDmg,
+				bolster: 0,
 				threat: [],
 				targetHero: 0
 			};
@@ -18261,6 +18515,7 @@ var RaidSim = class {
 		stepTraps(this, events);
 		stepProjectiles(this, events);
 		stepStrikes(this, events);
+		if (this.affixes.has("volcanic")) this.volcanic(events);
 		const mer = this.merchant;
 		if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < 1.6 * 1.6)) {
 			mer.met = true;
@@ -18338,6 +18593,32 @@ var RaidSim = class {
 		} finally {
 			if (events) for (let k = mark; k < events.length; k++) events[k].hero ??= i;
 			this.active = prev;
+		}
+	}
+	/** Vulkansk: in a fight, lava bursts up under each hero now and then (telegraphed). */
+	volcanic(events) {
+		if (this.tick % ticks(7) !== 0) return;
+		for (const h of this.heroes) {
+			if (h.dead) continue;
+			if (!this.monsters.some((m) => m.aware && m.mode !== "dead" && m.mode !== "dormant" && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < 81)) continue;
+			const total = ticks(1.5);
+			this.strikes.push({
+				owner: h.id,
+				hostile: true,
+				x: h.x,
+				y: h.y,
+				radius: 1.2,
+				damage: 10,
+				ticks: total,
+				total
+			});
+			events.push({
+				type: "strikeIncoming",
+				x: h.x,
+				y: h.y,
+				radius: 1.2,
+				delay: 1.5
+			});
 		}
 	}
 	/** Who a heal lands on: alone, yourself; in a group, the hurt hero (by share of health) close enough to reach. */
@@ -18420,6 +18701,7 @@ var RaidSim = class {
 			timeLimitMs: this.timeLimitMs,
 			classId: this.heroes[0].classId,
 			partySize: this.heroes.length,
+			difficulty: this.difficulty,
 			killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === "dead" && !m.reserve ? MONSTERS[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
 			bossKilled: this.monsters.some((m) => m.boss && m.mode === "dead"),
 			chestsOpened: this.chestsOpened,
@@ -18466,7 +18748,12 @@ var RaidSim = class {
 	}
 	/** Damage a monster deals per attack, with elite bonus. */
 	monsterDamage(m) {
-		return Math.round(MONSTERS[m.type].damage * (m.elite ? ELITE.damageFactor : 1));
+		return Math.round(this.patternDamage(m, MONSTERS[m.type].damage * (m.elite ? ELITE.damageFactor : 1)));
+	}
+	/** A monster's hit with its own multipliers (affixes, bolstering, raging). */
+	patternDamage(m, base) {
+		const raging = this.affixes.has("raging") && !m.boss && m.hp < m.maxHp * .3 ? 1.5 : 1;
+		return base * m.dmgMult * raging;
 	}
 	/**
 	* Moves a monster. Elites and bosses are leashed: they never step outside
@@ -18525,7 +18812,7 @@ var RaidSim = class {
 	damageHero(amount, source, events) {
 		const h = this.hero;
 		if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
-		amount = Math.round(amount * this.dangerScale * (1 + .1 * (this.heroes.length - 1)));
+		amount = Math.round(amount * this.dangerScale * (1 + .1 * (this.heroes.length - 1)) * DIFFICULTY[this.difficulty].damage);
 		const armor = this.heroArmor();
 		if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
 		h.lastHurtTick = this.tick;
@@ -18620,6 +18907,18 @@ var RaidSim = class {
 				id: m.id,
 				gold
 			});
+			if (this.affixes.has("bolstering") && !m.boss) for (const o of this.monsters) {
+				if (o === m || o.mode === "dead" || o.boss || !o.aware || (o.x - m.x) ** 2 + (o.y - m.y) ** 2 > 36) continue;
+				o.maxHp *= 1.15;
+				o.hp = Math.min(o.maxHp, o.hp * 1.15);
+				o.dmgMult *= 1.1;
+				o.bolster++;
+				events.push({
+					type: "monsterHealed",
+					id: o.id,
+					amount: 0
+				});
+			}
 			if (m.boss && !this.sealed) events.push({ type: "vaultOpened" });
 			return dealt;
 		}
@@ -20326,6 +20625,22 @@ async function settleRaid(db, raid, outcome, now) {
 		crowns: 0,
 		practice: false
 	};
+	const dng = raid.aiKey ? parseDungeonKey(raid.aiKey) : null;
+	if (raid.aiKey && dng) {
+		const hist = await db.aiHistory(raid.attackerId, raid.aiKey, raid.id);
+		const gold = dungeonGold(dng.dungeon, dng.difficulty, outcome.stars, outcome.roomGold, hist.bestStars === 0 && outcome.stars > 0);
+		const crowns = Math.max(0, outcome.stars - hist.bestStars);
+		if (gold || crowns) await db.applyEconomy(raid.attackerId, {
+			goldDelta: gold,
+			crownsDelta: crowns
+		});
+		return {
+			gold,
+			plunder: 0,
+			crowns,
+			practice: false
+		};
+	}
 	if (raid.aiKey) {
 		const level = Number(raid.aiKey.split(":")[2] ?? 1);
 		const hist = await db.aiHistory(raid.attackerId, raid.aiKey, raid.id);
@@ -20449,6 +20764,22 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError("shielded", "Slottet har skjold etter et raid. Prøv igjen senere.");
 		ownerId = req.ownerId;
 		if (await db.raidsSince(me.id, ownerId, null, now - RULES.raidCooldownHours * 36e5) >= RULES.raidsPerCooldown) throw new RaidError("too-many", `Du har raidet dette slottet ${RULES.raidsPerCooldown} ganger nylig. Prøv igjen senere.`);
+	} else if (req.dungeon) {
+		const dungeon = dungeonById(req.dungeon.id);
+		const difficulty = req.dungeon.difficulty;
+		if (!dungeon || !DIFFICULTIES.includes(difficulty)) throw new RaidError("not-found", "Ukjent fangehull.");
+		const prev = previousDifficulty(difficulty);
+		if (prev) {
+			if ((await db.aiHistory(me.id, dungeonKey(dungeon.id, prev), "")).bestStars <= 0) throw new RaidError("forbidden", `Klar ${DIFFICULTY[prev].name} først.`);
+		}
+		const myEco = await db.economy(me.id);
+		castle = {
+			...dungeonCastle(dungeon, difficulty),
+			monsterLevel: dungeonMonsterLevel(dungeon, difficulty, levelForXp(myEco?.xp ?? 0)),
+			difficulty,
+			...difficulty === "mythic" ? { affixes: weeklyAffixes(weekKey$1(new Date(now))) } : {}
+		};
+		aiKey = dungeonKey(dungeon.id, difficulty);
 	} else if (req.aiKey) {
 		const day = req.aiKey.slice(3, 13);
 		const age = now - Date.parse(`${day}T12:00:00Z`);

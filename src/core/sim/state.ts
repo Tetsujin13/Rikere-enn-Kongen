@@ -126,6 +126,10 @@ export type MonsterMode = 'idle' | 'dormant' | 'chase' | 'windup' | 'recover' | 
 
 export interface MonsterState {
   id: number;
+  /** Damage multiplier from affixes (Forsterket, Tyrannisk, Styrkende). */
+  dmgMult: number;
+  /** Times it was strengthened by a fallen friend (Styrkende). */
+  bolster: number;
   /** Threat per hero (index = hero id); only used in a group. */
   threat: number[];
   /** The hero it is after right now. */
@@ -246,6 +250,8 @@ export interface Projectile {
 export interface GroundStrike {
   /** The hero who called it down. */
   owner: number;
+  /** Lava (Vulkansk): hurts heroes instead of monsters. */
+  hostile?: boolean;
   x: number;
   y: number;
   radius: number;

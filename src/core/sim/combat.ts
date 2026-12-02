@@ -924,6 +924,13 @@ export function stepStrikes(sim: RaidSim, events: SimEvent[]): void {
       continue;
     }
     events.push({ type: 'explosion', x: s.x, y: s.y, radius: s.radius });
+    if (s.hostile) {
+      for (const h of sim.heroes) {
+        if (h.dead || (h.x - s.x) ** 2 + (h.y - s.y) ** 2 > (s.radius + 0.3) ** 2) continue;
+        sim.withHero(h.id, () => sim.damageHero(s.damage, 'blast', events), events);
+      }
+      continue;
+    }
     sim.withHero(s.owner, () => {
       for (const m of monstersNear(sim, s.x, s.y, s.radius)) sim.heroDamageMonster(m, s.damage, s.x, s.y, events, false, true);
     });

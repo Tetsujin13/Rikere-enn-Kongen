@@ -2,6 +2,7 @@
 // unlocks, and paying out raids. Offline, the app runs the same rules
 // (src/core/economy.ts) against its local save.
 
+import { dungeonGold, parseDungeonKey } from '../core/dungeons';
 import { MAX_HEART_LEVEL } from '../core/building';
 import {
   AI_PAID_TRIES,
@@ -144,6 +145,15 @@ export async function settleRaid(
   if (raid.mode !== 'raid') return { gold: 0, plunder: 0, crowns: 0, practice: false };
   const attacker = await db.economy(raid.attackerId);
   if (!attacker) return { gold: 0, plunder: 0, crowns: 0, practice: false };
+
+  const dng = raid.aiKey ? parseDungeonKey(raid.aiKey) : null;
+  if (raid.aiKey && dng) {
+    const hist = await db.aiHistory(raid.attackerId, raid.aiKey, raid.id);
+    const gold = dungeonGold(dng.dungeon, dng.difficulty, outcome.stars, outcome.roomGold, hist.bestStars === 0 && outcome.stars > 0);
+    const crowns = Math.max(0, outcome.stars - hist.bestStars);
+    if (gold || crowns) await db.applyEconomy(raid.attackerId, { goldDelta: gold, crownsDelta: crowns });
+    return { gold, plunder: 0, crowns, practice: false };
+  }
 
   if (raid.aiKey) {
     const level = Number(raid.aiKey.split(':')[2] ?? 1);

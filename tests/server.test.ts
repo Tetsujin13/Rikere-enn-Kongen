@@ -501,3 +501,22 @@ describe('group raids', () => {
     expect((await partyAction(db, 'acc2', { playerId: 'bo', action: 'state' })).party).toBeNull();
   });
 });
+
+describe('dungeons on the server', () => {
+  it('opens Elite only after Normal is cleared, and pays more for it', async () => {
+    const db = setup();
+    await expect(startRaid(db, 'acc1', { playerId: 'anna', dungeon: { id: 'snorrgruvene', difficulty: 'elite' } }, db.clock, () => 1)).rejects.toMatchObject({ code: 'forbidden' });
+    const paid: number[] = [];
+    for (const difficulty of ['normal', 'elite'] as const) {
+      const t = await startRaid(db, 'acc1', { playerId: 'anna', dungeon: { id: 'snorrgruvene', difficulty } }, db.clock, () => 21);
+      expect(t.castle.difficulty).toBe(difficulty);
+      const { sim, inputs } = play(t.castle, t.seed, 'standard', 'warrior');
+      expect(sim.status).toBe('won');
+      db.clock += (sim.tick * 1000) / TICK_RATE + 1000;
+      const res = await finishRaid(db, 'acc1', { raidId: t.raidId, inputs: encodeInputs(inputs) }, db.clock);
+      expect(res.outcome?.difficulty).toBe(difficulty);
+      paid.push(res.gold);
+    }
+    expect(paid[1]!).toBeGreaterThan(paid[0]!);
+  });
+});

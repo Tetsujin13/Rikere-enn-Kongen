@@ -4,11 +4,12 @@
 // need a plan (bought at great cost, found rarely in raids, or from the
 // wandering merchant). Weapons also drop from monsters and, rarely, bosses.
 
+import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../dungeons';
 import { MAX_LEVEL } from '../rules';
 import type { Rng } from '../rng';
 import { CLASS_IDS, type ClassId, type MonsterId } from '../types';
 import { FORGE_TREES } from './forgeTrees';
-import { newUid, statBudget, type Item, type Rarity } from './items';
+import { newUid, RARITIES, statBudget, type Item, type Rarity } from './items';
 import type { StatKey, StatMods } from './stats';
 
 // ------------------------------------------------------------ materials
@@ -163,6 +164,8 @@ export function weaponProblem(item: Item): string | null {
 // ------------------------------------------------------------ drops
 
 export interface DropFacts {
+  /** Dungeon difficulty: more materials, better weapons. */
+  difficulty?: Difficulty;
   killedTypes: Partial<Record<MonsterId, number>>;
   bossKilled: boolean;
   reachedTreasure: boolean;
@@ -208,26 +211,35 @@ export function rollWeaponDrops(seed: number, f: DropFacts, level: number, known
   }
   if (f.reachedTreasure && rng.next() < 0.08) add('crystal', 1);
   if (f.bossKilled && rng.next() < 0.015) add('kings_gold', 1);
+  // Harder dungeons give more of everything.
+  const diff = DIFFICULTY[f.difficulty ?? 'normal'];
+  const dIndex = DIFFICULTIES.indexOf(f.difficulty ?? 'normal');
+  if (dIndex > 0) for (const k of Object.keys(materials)) materials[k] = Math.round((materials[k] ?? 0) * (1 + dIndex * 0.6));
   for (const k of Object.keys(materials)) if (materials[k] === 0) delete materials[k];
+  const floorAt = RARITIES.indexOf(diff.minRarity);
+  const atLeast = (r: Rarity): Rarity => (RARITIES.indexOf(r) < floorAt ? diff.minRarity : r);
+  const wLevel = Math.max(1, Math.min(MAX_LEVEL, level + diff.itemLevelBonus));
 
   // Weapons: mostly from monsters, rarely from the boss.
   const weapons: Item[] = [];
   const kills = Object.values(f.killedTypes).reduce((a, b) => a + (b ?? 0), 0);
   const classes: ClassId[] = CLASS_IDS.filter((c) => NODES.some((x) => x.classId === c && x.tier === 2));
-  if (rng.next() < Math.min(0.35, kills * 0.02)) {
+  if (rng.next() < Math.min(0.35 + dIndex * 0.15, kills * 0.02 * (1 + dIndex * 0.5))) {
     // One in eight drops is a shield.
     const shield = rng.next() < 0.125;
     const cls = classes[Math.floor(rng.next() * classes.length)]!;
     const pool = NODES.filter((x) => x.tier === 2 && (shield ? x.kind === 'shield' : x.classId === cls));
     const tier2 = pool[Math.floor(rng.next() * pool.length)]!;
-    const rarity: Rarity = rng.next() < 0.2 ? 'rare' : rng.next() < 0.6 ? 'uncommon' : 'common';
-    weapons.push(makeWeapon(rng, tier2, { level: Math.max(1, Math.min(MAX_LEVEL, level)), rarity, prefix: PREFIXES[rarity] }));
+    const rarity: Rarity = atLeast(rng.next() < 0.2 ? 'rare' : rng.next() < 0.6 ? 'uncommon' : 'common');
+    weapons.push(makeWeapon(rng, tier2, { level: wLevel, rarity, prefix: PREFIXES[rarity] }));
   }
-  if (f.bossKilled && rng.next() < 0.06) {
+  if (f.bossKilled && rng.next() < 0.06 + dIndex * 0.08) {
     const cls = classes[Math.floor(rng.next() * classes.length)]!;
     const options = NODES.filter((x) => x.classId === cls && x.tier === 3);
     const node = options[Math.floor(rng.next() * options.length)]!;
-    weapons.push(makeWeapon(rng, node, { level: Math.max(1, Math.min(MAX_LEVEL, level)), rarity: 'epic', prefix: PREFIXES.epic }));
+    // Mythic bosses can drop a legendary.
+    const top: Rarity = dIndex >= 3 && rng.next() < 0.25 ? 'legendary' : 'epic';
+    weapons.push(makeWeapon(rng, node, { level: wLevel, rarity: top, prefix: PREFIXES[top] }));
   }
 
   // Plans: very rare.

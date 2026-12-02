@@ -16,6 +16,7 @@ import { PreviewRunner, RaidRunner, type RaidNet, type RaidResult } from '../app
 import { LeaderSync, MemberSync } from '../core/net/lockstep';
 import { group } from '../meta/group';
 import type { Loadout } from '../core/hero/hero';
+import type { Difficulty } from '../core/dungeons';
 import { store, type Profile } from '../meta/store';
 import { online, type Ticket } from '../net/online';
 import { markTutorial, settleLocally, unlock, type Reward } from '../meta/wallet';
@@ -44,7 +45,7 @@ export interface RaidPlan {
   /** Remember the best result under this key. */
   recordKey?: string;
   /** Play it through the server when online. */
-  online?: { ownerId?: string; aiKey?: string; validate?: boolean };
+  online?: { ownerId?: string; aiKey?: string; validate?: boolean; dungeon?: { id: string; difficulty: Difficulty } };
 }
 
 /** Offline: AI castles follow your level, family castles their owner's, the rest yours. */
@@ -235,7 +236,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           const o = result.outcome;
           loot = applyLoot(profile, o, member ? memberSeed(seed, g?.localHero ?? 0) : seed, heroLevel(store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero));
           const key = plan.recordKey ?? '';
-          const practice = !(key.startsWith('ai:') || key.startsWith('castle:')) || (key.startsWith('ai:') && (profile.records?.[key]?.tries ?? 0) >= AI_PAID_TRIES);
+          const practice = !(key.startsWith('ai:') || key.startsWith('castle:') || key.startsWith('dng:')) || (key.startsWith('ai:') && (profile.records?.[key]?.tries ?? 0) >= AI_PAID_TRIES);
           gains = applyHeroRaid(profile, o, seed, practice, o.specsUsed);
         }
         if (plan.mode === 'raid' && plan.recordKey) {

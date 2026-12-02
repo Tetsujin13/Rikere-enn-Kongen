@@ -20,6 +20,7 @@ import { stepProjectiles } from './projectileLogic';
 import type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 import { initTrap, stepTraps } from './trapLogic';
 import { isBossRoom } from '../rooms';
+import { DIFFICULTY, type Affix, type Difficulty } from '../dungeons';
 
 export { splitEvents } from './state';
 export type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
@@ -40,6 +41,9 @@ export interface RaidOptions {
   party?: Loadout[][];
   /** Which hero this screen plays (online group members other than the leader). */
   localHero?: number;
+  /** Dungeons: Normal, Elite, Heroisk or Mytisk (with the week's affixes). */
+  difficulty?: Difficulty;
+  affixes?: Affix[];
 }
 
 /** Heroes in a group, like a WoW dungeon party. */
@@ -58,6 +62,8 @@ export interface RaidOutcome extends StarResult {
   chestsOpened: number;
   /** Heroes in the raid (1 alone, up to 5 in a group). */
   partySize: number;
+  /** Dungeon difficulty (Normal for castles). */
+  difficulty: Difficulty;
   /** Specs used (dual spec swaps). */
   specsUsed: number[];
   /** Kills by monster type (for materials). */
@@ -95,6 +101,8 @@ export class RaidSim {
    * hero and +10 % damage, so five heroes don't just walk through a castle built for one.
    */
   groupHpScale = 1;
+  readonly difficulty: Difficulty;
+  readonly affixes: ReadonlySet<Affix>;
   /** The final boss has been pulled: the gate is shut until it dies. */
   bossPulled = false;
   private notReadyTick = -1000;
@@ -148,10 +156,14 @@ export class RaidSim {
     this.seed = options.seed;
     this.rng = createRng(options.seed);
     this.targetTimeMs = castle.validation?.targetTimeMs ?? 60_000;
-    this.timeLimitTicks = ticks(options.timeLimitSeconds ?? timeLimitSeconds(this.targetTimeMs, options.profile));
+    // Dungeons have no tight clock (Mytisk keeps one, like a keystone): 15 or 10 minutes.
+    const dungeonLimit = castle.difficulty ? (castle.difficulty === 'mythic' ? 600 : 900) : null;
+    this.timeLimitTicks = ticks(options.timeLimitSeconds ?? dungeonLimit ?? timeLimitSeconds(this.targetTimeMs, options.profile));
     this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * 0.5));
     this.monsterLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(options.monsterLevel ?? castle.monsterLevel ?? 1)));
     this.dangerScale = levelScale(this.monsterLevel);
+    this.difficulty = options.difficulty ?? castle.difficulty ?? 'normal';
+    this.affixes = new Set(options.affixes ?? castle.affixes ?? []);
 
     const { width, height } = this.map;
     this.baseWalk = walkMask(this.map.tiles);
@@ -173,7 +185,12 @@ export class RaidSim {
     const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
     const newMonster = (id: number, placementId: string, type: MonsterState['type'], x: number, y: number, elite: boolean, room: number): MonsterState => {
       const def = MONSTERS[type];
-      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale;
+      const big = !!def.boss || elite;
+      const diff = DIFFICULTY[this.difficulty];
+      // Mythic affixes: Forsterket for the rank and file, Tyrannisk for bosses and elites.
+      const affixHp = this.affixes.has('fortified') && !big ? 1.2 : this.affixes.has('tyrannical') && big ? 1.3 : 1;
+      const affixDmg = this.affixes.has('fortified') && !big ? 1.2 : this.affixes.has('tyrannical') && big ? 1.15 : 1;
+      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale * diff.hp * affixHp;
       return {
         id,
         placementId,
@@ -210,6 +227,8 @@ export class RaidSim {
         resetting: false,
         stunTicks: 0,
         dots: [],
+        dmgMult: affixDmg,
+        bolster: 0,
         threat: [],
         targetHero: 0,
       };
@@ -273,6 +292,7 @@ export class RaidSim {
     stepTraps(this, events);
     stepProjectiles(this, events);
     stepStrikes(this, events);
+    if (this.affixes.has('volcanic')) this.volcanic(events);
     const mer = this.merchant;
     if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < 1.6 * 1.6)) {
       mer.met = true;
@@ -350,6 +370,19 @@ export class RaidSim {
     } finally {
       if (events) for (let k = mark; k < events.length; k++) (events[k] as SimEvent).hero ??= i;
       this.active = prev;
+    }
+  }
+
+  /** Vulkansk: in a fight, lava bursts up under each hero now and then (telegraphed). */
+  private volcanic(events: SimEvent[]): void {
+    if (this.tick % ticks(7) !== 0) return;
+    for (const h of this.heroes) {
+      if (h.dead) continue;
+      const fighting = this.monsters.some((m) => m.aware && m.mode !== 'dead' && m.mode !== 'dormant' && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < 81);
+      if (!fighting) continue;
+      const total = ticks(1.5);
+      this.strikes.push({ owner: h.id, hostile: true, x: h.x, y: h.y, radius: 1.2, damage: 10, ticks: total, total });
+      events.push({ type: 'strikeIncoming', x: h.x, y: h.y, radius: 1.2, delay: 1.5 });
     }
   }
 
@@ -442,6 +475,7 @@ export class RaidSim {
       timeLimitMs: this.timeLimitMs,
       classId: (this.heroes[0] as HeroState).classId,
       partySize: this.heroes.length,
+      difficulty: this.difficulty,
       killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === 'dead' && !m.reserve ? MONSTERS[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
       bossKilled: this.monsters.some((m) => m.boss && m.mode === 'dead'),
       chestsOpened: this.chestsOpened,
@@ -489,7 +523,13 @@ export class RaidSim {
 
   /** Damage a monster deals per attack, with elite bonus. */
   monsterDamage(m: MonsterState): number {
-    return Math.round(MONSTERS[m.type].damage * (m.elite ? ELITE.damageFactor : 1));
+    return Math.round(this.patternDamage(m, MONSTERS[m.type].damage * (m.elite ? ELITE.damageFactor : 1)));
+  }
+
+  /** A monster's hit with its own multipliers (affixes, bolstering, raging). */
+  patternDamage(m: MonsterState, base: number): number {
+    const raging = this.affixes.has('raging') && !m.boss && m.hp < m.maxHp * 0.3 ? 1.5 : 1;
+    return base * m.dmgMult * raging;
   }
 
   /**
@@ -553,7 +593,7 @@ export class RaidSim {
   damageHero(amount: number, source: 'monster' | 'trap' | 'blast', events: SimEvent[]): boolean {
     const h = this.hero;
     if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
-    amount = Math.round(amount * this.dangerScale * (1 + 0.1 * (this.heroes.length - 1)));
+    amount = Math.round(amount * this.dangerScale * (1 + 0.1 * (this.heroes.length - 1)) * DIFFICULTY[this.difficulty].damage);
     const armor = this.heroArmor();
     if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
     h.lastHurtTick = this.tick;
@@ -639,6 +679,17 @@ export class RaidSim {
       const gold = Math.floor(def.goldDrop * (m.elite ? ELITE.goldFactor : 1) * this.loadout.stats.goldFind);
       this.roomGold += gold;
       events.push({ type: 'monsterDied', id: m.id, gold });
+      // Styrkende: the others nearby grow stronger when one falls.
+      if (this.affixes.has('bolstering') && !m.boss) {
+        for (const o of this.monsters) {
+          if (o === m || o.mode === 'dead' || o.boss || !o.aware || (o.x - m.x) ** 2 + (o.y - m.y) ** 2 > 36) continue;
+          o.maxHp *= 1.15;
+          o.hp = Math.min(o.maxHp, o.hp * 1.15);
+          o.dmgMult *= 1.1;
+          o.bolster++;
+          events.push({ type: 'monsterHealed', id: o.id, amount: 0 });
+        }
+      }
       if (m.boss && !this.sealed) events.push({ type: 'vaultOpened' });
       return dealt;
     }

@@ -25,6 +25,7 @@ import { QuestScreen } from './QuestScreen';
 import { OnlineScreen } from './OnlineScreen';
 import type { RaidPlan } from './App';
 import { GroupPanel } from './GroupPanel';
+import { DungeonPanel } from './DungeonPanel';
 
 export type HomeTab = 'raid' | 'castle' | 'hero' | 'town' | 'quests' | 'friends' | 'ranking';
 
@@ -293,6 +294,8 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
           {aiError && <p className="dim small">AI-slottene kunne ikke bygges i dag.</p>}
         </div>
       </section>
+
+      <DungeonPanel profile={profile} onRaid={onRaid} />
 
       <section className="page-section">
         <h2>Familie og venner</h2>

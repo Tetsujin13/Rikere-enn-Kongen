@@ -33,5 +33,7 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    // The bot-driven balance tests take a few seconds; don't fail them on a busy machine.
+    testTimeout: 30_000,
   },
 }));

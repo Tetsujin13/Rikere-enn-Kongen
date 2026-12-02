@@ -3411,3 +3411,52 @@ button:disabled {
 .online-group {
   margin-top: 8px;
 }
+
+/* Dungeons (M24) */
+.dungeon-panel .affix-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0 10px;
+}
+.dungeon-panel .affix {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(199, 125, 255, 0.15);
+  border: 1px solid rgba(199, 125, 255, 0.5);
+  cursor: help;
+}
+.raid-card.dungeon.keep {
+  background: linear-gradient(180deg, rgba(56, 34, 26, 0.96), rgba(32, 18, 14, 0.96));
+}
+.diff-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  margin: 6px 0 2px;
+}
+.diff-row .diff {
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--panel-edge);
+  background: rgba(0, 0, 0, 0.3);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.diff-row .diff.on {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.diff-row .diff:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.loot-line {
+  opacity: 0.85;
+}
+.raid-card .warn {
+  color: #ffb36b;
+}

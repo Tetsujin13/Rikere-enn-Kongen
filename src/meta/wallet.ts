@@ -1,6 +1,7 @@
 // Spending and earning gold. Online, the server decides and the result is
 // mirrored into the save; offline, the same rules run here on the save.
 
+import { dungeonGold, parseDungeonKey } from '../core/dungeons';
 import { MAX_HEART_LEVEL } from '../core/building';
 import {
   heartUpgradeCost,
@@ -88,6 +89,14 @@ export function settleLocally(profile: Profile, recordKey: string | undefined, o
     const s = settleAiRaid({ level, stars: outcome.stars, prevBestStars: rec?.stars ?? 0, roomGold: outcome.roomGold, triesBefore: rec?.tries ?? 0 });
     store.update(me.id, (p) => ({ ...p, gold: p.gold + s.gold, crowns: p.crowns + s.crowns }));
     return { gold: s.gold, plunder: 0, crowns: s.crowns, practice: s.practice };
+  }
+  const dng = parseDungeonKey(recordKey);
+  if (dng) {
+    const rec = me.records?.[recordKey];
+    const gold = dungeonGold(dng.dungeon, dng.difficulty, outcome.stars, outcome.roomGold, (rec?.stars ?? 0) === 0 && outcome.stars > 0);
+    const crowns = Math.max(0, outcome.stars - (rec?.stars ?? 0));
+    store.update(me.id, (p) => ({ ...p, gold: p.gold + gold, crowns: p.crowns + crowns }));
+    return { gold, plunder: 0, crowns, practice: false };
   }
   if (recordKey.startsWith('castle:')) {
     const castleId = recordKey.slice('castle:'.length);

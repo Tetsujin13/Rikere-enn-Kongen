@@ -44,7 +44,7 @@ export function bossTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss
       if (hit.length > 0) m.chargeHit = true;
       for (const x of hit) {
         sim.withHero(x.id, () => {
-          if (sim.damageHero(p.damage, 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
+          if (sim.damageHero(sim.patternDamage(m, p.damage), 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
         }, events);
       }
     }
@@ -151,7 +151,7 @@ function strike(sim: RaidSim, m: MonsterState, def: MonsterDef, p: BossPattern, 
       for (const x of sim.heroes) {
         if (x.dead || (x.x - m.x) ** 2 + (x.y - m.y) ** 2 > (p.radius + HERO_RADIUS) ** 2) continue;
         sim.withHero(x.id, () => {
-          if (sim.damageHero(p.damage, 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
+          if (sim.damageHero(sim.patternDamage(m, p.damage), 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
         }, events);
       }
       break;
@@ -194,7 +194,7 @@ function strike(sim: RaidSim, m: MonsterState, def: MonsterDef, p: BossPattern, 
           y: m.y + dy * (def.radius + 0.2),
           vx: dx * p.speed,
           vy: dy * p.speed,
-          damage: p.damage,
+          damage: sim.patternDamage(m, p.damage),
           ticksLeft: ticks(p.range / p.speed),
           tx: 0,
           ty: 0,
@@ -228,7 +228,7 @@ function strike(sim: RaidSim, m: MonsterState, def: MonsterDef, p: BossPattern, 
           y: m.y + (dy / d) * 0.5,
           vx: (dx / d) * p.speed,
           vy: (dy / d) * p.speed,
-          damage: p.damage,
+          damage: sim.patternDamage(m, p.damage),
           ticksLeft: Math.max(1, Math.ceil(d / (p.speed * TICK_SECONDS))),
           tx,
           ty,

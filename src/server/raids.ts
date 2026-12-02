@@ -10,6 +10,7 @@ import { RULES, TICK_RATE, aiMonsterLevel } from '../core/rules';
 import { decodeInputs, NO_INPUT, type TickInput } from '../core/sim/input';
 import { RaidSim, type RaidOutcome } from '../core/sim/raidSim';
 import { memberSeed } from '../core/rng';
+import { DIFFICULTIES, DIFFICULTY, dungeonById, dungeonCastle, dungeonKey, dungeonMonsterLevel, previousDifficulty, weekKey, weeklyAffixes, type Difficulty } from '../core/dungeons';
 import { toClassId, type Castle, type ClassId, type ProfileType, type Validation } from '../core/types';
 import { lockedInCastle } from '../core/economy';
 import { defaultLoadout, heroProblems, levelForXp, migrateHero, raidLoadouts, raidXp, type HeroData, type Loadout } from '../core/hero/hero';
@@ -93,6 +94,8 @@ export interface StartRaidRequest {
   ownerId?: string;
   /** …or one of the day's AI castles… */
   aiKey?: string;
+  /** …or a dungeon at a difficulty… */
+  dungeon?: { id: string; difficulty: Difficulty };
   /** …or validate your own. */
   validate?: boolean;
   /** The hero (equipment, talents, abilities). XP and dual spec come from the server. */
@@ -159,6 +162,24 @@ export async function startRaid(db: GameDb, accountId: string, req: StartRaidReq
     ownerId = req.ownerId;
     const recent = await db.raidsSince(me.id, ownerId, null, now - RULES.raidCooldownHours * 3600_000);
     if (recent >= RULES.raidsPerCooldown) throw new RaidError('too-many', `Du har raidet dette slottet ${RULES.raidsPerCooldown} ganger nylig. Prøv igjen senere.`);
+  } else if (req.dungeon) {
+    const dungeon = dungeonById(req.dungeon.id);
+    const difficulty = req.dungeon.difficulty;
+    if (!dungeon || !DIFFICULTIES.includes(difficulty)) throw new RaidError('not-found', 'Ukjent fangehull.');
+    // Elite, Heroisk and Mytisk open when you've cleared the one before.
+    const prev = previousDifficulty(difficulty);
+    if (prev) {
+      const hist = await db.aiHistory(me.id, dungeonKey(dungeon.id, prev), '');
+      if (hist.bestStars <= 0) throw new RaidError('forbidden', `Klar ${DIFFICULTY[prev].name} først.`);
+    }
+    const myEco = await db.economy(me.id);
+    castle = {
+      ...dungeonCastle(dungeon, difficulty),
+      monsterLevel: dungeonMonsterLevel(dungeon, difficulty, levelForXp(myEco?.xp ?? 0)),
+      difficulty,
+      ...(difficulty === 'mythic' ? { affixes: weeklyAffixes(weekKey(new Date(now))) } : {}),
+    };
+    aiKey = dungeonKey(dungeon.id, difficulty);
   } else if (req.aiKey) {
     const day = req.aiKey.slice(3, 13);
     const age = now - Date.parse(`${day}T12:00:00Z`);

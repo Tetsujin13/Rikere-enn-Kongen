@@ -298,7 +298,7 @@ class Online {
     return data as T;
   }
 
-  startRaid(body: { playerId: string; ownerId?: string; aiKey?: string; validate?: boolean; hero?: HeroData; partyId?: string }): Promise<Ticket> {
+  startRaid(body: { playerId: string; ownerId?: string; aiKey?: string; validate?: boolean; hero?: HeroData; partyId?: string; dungeon?: { id: string; difficulty: 'normal' | 'elite' | 'heroic' | 'mythic' } }): Promise<Ticket> {
     return this.invoke<Ticket>('start-raid', body);
   }
 
