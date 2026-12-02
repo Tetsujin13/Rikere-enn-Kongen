@@ -93,7 +93,7 @@ export const PLUNDER = {
 };
 
 /** AI castles: vault gold by level, paid by how much better than your best you did. */
-export const AI_VAULT = [120, 220, 360, 540, 760];
+export const AI_VAULT = [120, 220, 360, 540, 760, 1000, 1300, 1650, 2050, 2500];
 export const STAR_FRACTION = [0, 0.5, 0.75, 1];
 /** Rewards count for this many tries per AI castle; after that it's practice. */
 export const AI_PAID_TRIES = 3;
@@ -126,7 +126,7 @@ export function settlePlayerRaid(args: { stars: number; roomGold: number; ownerG
 
 export function settleAiRaid(args: { level: number; stars: number; prevBestStars: number; roomGold: number; triesBefore: number }): { gold: number; crowns: number; practice: boolean } {
   if (args.triesBefore >= AI_PAID_TRIES) return { gold: 0, crowns: 0, practice: true };
-  const lv = Math.max(1, Math.min(5, args.level));
+  const lv = Math.max(1, Math.min(AI_VAULT.length, args.level));
   const gain = Math.max(0, (STAR_FRACTION[args.stars] ?? 0) - (STAR_FRACTION[args.prevBestStars] ?? 0));
   return {
     gold: args.roomGold + Math.floor((AI_VAULT[lv - 1] ?? 120) * gain),
