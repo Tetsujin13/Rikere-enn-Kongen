@@ -3,6 +3,7 @@
 // Spells come from the class (the weapon) and the level, like in WoW; gear
 // teaches passives (Ferdigheter and Evner) through AP.
 
+import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../dungeons';
 import { CLASS_KITS, SPELLS, spellsAtLevel } from '../classes';
 import { BAR_SIZE, scaleFx, type BarSpell, type CombatLoadout } from '../combat/loadout';
 import type { SpellDef } from '../combat/types';
@@ -10,7 +11,7 @@ import { MONSTERS } from '../content';
 import { createRng } from '../rng';
 import { CLASS_IDS, toClassId, type ClassId } from '../types';
 import { ABILITIES, ABILITY_SLOTS, type AbilityKind } from './abilities';
-import { EQUIP_SLOTS, itemMods, itemProblem, itemSlotOf, newUid, rollBossItem, rollItem, rollRarity, STARTER_BASES, type EquipSlot, type Item } from './items';
+import { EQUIP_SLOTS, RARITIES, type Rarity, itemMods, itemProblem, itemSlotOf, newUid, rollBossItem, rollItem, rollRarity, STARTER_BASES, type EquipSlot, type Item } from './items';
 import { addMods, levelMods, levelScale, resolveStats, type StatMods } from './stats';
 import { mainTree, MAX_LEVEL, pointsAvailable, talentEffects, talentProblems, type TalentPoints } from './talents';
 import { WEAPON_NODES, weaponProblem } from './weapons';
@@ -314,6 +315,8 @@ export function heroProblems(h: HeroData, level: number): string[] {
 
 export interface RaidFacts {
   stars: number;
+  /** Dungeon difficulty: harder means more and better loot, more XP. */
+  difficulty?: Difficulty;
   reachedTreasure: boolean;
   monsterLevel?: number;
   killedBp: number;
@@ -338,29 +341,35 @@ export function raidXp(f: RaidFacts, xpBonus: number, practice: boolean): number
   const base = f.killedBp * 4 + f.stars * 25 + (f.bossKilled ? 40 : 0) + f.chestsOpened * 10;
   // Stronger castles teach more: +6 % per monster level.
   const levelFactor = 1 + (Math.max(1, f.monsterLevel ?? 1) - 1) * 0.06;
-  return Math.round(base * xpBonus * levelFactor * (practice ? 0.25 : 1));
+  const diff = DIFFICULTY[f.difficulty ?? 'normal'].xp;
+  return Math.round(base * xpBonus * levelFactor * diff * (practice ? 0.25 : 1));
 }
 
 /** Loot: deterministic from the raid seed, so the server rolls the same items. */
 export function rollDrops(seed: number, f: RaidFacts, level: number): Item[] {
   const rng = createRng((seed ^ 0x5bd1e995) >>> 0);
+  const diff = DIFFICULTY[f.difficulty ?? 'normal'];
   let count = f.chestsOpened + (f.bossKilled ? 1 : 0);
   if (rng.next() < (f.reachedTreasure ? 0.3 : 0.15)) count++;
-  count = Math.min(4, count);
-  const luck = 1 + f.stars * 0.15 + (f.bossKilled ? 0.3 : 0);
+  // Harder dungeons: extra pieces for finishing.
+  if (f.reachedTreasure || f.bossKilled) count += diff.extraDrops;
+  count = Math.min(4 + diff.extraDrops, count);
+  const luck = (1 + f.stars * 0.15 + (f.bossKilled ? 0.3 : 0)) * diff.luck;
+  const floor = RARITIES.indexOf(diff.minRarity);
+  const atLeast = (r: Rarity): Rarity => (RARITIES.indexOf(r) < floor ? diff.minRarity : r);
   const items: Item[] = [];
   // The final boss: a one in four chance of one of its own pieces.
   const boss = f.bossKilled ? BOSSES.find((b) => (f.killedTypes?.[b] ?? 0) > 0) : undefined;
-  if (boss && rng.next() < 0.25) {
-    const unique = rollBossItem(rng, boss, Math.max(1, Math.min(MAX_LEVEL, level + 1)));
+  if (boss && rng.next() < 0.25 + DIFFICULTIES.indexOf(f.difficulty ?? 'normal') * 0.15) {
+    const unique = rollBossItem(rng, boss, Math.max(1, Math.min(MAX_LEVEL, level + 1 + diff.itemLevelBonus)));
     if (unique) {
       items.push({ ...unique, uid: newUid(rng) });
       count--;
     }
   }
   for (let i = 0; i < count; i++) {
-    const itemLevel = Math.max(1, Math.min(MAX_LEVEL, level + (rng.next() < 0.3 ? 1 : 0)));
-    items.push({ ...rollItem(rng, itemLevel, rollRarity(rng, luck)), uid: newUid(rng) });
+    const itemLevel = Math.max(1, Math.min(MAX_LEVEL, level + diff.itemLevelBonus + (rng.next() < 0.3 ? 1 : 0)));
+    items.push({ ...rollItem(rng, itemLevel, atLeast(rollRarity(rng, luck))), uid: newUid(rng) });
   }
   return items;
 }

@@ -113,6 +113,9 @@ export interface Castle {
   id: string;
   /** null = AI castle. */
   ownerId: string | null;
+  /** Dungeons: the difficulty and (Mytisk) the week's affixes this castle is played at. */
+  difficulty?: 'normal' | 'elite' | 'heroic' | 'mythic';
+  affixes?: ('fortified' | 'tyrannical' | 'raging' | 'bolstering' | 'volcanic')[];
   name: string;
   version: number;
   heartLevel: number;
