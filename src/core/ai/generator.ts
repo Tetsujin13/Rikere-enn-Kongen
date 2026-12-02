@@ -3,7 +3,7 @@
 // target time by letting the autopilot raid the result.
 // Same seed + level → same castle, so every player sees the same daily castles.
 
-import { aiLimits, castleProblems, doorLaneTiles, makeValidation, placementCost, placementProblem, templateChar } from '../building';
+import { MAX_HEART_LEVEL, castleProblems, heartLimits, doorLaneTiles, makeValidation, placementCost, placementProblem, templateChar } from '../building';
 import { Bot } from '../bot';
 import { CASTLE_CELLS, rotatedCells, rotateLocal, rotateSide, SIDE_STEP } from '../castleMap';
 import { createRng, hashString, type Rng } from '../rng';
@@ -55,7 +55,7 @@ interface Placed {
 
 export interface AiCastleOptions {
   seed: number;
-  /** 1–5, same scale as heart levels: room count and build points. */
+  /** 1–10, the heart level scale: room count and build points. */
   level: number;
   personality?: PersonalityId;
 }
@@ -126,6 +126,11 @@ const BOSS_ROOM_WEIGHT: Record<number, Record<string, number>> = {
   3: { liten: 1, middels: 2, stor: 1.5 },
   4: { liten: 0.5, middels: 2, stor: 2.5 },
   5: { liten: 0.3, middels: 1.5, stor: 3 },
+  6: { liten: 0.2, middels: 1.2, stor: 3 },
+  7: { liten: 0.1, middels: 1, stor: 3 },
+  8: { liten: 0.1, middels: 0.8, stor: 3 },
+  9: { liten: 0, middels: 0.6, stor: 3 },
+  10: { liten: 0, middels: 0.5, stor: 3 },
 };
 
 function layout(rng: Rng, mainRooms: number, branches: number, personality: Personality, level = 3): Placed[] | null {
@@ -298,21 +303,30 @@ function placeBoss(p: Placed, boss: BossId, id: string): Placement {
 
 // ----------------------------------------------------------- generator
 
+/** Rooms on the way to the treasure, and side branches, per castle level (1–10). */
 const LEVEL_SHAPE = [
   { main: 3, branches: 0 },
   { main: 3, branches: 1 },
   { main: 4, branches: 1 },
-  { main: 5, branches: 2 },
+  { main: 5, branches: 1 },
+  { main: 6, branches: 2 },
   { main: 6, branches: 3 },
+  { main: 7, branches: 3 },
+  { main: 7, branches: 4 },
+  { main: 8, branches: 4 },
+  { main: 9, branches: 5 },
 ];
+
+/** AI castles go up to the same level as the castle heart. */
+export const AI_MAX_LEVEL = MAX_HEART_LEVEL;
 
 /** Builds the castle without measuring it. Deterministic for a seed. */
 export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle {
-  const level = Math.max(1, Math.min(5, Math.round(opts.level)));
+  const level = Math.max(1, Math.min(AI_MAX_LEVEL, Math.round(opts.level)));
   const seedRng = createRng(hashString(`ai:${opts.seed}:${level}:${attemptSeed}`));
   const ids = Object.keys(PERSONALITIES) as PersonalityId[];
   const personality = PERSONALITIES[opts.personality ?? (ids[Math.floor(seedRng.next() * ids.length)] as PersonalityId)];
-  const limits = aiLimits(level);
+  const limits = heartLimits(level);
   const shape = LEVEL_SHAPE[level - 1]!;
   const mainRooms = Math.min(shape.main + 1, limits.maxRooms - 1); // + treasure
   const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);
@@ -331,12 +345,15 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
     const boss = personality.bosses[Math.floor(rng.next() * personality.bosses.length)] as BossId;
     treasure.room.placements.push(placeBoss(treasure, boss, 'boss'));
 
-    // Elite guard + bonus chest: in a side branch if there is one, else a main room.
+    // Elite guards + bonus chests: in side branches if there are any, else main rooms. More of them higher up.
     if (level >= 2) {
-      const branch = placed.find((p) => !p.main) ?? placed.filter((p) => p.main && p.room.template !== 'entrance' && !isBossRoom(p.room.template)).at(-1);
-      const elites = personality.elites.filter((e) => encounterCost(e) <= budget * 0.45);
-      const e = elites[Math.floor(rng.next() * elites.length)];
-      if (branch && e) {
+      const eliteCount = 1 + Math.floor((level - 2) / 3);
+      const spots = [...placed.filter((p) => !p.main), ...placed.filter((p) => p.main && p.room.template !== 'entrance' && !isBossRoom(p.room.template)).reverse()];
+      for (let k = 0; k < eliteCount && k < spots.length; k++) {
+        const branch = spots[k]!;
+        const elites = personality.elites.filter((e) => spent + encounterCost(e) <= budget * (0.3 + 0.15 * (k + 1)));
+        const e = elites[Math.floor(rng.next() * elites.length)];
+        if (!e) break;
         const added = placeEncounter(rng, branch, e, nextId);
         if (added) {
           branch.room.placements.push(...added);
@@ -351,7 +368,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
       // Later rooms get a bigger share of what's left.
       const share = left === 1 ? budget - spent : Math.floor(((budget - spent) / left) * (0.8 + (i / fillOrder.length) * 0.5));
       let roomSpent = 0;
-      for (let tries = 0; tries < 8; tries++) {
+      for (let tries = 0; tries < 8 + level; tries++) {
         const room = isBossRoom(p.room.template) ? personality.guards : personality.encounters;
         const affordable = room.filter((e) => spent + encounterCost(e) <= budget);
         const fitting = affordable.filter((e) => encounterCost(e) <= share - roomSpent + 2);
@@ -369,7 +386,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
       }
     });
     // Leftover points: spikes and snotlings where they fit, so no castle feels empty.
-    for (const p of placed.filter((x) => x.room.template !== 'entrance')) {
+    for (const p of [1, 2, 3].flatMap(() => placed.filter((x) => x.room.template !== 'entrance'))) {
       if (spent >= budget - 1) break;
       const added = placeEncounter(rng, p, personality.filler, nextId);
       if (added) {
@@ -412,7 +429,7 @@ export function generateAiCastle(opts: AiCastleOptions): AiCastle {
     const runs: RaidSim[] = [];
     let ok = true;
     for (const classId of ['warrior', 'hunter'] as const) {
-      const sim = new RaidSim(ai.castle, { seed: hashString(`${opts.seed}:${classId}`), profile: 'standard', classId, timeLimitSeconds: 300 });
+      const sim = new RaidSim(ai.castle, { seed: hashString(`${opts.seed}:${classId}`), profile: 'standard', classId, timeLimitSeconds: 600 });
       const bot = new Bot(sim);
       while (sim.status === 'running') sim.step(bot.input());
       if (sim.status !== 'won' || sim.deaths > 2) {
@@ -433,8 +450,8 @@ export function generateAiCastle(opts: AiCastleOptions): AiCastle {
 
 /** The day's AI castles for a player: same for everyone at that level on that day. */
 export function dailyAiSeeds(day: string, level: number): AiCastleOptions[] {
-  const lv = Math.max(1, Math.min(5, level));
-  const levels = [Math.max(1, lv - 1), lv, lv, Math.min(5, lv + 1)];
+  const lv = Math.max(1, Math.min(AI_MAX_LEVEL, level));
+  const levels = [Math.max(1, lv - 1), lv, lv, Math.min(AI_MAX_LEVEL, lv + 1)];
   return levels.map((l, i) => ({ seed: hashString(`daily:${day}:${i}`), level: l }));
 }
 
@@ -454,7 +471,7 @@ export function aiKey(day: string, level: number, index: number): string {
 
 /** Rebuilds a daily AI castle from its key (the server does this to check raids). */
 export function aiCastleFromKey(key: string): AiCastle | null {
-  const m = /^ai:(\d{4}-\d{2}-\d{2}):([1-5]):([0-3])$/.exec(key);
+  const m = /^ai:(\d{4}-\d{2}-\d{2}):(10|[1-9]):([0-3])$/.exec(key);
   if (!m) return null;
   const [, day, level, index] = m;
   return generateAiCastle({ seed: hashString(`daily:${day}:${index}`), level: Number(level) });

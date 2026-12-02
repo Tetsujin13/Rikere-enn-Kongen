@@ -51,19 +51,6 @@ export function heartHeroRequirement(level: number): number | null {
   return HEART_LEVELS[level]?.hero ?? null;
 }
 
-/** AI castles keep their own, smaller limits (five levels); their monsters scale with the raider instead. */
-const AI_LIMITS = [
-  { maxRooms: 4, buildPoints: 20 },
-  { maxRooms: 5, buildPoints: 30 },
-  { maxRooms: 6, buildPoints: 42 },
-  { maxRooms: 8, buildPoints: 56 },
-  { maxRooms: 10, buildPoints: 72 },
-] as const;
-
-export function aiLimits(level: number): { maxRooms: number; buildPoints: number } {
-  return AI_LIMITS[Math.max(1, Math.min(AI_LIMITS.length, level)) - 1] ?? AI_LIMITS[0];
-}
-
 /** Build points one placement costs. Final bosses are free: every castle must have one. */
 export function placementCost(p: Placement): number {
   if (p.kind === 'monster') {
@@ -121,13 +108,13 @@ export function makeValidation(c: Castle, timeMs: number, killedPlacementIds: Se
 
 /**
  * Everything wrong with a castle for its owner's heart level, in plain Norwegian.
- * AI castles (no owner) use the AI limits; player castles add the owner's hero points.
+ * AI castles (no owner) get the heart's points only; player castles add the owner's hero points.
  */
 export function castleProblems(c: Castle, ownerHeroLevel = 1): string[] {
   const map = buildCastleMap(c);
   const problems = [...map.errors];
   if (problems.length === 0 && trapsBlockVault(map)) problems.push('Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.');
-  const limits = c.ownerId === null ? aiLimits(c.heartLevel) : heartLimits(c.heartLevel, ownerHeroLevel);
+  const limits = heartLimits(c.heartLevel, c.ownerId === null ? 1 : ownerHeroLevel);
   if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertenivå ${c.heartLevel}.`);
   const bp = castleBuildPoints(c);
   if (bp > limits.buildPoints) problems.push(`For mange byggepoeng: ${bp} av maks ${limits.buildPoints}.`);

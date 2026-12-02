@@ -1380,32 +1380,6 @@ function heartLimits(level, heroLevel = 1) {
 function heartHeroRequirement(level) {
 	return HEART_LEVELS[level]?.hero ?? null;
 }
-/** AI castles keep their own, smaller limits (five levels); their monsters scale with the raider instead. */
-var AI_LIMITS = [
-	{
-		maxRooms: 4,
-		buildPoints: 20
-	},
-	{
-		maxRooms: 5,
-		buildPoints: 30
-	},
-	{
-		maxRooms: 6,
-		buildPoints: 42
-	},
-	{
-		maxRooms: 8,
-		buildPoints: 56
-	},
-	{
-		maxRooms: 10,
-		buildPoints: 72
-	}
-];
-function aiLimits(level) {
-	return AI_LIMITS[Math.max(1, Math.min(AI_LIMITS.length, level)) - 1] ?? AI_LIMITS[0];
-}
 /** Build points one placement costs. Final bosses are free: every castle must have one. */
 function placementCost(p) {
 	if (p.kind === "monster") {
@@ -1454,13 +1428,13 @@ function makeValidation(c, timeMs, killedPlacementIds) {
 }
 /**
 * Everything wrong with a castle for its owner's heart level, in plain Norwegian.
-* AI castles (no owner) use the AI limits; player castles add the owner's hero points.
+* AI castles (no owner) get the heart's points only; player castles add the owner's hero points.
 */
 function castleProblems(c, ownerHeroLevel = 1) {
 	const map = buildCastleMap(c);
 	const problems = [...map.errors];
 	if (problems.length === 0 && trapsBlockVault(map)) problems.push("Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.");
-	const limits = c.ownerId === null ? aiLimits(c.heartLevel) : heartLimits(c.heartLevel, ownerHeroLevel);
+	const limits = heartLimits(c.heartLevel, c.ownerId === null ? 1 : ownerHeroLevel);
 	if (c.rooms.length > limits.maxRooms) problems.push(`For mange rom: ${c.rooms.length} av maks ${limits.maxRooms} på hjertenivå ${c.heartLevel}.`);
 	const bp = castleBuildPoints(c);
 	if (bp > limits.buildPoints) problems.push(`For mange byggepoeng: ${bp} av maks ${limits.buildPoints}.`);
@@ -19011,6 +18985,31 @@ var BOSS_ROOM_WEIGHT = {
 		liten: .3,
 		middels: 1.5,
 		stor: 3
+	},
+	6: {
+		liten: .2,
+		middels: 1.2,
+		stor: 3
+	},
+	7: {
+		liten: .1,
+		middels: 1,
+		stor: 3
+	},
+	8: {
+		liten: .1,
+		middels: .8,
+		stor: 3
+	},
+	9: {
+		liten: 0,
+		middels: .6,
+		stor: 3
+	},
+	10: {
+		liten: 0,
+		middels: .5,
+		stor: 3
 	}
 };
 function layout(rng, mainRooms, branches, personality, level = 3) {
@@ -19267,6 +19266,7 @@ function placeBoss(p, boss, id) {
 		tile: tiles[Math.floor(tiles.length / 2)]
 	};
 }
+/** Rooms on the way to the treasure, and side branches, per castle level (1–10). */
 var LEVEL_SHAPE = [
 	{
 		main: 3,
@@ -19282,20 +19282,42 @@ var LEVEL_SHAPE = [
 	},
 	{
 		main: 5,
+		branches: 1
+	},
+	{
+		main: 6,
 		branches: 2
 	},
 	{
 		main: 6,
 		branches: 3
+	},
+	{
+		main: 7,
+		branches: 3
+	},
+	{
+		main: 7,
+		branches: 4
+	},
+	{
+		main: 8,
+		branches: 4
+	},
+	{
+		main: 9,
+		branches: 5
 	}
 ];
+/** AI castles go up to the same level as the castle heart. */
+var AI_MAX_LEVEL = MAX_HEART_LEVEL;
 /** Builds the castle without measuring it. Deterministic for a seed. */
 function generateLayout(opts, attemptSeed = 0) {
-	const level = Math.max(1, Math.min(5, Math.round(opts.level)));
+	const level = Math.max(1, Math.min(AI_MAX_LEVEL, Math.round(opts.level)));
 	const seedRng = createRng(hashString(`ai:${opts.seed}:${level}:${attemptSeed}`));
 	const ids = Object.keys(PERSONALITIES);
 	const personality = PERSONALITIES[opts.personality ?? ids[Math.floor(seedRng.next() * ids.length)]];
-	const limits = aiLimits(level);
+	const limits = heartLimits(level);
 	const shape = LEVEL_SHAPE[level - 1];
 	const mainRooms = Math.min(shape.main + 1, limits.maxRooms - 1);
 	const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);
@@ -19311,10 +19333,13 @@ function generateLayout(opts, attemptSeed = 0) {
 		const boss = personality.bosses[Math.floor(rng.next() * personality.bosses.length)];
 		treasure.room.placements.push(placeBoss(treasure, boss, "boss"));
 		if (level >= 2) {
-			const branch = placed.find((p) => !p.main) ?? placed.filter((p) => p.main && p.room.template !== "entrance" && !isBossRoom(p.room.template)).at(-1);
-			const elites = personality.elites.filter((e) => encounterCost(e) <= budget * .45);
-			const e = elites[Math.floor(rng.next() * elites.length)];
-			if (branch && e) {
+			const eliteCount = 1 + Math.floor((level - 2) / 3);
+			const spots = [...placed.filter((p) => !p.main), ...placed.filter((p) => p.main && p.room.template !== "entrance" && !isBossRoom(p.room.template)).reverse()];
+			for (let k = 0; k < eliteCount && k < spots.length; k++) {
+				const branch = spots[k];
+				const elites = personality.elites.filter((e) => spent + encounterCost(e) <= budget * (.3 + .15 * (k + 1)));
+				const e = elites[Math.floor(rng.next() * elites.length)];
+				if (!e) break;
 				const added = placeEncounter(rng, branch, e, nextId);
 				if (added) {
 					branch.room.placements.push(...added);
@@ -19327,7 +19352,7 @@ function generateLayout(opts, attemptSeed = 0) {
 			const left = fillOrder.length - i;
 			const share = left === 1 ? budget - spent : Math.floor((budget - spent) / left * (.8 + i / fillOrder.length * .5));
 			let roomSpent = 0;
-			for (let tries = 0; tries < 8; tries++) {
+			for (let tries = 0; tries < 8 + level; tries++) {
 				const affordable = (isBossRoom(p.room.template) ? personality.guards : personality.encounters).filter((e) => spent + encounterCost(e) <= budget);
 				const fitting = affordable.filter((e) => encounterCost(e) <= share - roomSpent + 2);
 				const e = (roomSpent === 0 && fitting.length === 0 ? affordable.reduce((a, b) => !a || encounterCost(b) < encounterCost(a) ? b : a, null) : null) ?? pickWeighted(rng, fitting, (x) => x.weight ?? 1);
@@ -19341,7 +19366,11 @@ function generateLayout(opts, attemptSeed = 0) {
 				if (isBossRoom(p.room.template)) break;
 			}
 		});
-		for (const p of placed.filter((x) => x.room.template !== "entrance")) {
+		for (const p of [
+			1,
+			2,
+			3
+		].flatMap(() => placed.filter((x) => x.room.template !== "entrance"))) {
 			if (spent >= budget - 1) break;
 			const added = placeEncounter(rng, p, personality.filler, nextId);
 			if (added) {
@@ -19389,7 +19418,7 @@ function generateAiCastle(opts) {
 				seed: hashString(`${opts.seed}:${classId}`),
 				profile: "standard",
 				classId,
-				timeLimitSeconds: 300
+				timeLimitSeconds: 600
 			});
 			const bot = new Bot(sim);
 			while (sim.status === "running") sim.step(bot.input());
@@ -19418,7 +19447,7 @@ function generateAiCastle(opts) {
 }
 /** Rebuilds a daily AI castle from its key (the server does this to check raids). */
 function aiCastleFromKey(key) {
-	const m = /^ai:(\d{4}-\d{2}-\d{2}):([1-5]):([0-3])$/.exec(key);
+	const m = /^ai:(\d{4}-\d{2}-\d{2}):(10|[1-9]):([0-3])$/.exec(key);
 	if (!m) return null;
 	const [, day, level, index] = m;
 	return generateAiCastle({
@@ -19595,7 +19624,12 @@ var AI_VAULT = [
 	220,
 	360,
 	540,
-	760
+	760,
+	1e3,
+	1300,
+	1650,
+	2050,
+	2500
 ];
 var STAR_FRACTION = [
 	0,
@@ -19624,7 +19658,7 @@ function settleAiRaid(args) {
 		crowns: 0,
 		practice: true
 	};
-	const lv = Math.max(1, Math.min(5, args.level));
+	const lv = Math.max(1, Math.min(AI_VAULT.length, args.level));
 	const gain = Math.max(0, (STAR_FRACTION[args.stars] ?? 0) - (STAR_FRACTION[args.prevBestStars] ?? 0));
 	return {
 		gold: args.roomGold + Math.floor((AI_VAULT[lv - 1] ?? 120) * gain),

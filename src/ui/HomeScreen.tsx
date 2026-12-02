@@ -199,7 +199,7 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
   }, [net.kind, profile.id]);
 
   const [demoBoss, setDemoBoss] = useState<BossId>('troll_chieftain');
-  const aiLevel = Math.max(1, Math.min(5, profile.castle.heartLevel));
+  const aiLevel = Math.max(1, Math.min(10, profile.castle.heartLevel));
   const [ai, setAi] = useState<DailyAi[] | null>(() => cachedDailyAi(aiLevel));
   const [aiError, setAiError] = useState(false);
   useEffect(() => {
