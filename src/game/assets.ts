@@ -52,6 +52,25 @@ export function loadAssets(): Promise<boolean> {
   const load = (pack: Pack) => loader.loadAsync(`${baseUrl()}${pack}.glb`);
   loading = Promise.all((['dungeon', 'characters', 'gear', 'anims'] as Pack[]).map(load)).then(
     ([dungeon, characters, gear, anims]) => {
+      // The loader makes names unique per file ("hips_3"); every character has
+      // its own bones, so give them back their real names, and the clips too.
+      const realNames = new Map<string, string>();
+      for (const g of [dungeon!, characters!, gear!, anims!]) {
+        g.scene.traverse((o) => {
+          const original = o.userData.name as string | undefined;
+          if (!original) return;
+          const real = THREE.PropertyBinding.sanitizeNodeName(original);
+          realNames.set(o.name, real);
+          o.name = real;
+        });
+      }
+      for (const c of anims!.animations) {
+        for (const track of c.tracks) {
+          const dot = track.name.indexOf('.');
+          const node = track.name.slice(0, dot);
+          track.name = (realNames.get(node) ?? node) + track.name.slice(dot);
+        }
+      }
       for (const g of [dungeon!, characters!, gear!]) {
         for (const child of g.scene.children) {
           child.updateMatrixWorld(true);

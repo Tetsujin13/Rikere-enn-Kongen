@@ -7,6 +7,7 @@ import { buildCastleMap, CASTLE_CELLS, MAP_TILES, SIDE_STEP, Tile, type CastleMa
 import { ELITE } from '../core/content';
 import { CELL_TILES } from '../core/rooms';
 import type { Castle, MonsterId, RoomInstance, TilePos, TrapId } from '../core/types';
+import type { Actor } from './actors';
 import { assets } from './assets';
 import { PostFX } from './post';
 import { buildLevel, TorchLights } from './level';
@@ -60,6 +61,7 @@ export class EditorView {
   private selectRing: THREE.Mesh;
   private pidRoots = new Map<string, THREE.Object3D>();
   private bobbers: { body: THREE.Object3D; phase: number }[] = [];
+  private actors: Actor[] = [];
   private vaultLight: THREE.PointLight | null = null;
   private hidden = new Set<string>();
   private map: CastleMap | null = null;
@@ -136,6 +138,8 @@ export class EditorView {
     }
     this.pidRoots.clear();
     this.bobbers = [];
+    for (const a of this.actors) a.dispose();
+    this.actors = [];
     this.vaultLight = null;
 
     for (const m of map.monsters) {
@@ -148,7 +152,11 @@ export class EditorView {
       model.root.userData.pid = m.placementId;
       this.things.add(model.root);
       this.pidRoots.set(m.placementId, model.root);
-      this.bobbers.push({ body: model.body, phase: m.pos.x * 1.7 + m.pos.y });
+      if (model.actor) {
+        this.actors.push(model.actor);
+        // Everyone idles out of step.
+        model.actor.update((m.pos.x * 0.37 + m.pos.y * 0.61) % 2);
+      } else this.bobbers.push({ body: model.body, phase: m.pos.x * 1.7 + m.pos.y });
     }
     for (const t of map.traps) {
       const model = createTrap(t.type);
@@ -294,6 +302,7 @@ export class EditorView {
           model.root.add(createEliteRing());
         }
         if (g.kind === 'trap') model.root.rotation.y = Math.atan2(g.dir.x, g.dir.y);
+        if ('actor' in model && model.actor) model.actor.update(0.3);
         ghostify(model.root, g.valid);
         model.root.position.set(0.5, 0, 0.5);
         const pad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: g.valid ? 0x3cff7a : 0xff3b2f, transparent: true, opacity: 0.45, depthWrite: false }));
@@ -452,6 +461,7 @@ export class EditorView {
       last = now;
       this.time += dt;
       for (const b of this.bobbers) b.body.scale.y = 1 + Math.sin(this.time * 2 + b.phase) * 0.03;
+      for (const a of this.actors) a.update(dt);
       if (this.vaultLight) this.vaultLight.intensity = 5 + Math.sin(this.time * 3) * 1.2;
       const pulse = 0.6 + Math.sin(this.time * 4) * 0.3;
       for (const m of this.marks.children) if (m.userData.door) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = pulse;

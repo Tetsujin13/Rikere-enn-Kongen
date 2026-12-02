@@ -79,6 +79,7 @@ export class RaidRenderer {
   private prevProjectiles = new Map<number, { x: number; y: number }>();
   private heroFlashUntil = 0;
   private heroForm = 'caster';
+  private heroDown = false;
   private gateBars: THREE.Group[] = [];
   private allies = new Map<number, THREE.Group>();
   private targetRing: THREE.Mesh | null = null;
@@ -237,17 +238,46 @@ export class RaidRenderer {
     const t = this.time;
     for (const e of events) {
       switch (e.type) {
-        case 'heroHit':
+        case 'heroHit': {
           this.heroFlashUntil = t + 0.18;
+          const a = this.hero.actor;
+          if (a && !a.busy() && e.amount >= this.sim.hero.maxHp * 0.08) a.once('hit', { speed: 1.8 });
           break;
-        case 'monsterHit':
-          (this.monsters[e.id] as MonsterView).flashUntil = t + 0.12;
+        }
+        case 'swing':
+          this.hero.actor?.once('attack', { speed: 1.5 });
           break;
-        case 'monsterWindup':
-          (this.monsters[e.id] as MonsterView).windupAt = t;
+        case 'castDone':
+          this.hero.actor?.once('cast', { speed: 1.6 });
           break;
+        case 'won':
+          this.hero.actor?.once('cheer', { hold: true });
+          break;
+        case 'monsterHit': {
+          const v = this.monsters[e.id] as MonsterView;
+          v.flashUntil = t + 0.12;
+          const a = v.model.actor;
+          if (a && !a.busy() && this.sim.monsters[e.id]?.mode !== 'dead' && !this.sim.monsters[e.id]?.boss) a.once('hit', { speed: 1.8 });
+          break;
+        }
+        case 'monsterWindup': {
+          const v = this.monsters[e.id] as MonsterView;
+          v.windupAt = t;
+          const m = this.sim.monsters[e.id];
+          const def = m ? MONSTERS[m.type] : null;
+          const windup = def && 'windup' in def.behaviour ? def.behaviour.windup : 0.4;
+          // The swing lands as the wind-up ends: the clip's hit is about halfway through.
+          v.model.actor?.once(v.model.actor.style === 'caster' ? 'cast' : v.model.actor.style === 'ranged' ? 'shoot' : 'attack', { duration: windup / 0.5 });
+          break;
+        }
+        case 'monsterAggro': {
+          const a = (this.monsters[e.id] as MonsterView).model.actor;
+          if (a && a.base.startsWith('Skeleton') && this.sim.monsters[e.id]?.asleep) a.once('awaken', { speed: 2.2 });
+          break;
+        }
         case 'monsterDied': {
           (this.monsters[e.id] as MonsterView).diedAt = t;
+          (this.monsters[e.id] as MonsterView).model.actor?.once('death', { hold: true, speed: 1.2 });
           const m = this.sim.monsters[e.id];
           if (m && e.gold > 0) this.spawnCoins(m.x, m.y, e.gold);
           break;
@@ -258,7 +288,11 @@ export class RaidRenderer {
           break;
         }
         case 'shot':
-          if (e.from === 'hero') this.shotAt = t;
+          if (e.from === 'hero') {
+            this.shotAt = t;
+            const a = this.hero.actor;
+            if (a) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'attack', { speed: 1.6 });
+          }
           if (e.from === 'trap') (this.traps[e.id] as TrapView).firedAt = t;
           break;
         case 'trapHit':
@@ -275,6 +309,7 @@ export class RaidRenderer {
           break;
         case 'dash':
           this.spawnGhost();
+          this.hero.actor?.once('dodge', { speed: 1.7 });
           break;
         case 'potion':
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff5a8a, 1.0, 0.6);
@@ -287,6 +322,7 @@ export class RaidRenderer {
           const v = this.monsters[e.id] as MonsterView;
           const m = this.sim.monsters[e.id];
           v.diedAt = -1;
+          if (v.model.actor) v.model.actor.once('hit', { speed: 3 });
           v.model.root.visible = true;
           v.model.root.position.y = 0;
           v.model.root.scale.setScalar(v.scale);
@@ -337,6 +373,8 @@ export class RaidRenderer {
           break;
         case 'ability': {
           const a = this.sim.loadout.bar[e.slot];
+          const actor = this.hero.actor;
+          if (actor && !this.sim.hero.cast) actor.once(actor.style === 'caster' ? 'cast' : actor.style === 'ranged' ? 'shoot' : 'special', { speed: 1.5 });
           if (a?.effects.some((f) => f.k === 'charge')) this.spawnGhost();
           if (a?.effects.some((f) => f.k === 'buff' || f.k === 'absorb')) this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
           break;
@@ -412,29 +450,53 @@ export class RaidRenderer {
     const hm = this.hero;
     hm.root.position.set(hx, 0, hy);
     const moving = Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
-    hm.body.position.y = 0.55 + (moving ? Math.abs(Math.sin(t * 12)) * 0.05 : 0);
-    if (h.whirlTicks > 0) {
-      hm.root.rotation.y += dt * 22;
-      hm.weaponPivot.rotation.set(0, Math.PI / 2, 0);
-    } else {
-      const targetYaw = Math.atan2(h.fx, h.fy);
-      hm.root.rotation.y = lerpAngle(hm.root.rotation.y, targetYaw, Math.min(1, dt * 18));
-      if (!sim.auto.ranged) {
-        const swing = h.swingTicks > 0 ? 1 - (h.swingTicks - alpha) / ticks(0.2) : 1;
-        hm.weaponPivot.rotation.y = h.swingTicks > 0 ? 1.1 - swing * 2.4 : 0.35;
-        hm.weaponPivot.rotation.x = h.swingTicks > 0 ? 0.2 : -0.35;
+    const actor = hm.actor;
+    if (actor) {
+      actor.update(dt);
+      hm.root.rotation.y = lerpAngle(hm.root.rotation.y, Math.atan2(h.fx, h.fy), Math.min(1, dt * 18));
+      if (h.dead) {
+        if (!this.heroDown) {
+          this.heroDown = true;
+          actor.once('death', { hold: true, speed: 1.3 });
+        }
       } else {
-        const k = Math.min(1, (t - this.shotAt) / 0.15);
-        const baseZ = h.classId === 'hunter' ? 0.32 : 0.05;
-        hm.weaponPivot.position.z = baseZ - (1 - k) * 0.12;
+        if (this.heroDown) {
+          this.heroDown = false;
+          actor.once('hit', { speed: 3 });
+        }
+        const inFight = sim.monsters.some((m) => m.aware && m.mode !== 'dead' && Math.hypot(m.x - h.x, m.y - h.y) < 7);
+        if (h.whirlTicks > 0) actor.loop('channel', 1.2);
+        else if (h.cast) actor.loop('channel');
+        else if (moving) actor.loop('run', 1.15);
+        else actor.loop(inFight ? 'combat' : 'idle');
+      }
+    } else {
+      hm.body.position.y = 0.55 + (moving ? Math.abs(Math.sin(t * 12)) * 0.05 : 0);
+      if (h.whirlTicks > 0) {
+        hm.root.rotation.y += dt * 22;
+        hm.weaponPivot.rotation.set(0, Math.PI / 2, 0);
+      } else {
+        const targetYaw = Math.atan2(h.fx, h.fy);
+        hm.root.rotation.y = lerpAngle(hm.root.rotation.y, targetYaw, Math.min(1, dt * 18));
+        if (!sim.auto.ranged) {
+          const swing = h.swingTicks > 0 ? 1 - (h.swingTicks - alpha) / ticks(0.2) : 1;
+          hm.weaponPivot.rotation.y = h.swingTicks > 0 ? 1.1 - swing * 2.4 : 0.35;
+          hm.weaponPivot.rotation.x = h.swingTicks > 0 ? 0.2 : -0.35;
+        } else {
+          const k = Math.min(1, (t - this.shotAt) / 0.15);
+          const baseZ = h.classId === 'hunter' ? 0.32 : 0.05;
+          hm.weaponPivot.position.z = baseZ - (1 - k) * 0.12;
+        }
       }
     }
     const flashing = t < this.heroFlashUntil;
-    for (const m of hm.materials) m.emissive.setHex(flashing ? 0x991a10 : h.rootTicks > 0 ? 0x333333 : h.slowTicks > 0 ? 0x1f3a10 : 0x000000);
+    for (const m of hm.materials) m.emissive.setHex(flashing ? 0x991a10 : h.rootTicks > 0 ? 0x333333 : h.slowTicks > 0 ? 0x1f3a10 : ((m.userData.baseEmissive as number | undefined) ?? 0x000000));
     hm.root.visible = true;
     if (h.dead) {
-      hm.root.rotation.z = Math.min(Math.PI / 2, hm.root.rotation.z + dt * 6);
-      hm.root.visible = Math.floor(t * 10) % 2 === 0;
+      if (!actor) {
+        hm.root.rotation.z = Math.min(Math.PI / 2, hm.root.rotation.z + dt * 6);
+        hm.root.visible = Math.floor(t * 10) % 2 === 0;
+      }
     } else {
       hm.root.rotation.z = 0;
       if (h.invulnerableTicks > 4 && h.dashTicks === 0) hm.root.visible = Math.floor(t * 14) % 2 === 0;
@@ -471,6 +533,19 @@ export class RaidRenderer {
     const t = this.time;
     const def = MONSTERS[m.type];
     const model = v.model;
+    model.actor?.update(dt);
+    if (m.mode === 'dead' && model.actor) {
+      // Fall, lie a moment, then sink into the floor.
+      const since = v.diedAt >= 0 ? t - v.diedAt : 9;
+      model.root.position.y = -Math.max(0, since - 1.6) * 0.9;
+      if (since > 2.8) model.root.visible = false;
+      v.hpBar.visible = false;
+      v.zzz.visible = false;
+      if (v.telegraph) v.telegraph.visible = false;
+      if (v.warnCircle) v.warnCircle.visible = false;
+      if (v.warnStrip) v.warnStrip.visible = false;
+      return;
+    }
     if (m.mode === 'dead') {
       const k = v.diedAt >= 0 ? Math.min(1, (t - v.diedAt) / 0.35) : 1;
       model.root.scale.setScalar(Math.max(0.001, (1 - k) * v.scale));
@@ -493,18 +568,31 @@ export class RaidRenderer {
     const charging = m.mode === 'windup' || m.mode === 'fuse';
     const windupTime = 'windup' in def.behaviour ? def.behaviour.windup : 0.4;
     const windup = charging ? Math.min(1, (t - v.windupAt) / windupTime) : 0;
-    const bob = m.aware ? Math.abs(Math.sin(t * 14 + i)) * 0.06 : Math.sin(t * 2 + i) * 0.02;
-    model.body.scale.set(1 + windup * 0.2, 1 - windup * 0.1 + bob, 1 + windup * 0.2);
+    if (model.actor) {
+      const a = model.actor;
+      const movingM = Math.abs(m.x - px) + Math.abs(m.y - py) > 0.004;
+      if (!a.busy()) {
+        if (movingM) a.loop('run', Math.max(0.7, Math.min(1.4, def.speed / 3.6)));
+        else if (m.asleep && !m.aware && a.base.startsWith('Skeleton')) a.loop('pose');
+        else a.loop(m.aware ? 'combat' : 'idle');
+      }
+      // A little swell while winding up, on top of the clip.
+      model.root.scale.setScalar(v.scale * (1 + windup * 0.08));
+    } else {
+      const bob = m.aware ? Math.abs(Math.sin(t * 14 + i)) * 0.06 : Math.sin(t * 2 + i) * 0.02;
+      model.body.scale.set(1 + windup * 0.2, 1 - windup * 0.1 + bob, 1 + windup * 0.2);
+    }
 
     const flash = t < v.flashUntil;
     for (const mt of model.materials) {
-      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? 0x333333 : m.enraged ? 0x4a0800 : 0x000000);
-      mt.emissiveIntensity = flash ? 0.8 : windup > 0 ? windup : m.enraged ? 0.6 + Math.sin(t * 8) * 0.3 : 1;
+      const base = (mt.userData.baseEmissive as number | undefined) ?? 0x000000;
+      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? 0x333333 : m.enraged ? 0x4a0800 : base);
+      mt.emissiveIntensity = flash ? 0.8 : windup > 0 ? windup : m.enraged ? 0.6 + Math.sin(t * 8) * 0.3 : ((mt.userData.baseEmissiveIntensity as number | undefined) ?? 1);
     }
     if (m.boss) this.renderBossWarning(m, v);
 
-    // Per-type touches.
-    switch (m.type) {
+    // Per-type touches (the hand-built models only).
+    switch (model.actor ? null : m.type) {
       case 'mimic': {
         const lid = model.extra as THREE.Object3D;
         const tongue = lid.userData.tongue as THREE.Object3D;
