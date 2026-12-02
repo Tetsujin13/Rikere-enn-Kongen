@@ -19,15 +19,11 @@ import { applyHeroRaid } from '../meta/heroActions';
 import { heroLevel, raidLoadouts, type HeroGains } from '../core/hero/hero';
 import { applyLoot } from '../meta/town';
 import type { MaterialDrops } from '../core/hero/weapons';
-import { TownScreen } from './TownScreen';
-import { QuestScreen } from './QuestScreen';
 import { recordQuestEvent } from '../meta/quests';
 import type { ActiveQuest } from '../core/quests';
 import { AI_PAID_TRIES } from '../core/economy';
-import { HeroScreen } from './HeroScreen';
 import { EditorScreen } from './EditorScreen';
-import { HomeScreen } from './HomeScreen';
-import { OnlineScreen } from './OnlineScreen';
+import { HomeScreen, type HomeTab } from './HomeScreen';
 import { ProfileScreen } from './ProfileScreen';
 import { ResultCard, type ServerCheck } from './ResultCard';
 
@@ -60,10 +56,6 @@ function localMonsterLevel(plan: RaidPlan, profile: Profile): number {
 type Screen =
   | { kind: 'profiles' }
   | { kind: 'home' }
-  | { kind: 'friends' }
-  | { kind: 'hero' }
-  | { kind: 'town' }
-  | { kind: 'quests' }
   | { kind: 'editor' }
   | { kind: 'starting'; plan: RaidPlan }
   | { kind: 'start-failed'; plan: RaidPlan; message: string }
@@ -91,6 +83,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   );
   const profile = save.profiles.find((p) => p.id === save.activeId) ?? null;
   const [screen, setScreen] = useState<Screen>(profile ? { kind: 'home' } : { kind: 'profiles' });
+  const [tab, setTab] = useState<HomeTab>('raid');
   const runner = useRef<RaidRunner | null>(null);
   const preview = useRef<PreviewRunner | null>(null);
 
@@ -111,7 +104,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   }, [net.kind, activeId]);
 
   // Attract mode behind the menus.
-  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'friends' || screen.kind === 'hero' || screen.kind === 'town' || screen.kind === 'quests';
+  const wantPreview = screen.kind === 'profiles' || screen.kind === 'home';
   useEffect(() => {
     if (!wantPreview) return;
     const p = new PreviewRunner(gl, () => DEMO_CASTLE);
@@ -266,23 +259,13 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       return (
         <HomeScreen
           profile={profile}
+          tab={tab}
+          onTab={setTab}
           onEdit={() => setScreen({ kind: 'editor' })}
           onRaid={(p) => void startRaid(p)}
           onProfiles={() => setScreen({ kind: 'profiles' })}
-          onFriends={() => setScreen({ kind: 'friends' })}
-          onHero={() => setScreen({ kind: 'hero' })}
-          onTown={() => setScreen({ kind: 'town' })}
-          onQuests={() => setScreen({ kind: 'quests' })}
         />
       );
-    case 'quests':
-      return <QuestScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
-    case 'town':
-      return <TownScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
-    case 'hero':
-      return <HeroScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
-    case 'friends':
-      return <OnlineScreen profile={profile} onClose={() => setScreen({ kind: 'home' })} />;
     case 'editor':
       return (
         <EditorScreen
