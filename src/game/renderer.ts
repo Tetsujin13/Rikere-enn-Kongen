@@ -8,8 +8,10 @@ import { targetSpot } from '../core/sim/combat';
 import { ticks } from '../core/rules';
 import type { MonsterState, RaidSim, SimEvent, TrapState } from '../core/sim/raidSim';
 import { assets } from './assets';
+import { CameraRig } from './cameraRig';
 import { disposeTree } from './dispose';
 import { Dust, PostFX } from './post';
+import { buildEnvironment, skyDome, type Environment } from './environment';
 import { buildLevel, TorchLights } from './level';
 import {
   createCoin,
@@ -29,7 +31,6 @@ import {
   type TrapModel,
 } from './models';
 
-const CAMERA_OFFSET = new THREE.Vector3(0, 12.5, 9);
 
 interface MonsterView {
   model: MonsterModel;
@@ -92,8 +93,12 @@ export class RaidRenderer {
   private time = 0;
   private flashUntil = 0;
   private torchLights: TorchLights;
+  /** The camera: isometric overview or behind the hero. */
+  rig!: CameraRig;
   private heroLight: THREE.PointLight;
   private dust = new Dust();
+  private environment: Environment | null = null;
+  private sky: THREE.Mesh | null = null;
   private post: PostFX;
 
   /** One WebGL context for the whole app; a new RaidRenderer per raid. */
@@ -113,7 +118,7 @@ export class RaidRenderer {
   ) {
     this.renderer = gl;
     this.scene.background = new THREE.Color(0x1b1410);
-    this.scene.fog = new THREE.Fog(0x0d0a08, 16, 32);
+    this.scene.fog = assets.ready ? new THREE.Fog(0x6a4a46, 34, 110) : new THREE.Fog(0x0d0a08, 16, 32);
 
     // Dim, cool fill: the torches and the hero's light do the warm work.
     this.scene.add(new THREE.HemisphereLight(0xa9b4d6, 0x2a1d14, assets.ready ? 0.55 : 1.1));
@@ -135,6 +140,12 @@ export class RaidRenderer {
 
     const level = buildLevel(sim.map);
     this.scene.add(level);
+    if (assets.ready) {
+      // The castle floats on rocks over the clouds at dusk.
+      this.environment = buildEnvironment(sim.map);
+      this.sky = skyDome();
+      this.scene.add(this.environment.group, this.sky);
+    }
     this.torchLights = new TorchLights(this.scene, 8, 5.5, 9);
     this.torchLights.setLevel(level);
     // Torchlight's trick: a warm light that walks with the hero.
@@ -189,6 +200,8 @@ export class RaidRenderer {
     this.prevMonsters = new Float64Array(sim.monsters.length * 2);
     this.beforeStep();
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
+    this.rig = new CameraRig(this.camera, gl.domElement);
+    this.rig.update(sim.hero.x, sim.hero.y, 0, true);
     this.resize();
   }
 
@@ -517,15 +530,16 @@ export class RaidRenderer {
     this.flash.intensity = t < this.flashUntil ? (this.flashUntil - t) * 40 : 0;
 
     // Camera follows smoothly; the sun follows so shadows stay sharp near the hero.
-    this.cameraTarget.lerp(new THREE.Vector3(hx, 0, hy), Math.min(1, dt * 6));
-    this.camera.position.copy(this.cameraTarget).add(CAMERA_OFFSET);
-    this.camera.lookAt(this.cameraTarget.x, 0.6, this.cameraTarget.z);
+    this.rig.update(hx, hy, dt);
+    this.cameraTarget.copy(this.rig.target);
     this.torchLights.update(this.cameraTarget, t);
     this.dust.update(this.cameraTarget, t);
+    this.environment?.update(t);
     this.heroLight.position.set(hx, 2.8, hy + 0.6);
     this.sun.position.set(this.cameraTarget.x - 6, 14, this.cameraTarget.z - 4);
     this.sun.target.position.copy(this.cameraTarget);
 
+    this.sky?.position.copy(this.camera.position);
     this.post.render();
   }
 
@@ -997,6 +1011,16 @@ export class RaidRenderer {
 
   // ------------------------------------------------------------- utils
 
+  /** WASD / stick vector → world direction, following the camera's turn. */
+  moveToWorld(mx: number, my: number): { x: number; y: number } {
+    return this.rig.toWorld(mx, my);
+  }
+
+  /** The last press became a camera drag, not a click. */
+  wasCameraDrag(): boolean {
+    return this.rig.wasDrag();
+  }
+
   /** Screen point → world tile position on the floor, or null. */
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -1027,6 +1051,7 @@ export class RaidRenderer {
 
   /** Frees GPU memory for this raid's scene (the WebGL context and shared geometries are kept). */
   dispose(): void {
+    this.rig.dispose();
     this.post.dispose();
     disposeTree(this.scene);
     this.scene.clear();

@@ -49,6 +49,9 @@ function baseUrl(): string {
  * lists their urls in models/manifest.json.
  */
 async function packUrls(): Promise<Record<Pack, string>> {
+  // The single-file build carries the packs inside the page.
+  const inline = (window as unknown as { __REK_MODELS__?: Partial<Record<Pack, string>> }).__REK_MODELS__;
+  if (inline?.dungeon && inline.characters && inline.gear && inline.anims) return inline as Record<Pack, string>;
   const plain = { dungeon: 'dungeon.glb', characters: 'characters.glb', gear: 'gear.glb', anims: 'anims.glb' };
   const urls = Object.fromEntries(Object.entries(plain).map(([k, v]) => [k, baseUrl() + v])) as Record<Pack, string>;
   try {

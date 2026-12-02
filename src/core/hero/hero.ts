@@ -258,6 +258,7 @@ export function buildLoadout(h: HeroData, specIndex = h.activeSpec, levelOverrid
     ...(mainTree(classId, points) ? { specTree: mainTree(classId, points)!.id } : {}),
     procs: [...(kit.procs ?? []), ...te.procs].map((p) => ({ ...p, effect: scaleFx([p.effect], scale)[0]! })),
     passives,
+    ...(kit.shield && equippedItems(h, spec).some((i) => i.slot === 'shield') ? { shield: true } : {}),
   };
 }
 

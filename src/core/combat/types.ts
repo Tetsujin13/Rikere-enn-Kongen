@@ -171,6 +171,8 @@ export interface AutoAttack {
   ranged: boolean;
   look?: 'arrow' | 'bolt';
   school: School;
+  /** Two weapons: an off-hand swing on its own timer, at half damage. */
+  dual?: boolean;
 }
 
 export interface ClassKit {

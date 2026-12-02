@@ -3,13 +3,14 @@
 // under the pointer?"; the editor screen owns the castle and the rules.
 
 import * as THREE from 'three';
-import { buildCastleMap, CASTLE_CELLS, MAP_TILES, SIDE_STEP, Tile, type CastleMap } from '../core/castleMap';
+import { buildCastleMap, CASTLE_CELLS, DOOR_MID_INDEX, MAP_TILES, SIDE_STEP, Tile, type CastleMap } from '../core/castleMap';
 import { ELITE } from '../core/content';
 import { CELL_TILES } from '../core/rooms';
 import type { Castle, MonsterId, RoomInstance, TilePos, TrapId } from '../core/types';
 import type { Actor } from './actors';
 import { assets } from './assets';
 import { PostFX } from './post';
+import { buildEnvironment, type Environment } from './environment';
 import { buildLevel, TorchLights } from './level';
 import { disposeTree } from './dispose';
 import { createEliteRing, createMonster, createTextSprite, createTrap, createVault } from './models';
@@ -73,6 +74,7 @@ export class EditorView {
   private running = false;
   private time = 0;
   private torchLights: TorchLights;
+  private env: Environment | null = null;
   private post: PostFX;
   private lastCastle: Castle | null = null;
   private offReady: () => void;
@@ -128,6 +130,15 @@ export class EditorView {
     }
     this.level = buildLevel(map);
     this.scene.add(this.level);
+    if (this.env) {
+      this.scene.remove(this.env.group);
+      disposeTree(this.env.group);
+      this.env = null;
+    }
+    if (assets.ready) {
+      this.env = buildEnvironment(map);
+      this.scene.add(this.env.group);
+    }
     this.torchLights.setLevel(this.level);
 
     for (const g of [this.things, this.marks]) {
@@ -213,7 +224,7 @@ export class EditorView {
     const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffc94a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
     for (const d of map.doors) {
       if (d.open) continue;
-      const mid = d.tiles[1]!;
+      const mid = d.tiles[DOOR_MID_INDEX]!;
       const step = SIDE_STEP[d.side];
       const ax = mid.x + 0.5 + step.x * 1.1;
       const ay = mid.y + 0.5 + step.y * 1.1;
@@ -259,7 +270,7 @@ export class EditorView {
   }
 
   private roomSize(room: RoomInstance): { w: number; h: number } {
-    const one = buildCastleMap({ schemaVersion: 1, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...room, cell: { x: 0, y: 0 }, placements: [] }] });
+    const one = buildCastleMap({ schemaVersion: 2, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...room, cell: { x: 0, y: 0 }, placements: [] }] });
     let w = 0;
     let h = 0;
     for (let i = 0; i < one.roomOf.length; i++) {
@@ -286,7 +297,7 @@ export class EditorView {
       this.ghostKey = key;
       const grp = new THREE.Group();
       if (g.kind === 'room') {
-        const one = buildCastleMap({ schemaVersion: 1, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...g.room, cell: { x: 0, y: 0 }, placements: [] }] });
+        const one = buildCastleMap({ schemaVersion: 2, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...g.room, cell: { x: 0, y: 0 }, placements: [] }] });
         const lvl = buildLevel(one);
         ghostify(lvl, g.valid);
         const { w, h } = this.roomSize(g.room);

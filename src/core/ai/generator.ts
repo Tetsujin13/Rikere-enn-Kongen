@@ -7,7 +7,7 @@ import { MAX_HEART_LEVEL, castleProblems, heartLimits, doorLaneTiles, makeValida
 import { Bot } from '../bot';
 import { CASTLE_CELLS, rotatedCells, rotateLocal, rotateSide, SIDE_STEP } from '../castleMap';
 import { createRng, hashString, type Rng } from '../rng';
-import { CELL_TILES, ROOM_TEMPLATES, type DoorDef, type Side, isBossRoom } from '../rooms';
+import { CELL_TILES, DOOR_MID, ROOM_TEMPLATES, type DoorDef, type Side, isBossRoom } from '../rooms';
 import { RaidSim } from '../sim/raidSim';
 import type { BossId, Castle, MonsterId, Placement, RoomInstance, RoomTemplateId, Rotation, TilePos, TrapId } from '../types';
 import { PERSONALITIES, type Encounter, type EncounterItem, type Personality, type PersonalityId } from './personalities';
@@ -209,7 +209,7 @@ function doorCentre(template: RoomTemplateId, door: DoorDef): TilePos {
   const t = ROOM_TEMPLATES[template];
   const w = t.cellsW * CELL_TILES;
   const h = t.cellsH * CELL_TILES;
-  const base = door.seg * CELL_TILES + 6;
+  const base = door.seg * CELL_TILES + DOOR_MID;
   if (door.side === 'N') return { x: base, y: 0 };
   if (door.side === 'S') return { x: base, y: h - 1 };
   if (door.side === 'W') return { x: 0, y: base };
@@ -401,7 +401,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
     const owner = personality.owners[Math.floor(rng.next() * personality.owners.length)] as string;
     const castleName = personality.castleNames[Math.floor(rng.next() * personality.castleNames.length)] as string;
     const castle: Castle = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: `ai-${opts.seed}-${level}`,
       ownerId: null,
       name: castleName,

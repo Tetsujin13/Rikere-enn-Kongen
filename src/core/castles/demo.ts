@@ -8,6 +8,7 @@
 
 import type { BossId, Castle, MonsterId, Placement, Rotation, TrapId } from '../types';
 import { isBossRoom } from '../rooms';
+import { migrateCastle } from '../castleMap';
 
 let n = 0;
 const mon = (type: MonsterId, x: number, y: number, elite = false): Placement => ({
@@ -21,7 +22,8 @@ const trap = (type: TrapId, x: number, y: number, rotation: Rotation = 0): Place
 
 const sleepy = [mon('snotling', 3, 2), mon('snotling', 9, 10), mon('snotling', 6, 6)];
 
-export const DEMO_CASTLE: Castle = {
+// Drawn on the 13-tile design grid, then moved to the game grid.
+export const DEMO_CASTLE: Castle = migrateCastle({
   schemaVersion: 1,
   id: 'demo-proveborgen',
   ownerId: null,
@@ -147,10 +149,11 @@ export const DEMO_CASTLE: Castle = {
     castleVersion: 2,
     structureHash: 'demo-v2',
     bpAtValidation: 120,
-    targetTimeMs: 70_000,
+    targetTimeMs: 95_000,
     sleepingPlacementIds: sleepy.map((p) => p.id),
+    schema: 2,
   },
-};
+});
 
 /** The demo castle with another final boss in the treasure room. */
 export function demoCastleWithBoss(boss: BossId): Castle {

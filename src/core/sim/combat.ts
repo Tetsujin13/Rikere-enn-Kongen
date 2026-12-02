@@ -3,6 +3,7 @@
 // resources, damage and healing over time, crowd control, pets and totems,
 // druid forms, talent procs, and the dual-spec swap.
 
+import { BLOCK_REDUCTION, GLANCING_DAMAGE, isBehind, monsterDefense, rollAttack } from '../combat/table';
 import { HERO_RADIUS, MONSTERS } from '../content';
 import type { BarSpell } from '../combat/loadout';
 import type { Form, Fx, Gain, Proc, Resource } from '../combat/types';
@@ -177,27 +178,67 @@ function regen(sim: RaidSim): void {
 
 // ------------------------------------------------------------ damage
 
-/** Deals hero damage to a target (with power, crit, lifesteal, procs). */
-export function heroHit(sim: RaidSim, ref: TargetRef, base: number, school: string, spell: boolean, events: SimEvent[], opts: { noCrit?: boolean; fromX?: number; fromY?: number } = {}): number {
+/**
+ * Deals hero damage to a target: power, the attack table (miss, dodge,
+ * parry, glancing, block, crit), lifesteal and procs. DoTs and procs pass
+ * noCrit and skip the table.
+ */
+export function heroHit(sim: RaidSim, ref: TargetRef, base: number, school: string, spell: boolean, events: SimEvent[], opts: { noCrit?: boolean; fromX?: number; fromY?: number; auto?: boolean } = {}): number {
   const h = sim.hero;
   const spot = targetSpot(sim, ref);
   if (!spot || base <= 0) return 0;
-  const p = opts.noCrit ? { amount: Math.round(base * sim.powerMult(spell) * 10) / 10, crit: false } : sim.heroPower(base, spell);
   h.lastCombatTick = sim.tick;
+  let amount = base * sim.powerMult(spell);
+  let crit = false;
   const m = monsterOf(sim, ref);
+  if (m && !opts.noCrit) {
+    const outcome = rollAttack(sim.rng, {
+      attackerLevel: sim.loadout.level,
+      defenderLevel: sim.monsterLevel,
+      spell,
+      auto: !!opts.auto,
+      behind: isBehind(m.x, m.y, m.fx, m.fy, opts.fromX ?? h.x, opts.fromY ?? h.y),
+      defense: monsterDefense(m.type, m.boss),
+      crit: sim.loadout.stats.crit + sim.buffSum('crit'),
+    });
+    if (outcome === 'miss' || outcome === 'dodge' || outcome === 'parry') {
+      events.push({ type: 'avoided', who: 'monster', id: m.id, kind: outcome });
+      // Being swung at still wakes it up.
+      if (m.mode !== 'dead') sim.alert(m, events);
+      return 0;
+    }
+    if (outcome === 'glancing') {
+      amount *= GLANCING_DAMAGE;
+      events.push({ type: 'glancing', id: m.id });
+    }
+    if (outcome === 'block') {
+      amount *= 1 - BLOCK_REDUCTION;
+      events.push({ type: 'blocked', who: 'monster', id: m.id });
+    }
+    if (outcome === 'crit') {
+      amount *= sim.loadout.stats.critMult;
+      crit = true;
+    }
+  } else if (!m && !opts.noCrit) {
+    // Traps and barricades: no table, just the crit roll.
+    const p = sim.heroPower(base, spell);
+    amount = p.amount;
+    crit = p.crit;
+  }
+  amount = Math.round(amount * 10) / 10;
   if (m) {
     const wasAlive = m.mode !== 'dead';
-    const dealt = sim.heroDamageMonster(m, p.amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, p.crit, school !== 'physical');
-    events.push({ type: 'spellHit', id: m.id, school, amount: dealt, crit: p.crit });
-    if (p.crit) procs(sim, 'crit', events);
+    const dealt = sim.heroDamageMonster(m, amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, crit, school !== 'physical');
+    events.push({ type: 'spellHit', id: m.id, school, amount: dealt, crit });
+    if (crit) procs(sim, 'crit', events);
     if (wasAlive && m.mode === 'dead') procs(sim, 'kill', events);
     return dealt;
   }
   const t = trapOf(sim, ref);
   if (t) {
-    sim.damageTrap(t, p.amount, events);
-    events.push({ type: 'spellHit', id: t.id, school, amount: p.amount, crit: p.crit, trap: true });
-    return p.amount;
+    sim.damageTrap(t, amount, events);
+    events.push({ type: 'spellHit', id: t.id, school, amount, crit, trap: true });
+    return amount;
   }
   return 0;
 }
@@ -232,6 +273,8 @@ export function absorbDamage(sim: RaidSim, amount: number, events: SimEvent[]): 
 
 interface Ctx {
   target: TargetRef | null;
+  /** A plain auto-attack (can glance). */
+  auto?: boolean;
   /** Damage multiplier (execute, finisher combo). */
   mult: number;
   combo: number;
@@ -264,7 +307,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
     case 'strike': {
       if (!ctx.target || !spot) return;
       const amount = (sim.auto.damage * fx.weapon + (fx.flat ?? 0)) * ctx.mult;
-      heroHit(sim, ctx.target, amount, fx.school ?? 'physical', false, events);
+      heroHit(sim, ctx.target, amount, fx.school ?? 'physical', false, events, { auto: ctx.auto });
       if (fx.cleave) {
         let n = 0;
         for (const m of monstersNear(sim, spot.x, spot.y, 1.6)) {
@@ -608,6 +651,7 @@ function stepCast(sim: RaidSim, moving: boolean, events: SimEvent[]): void {
 function stepAutoAttack(sim: RaidSim, events: SimEvent[]): void {
   const h = sim.hero;
   if (h.swingTimer > 0) h.swingTimer--;
+  if (h.offTimer > 0) h.offTimer--;
   if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.swapTicks > 0) return;
   const spot = targetSpot(sim, h.target);
   if (!spot) return;
@@ -615,13 +659,20 @@ function stepAutoAttack(sim: RaidSim, events: SimEvent[]): void {
   const d = Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r;
   const reach = a.ranged ? a.range : 1.25;
   if (d > reach || (a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y))) return;
-  if (h.swingTimer > 0) return;
-  h.swingTimer = ticks(a.speed / sim.heroAttackSpeed());
   const target = h.target!;
+  const speed = ticks(a.speed / sim.heroAttackSpeed());
+  // Dual wield: the off hand swings on its own timer, half a swing out of step, at half damage.
+  if (a.dual && !a.ranged && h.offTimer <= 0 && h.swingTimer > 0) {
+    h.offTimer = speed;
+    applyFx(sim, { k: 'strike', weapon: 0.5, school: a.school }, { target, mult: 1, combo: 1, spell: false, school: a.school, auto: true }, events);
+  }
+  if (h.swingTimer > 0) return;
+  h.swingTimer = speed;
+  if (a.dual && h.offTimer <= 0) h.offTimer = Math.floor(speed / 2);
   if (a.ranged) {
-    applyFx(sim, { k: 'missile', speed: a.look === 'bolt' ? 12 : 16, look: a.look ?? 'arrow', school: a.school, then: [{ k: 'strike', weapon: 1, school: a.school }] }, { target, mult: 1, combo: 1, spell: false, school: a.school }, events);
+    applyFx(sim, { k: 'missile', speed: a.look === 'bolt' ? 12 : 16, look: a.look ?? 'arrow', school: a.school, then: [{ k: 'strike', weapon: 1, school: a.school }] }, { target, mult: 1, combo: 1, spell: false, school: a.school, auto: true }, events);
   } else {
-    applyFx(sim, { k: 'strike', weapon: 1, school: a.school }, { target, mult: 1, combo: 1, spell: false, school: a.school }, events);
+    applyFx(sim, { k: 'strike', weapon: 1, school: a.school }, { target, mult: 1, combo: 1, spell: false, school: a.school, auto: true }, events);
   }
   // Rage from hitting.
   if (activeResource(sim) === 'rage') h.res.rage = Math.min(100, h.res.rage + 9 * a.speed);

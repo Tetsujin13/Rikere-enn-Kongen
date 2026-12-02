@@ -37,6 +37,8 @@ export interface CastState {
   slot: number;
   ticks: number;
   total: number;
+  /** Times this cast was pushed back by damage (at most 3 count). */
+  pushes?: number;
   /** Channels: effects still to apply. */
   pulsesLeft: number;
   target: TargetRef | null;
@@ -59,6 +61,8 @@ export interface HeroState {
   autoAttack: boolean;
   /** Ticks until the next auto-attack swing. */
   swingTimer: number;
+  /** Off-hand swing timer (dual wield). */
+  offTimer: number;
   /** Global cooldown, ticks. */
   gcd: number;
   /** Cooldown ticks per action bar slot. */
@@ -257,6 +261,10 @@ export type SimEvent =
   | { type: 'castStart'; slot: number; id: string }
   | { type: 'castDone'; slot: number; id: string }
   | { type: 'castInterrupted' }
+  | { type: 'castPushed' }
+  | { type: 'avoided'; who: 'hero' | 'monster'; id: number; kind: 'miss' | 'dodge' | 'parry' }
+  | { type: 'blocked'; who: 'hero' | 'monster'; id: number }
+  | { type: 'glancing'; id: number }
   | { type: 'outOfRange' }
   | { type: 'noTarget' }
   | { type: 'notReady' }

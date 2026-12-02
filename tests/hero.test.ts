@@ -152,6 +152,7 @@ describe('combat in the simulation', () => {
     expect(sim.hero.autoAttack).toBe(true);
     // Charge is off the GCD: two presses in a row both work when in range and paid.
     sim.hero.res.rage = 100;
+    sim.monsters[id]!.hp = sim.monsters[id]!.maxHp = 100_000;
     sim.hero.x = sim.monsters[id]!.x;
     sim.hero.y = sim.monsters[id]!.y + 1.1;
     const ev = sim.step(makeInput(0, 0, 0, 0, { ability: 1 }));

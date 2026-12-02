@@ -1,6 +1,7 @@
 // DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
 import { RESOURCE_COLORS, RESOURCE_NAMES } from '../core/combat/types';
+import { SPELLS } from '../core/classes';
 import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
 import { activeResource, manaMax, SWAP, spellBlocked, spellInRange, swapBlocked } from '../core/sim/combat';
 import { TICK_RATE } from '../core/rules';
@@ -60,6 +61,8 @@ export class Hud {
   private tfFill = $('.tf-hp-fill');
   private tfText = $('.tf-hp-text');
   private tfDebuffs = $('.tf-debuffs');
+  private buffBar = $('.buff-bar');
+  private buffKey = '';
   private castBar = $('.cast-bar');
   private castFill = $('.cast-fill');
   private castName = $('.cast-name');
@@ -149,6 +152,26 @@ export class Hud {
         }
         case 'potion':
           this.float(h.x, h.y, `+${e.amount}`, 'heal');
+          break;
+        case 'avoided': {
+          const word = e.kind === 'miss' ? 'Bom' : e.kind === 'dodge' ? 'Unnvikelse' : 'Parert';
+          if (e.who === 'hero') this.float(h.x, h.y - 0.3, word, 'avoid-me');
+          else {
+            const m = sim.monsters[e.id];
+            if (m) this.float(m.x, m.y - 0.3, word, 'avoid');
+          }
+          break;
+        }
+        case 'blocked':
+          if (e.who === 'hero') this.float(h.x, h.y - 0.3, 'Blokkert', 'avoid-me');
+          break;
+        case 'glancing': {
+          const m = sim.monsters[e.id];
+          if (m) this.float(m.x + 0.3, m.y - 0.5, 'Streif', 'avoid');
+          break;
+        }
+        case 'castPushed':
+          this.float(h.x, h.y - 0.9, 'Skjøvet', 'blocked');
           break;
         case 'heroRooted':
           this.float(h.x, h.y - 0.4, 'Fanget!', 'hurt');
@@ -260,6 +283,7 @@ export class Hud {
     this.hpFill.style.width = `${(h.hp / h.maxHp) * 100}%`;
     this.hpText.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
     this.updateResource();
+    this.updateBuffs();
     this.gold.textContent = String(sim.roomGold);
     this.deaths.textContent = String(sim.deaths);
     this.potions.textContent = String(h.potions);
@@ -373,6 +397,31 @@ export class Hud {
       this.tfText.textContent = `${Math.ceil(trap.hp)}`;
       this.tfDebuffs.textContent = '';
     }
+  }
+
+  /** The hero's buffs, heals over time and shield, as WoW-style icons with seconds left. */
+  private updateBuffs(): void {
+    const h = this.sim.hero;
+    const items: string[] = [];
+    for (const b of h.buffs) items.push(`${SPELLS[b.id]?.icon ?? '✨'}|${Math.ceil(b.ticks / TICK_RATE)}|${SPELLS[b.id]?.name ?? ''}`);
+    for (const hot of h.hots) items.push(`💚|${Math.ceil((hot.left * hot.every) / TICK_RATE)}|Helbredelse`);
+    if (h.absorb > 0) items.push(`🛡️|${Math.ceil(h.absorbTicks / TICK_RATE)}|Skjold ${Math.ceil(h.absorb)}`);
+    const key = items.join(';');
+    if (key === this.buffKey) return;
+    this.buffKey = key;
+    this.buffBar.replaceChildren(
+      ...items.map((it) => {
+        const [icon, secs, name] = it.split('|');
+        const el = document.createElement('span');
+        el.className = 'buff';
+        el.title = name ?? '';
+        el.textContent = icon ?? '';
+        const t = document.createElement('small');
+        t.textContent = `${secs}`;
+        el.append(t);
+        return el;
+      }),
+    );
   }
 
   private updateCastBar(): void {

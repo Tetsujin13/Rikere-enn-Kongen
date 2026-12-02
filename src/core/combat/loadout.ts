@@ -41,6 +41,8 @@ export interface CombatLoadout {
   /** The talent tree with the most points (for the bot and the UI). */
   specTree?: string;
   passives: string[];
+  /** A shield in the off hand: the hero can block. */
+  shield?: boolean;
 }
 
 export const BAR_SIZE = 10;

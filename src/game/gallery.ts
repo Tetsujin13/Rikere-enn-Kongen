@@ -3,9 +3,9 @@
 // looks and animations without playing.
 
 import * as THREE from 'three';
-import { CLASS_IDS, type MonsterId } from '../core/types';
-import { MONSTERS } from '../core/content';
-import { createHero, createMonster } from './models';
+import { CLASS_IDS, type MonsterId, type TrapId } from '../core/types';
+import { MONSTERS, TRAPS } from '../core/content';
+import { createHero, createMonster, createTrap, createVault } from './models';
 import { loadAssets, pieceParts } from './assets';
 import { PostFX } from './post';
 
@@ -20,12 +20,12 @@ export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
   scene.add(sun);
   const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 100);
   camera.position.set(5.5, 6.5, 11);
-  camera.lookAt(5.5, 0.6, 1.4);
+  camera.lookAt(5.5, 0.6, 0.6);
   const floor = pieceParts('floor_tile_small')[0];
   if (floor) {
     const m = new THREE.InstancedMesh(floor.geometry, floor.material, 14 * 6);
     let k = 0;
-    for (let x = 0; x < 14; x++) for (let z = 0; z < 6; z++) m.setMatrixAt(k++, new THREE.Matrix4().compose(new THREE.Vector3(x - 1, 0, z - 1.5), new THREE.Quaternion(), new THREE.Vector3(0.5, 0.5, 0.5)));
+    for (let x = 0; x < 14; x++) for (let z = 0; z < 6; z++) m.setMatrixAt(k++, new THREE.Matrix4().compose(new THREE.Vector3(x - 1, 0, z - 2.5), new THREE.Quaternion(), new THREE.Vector3(0.5, 0.5, 0.5)));
     m.receiveShadow = true;
     scene.add(m);
   }
@@ -43,6 +43,14 @@ export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
     scene.add(m.root);
     return m;
   });
+  (Object.keys(TRAPS) as TrapId[]).forEach((id, i) => {
+    const t = createTrap(id);
+    t.root.position.set(i * 1.2, 0, -1.4);
+    scene.add(t.root);
+  });
+  const vault = createVault();
+  vault.root.position.set(12, 0, -1.4);
+  scene.add(vault.root);
   const post = new PostFX(gl, scene, camera);
   gl.setSize(innerWidth, innerHeight, false);
   post.setSize(innerWidth, innerHeight);

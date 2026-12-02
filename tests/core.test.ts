@@ -5,7 +5,7 @@ import { buildCastleMap, rotateLocal, rotateSide, Tile } from '../src/core/castl
 import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
 import { ELITE, MONSTERS, POTIONS, TRAPS } from '../src/core/content';
 import { createRng } from '../src/core/rng';
-import { ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../src/core/rooms';
+import { CELL_TILES, ROOM_SCALE, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../src/core/rooms';
 import { computeStars, timeLimitSeconds } from '../src/core/rules';
 import { makeInput, NO_INPUT, type TickInput } from '../src/core/sim/input';
 import { RaidSim, type SimEvent } from '../src/core/sim/raidSim';
@@ -49,7 +49,8 @@ function testCastle(hallPlacements: Placement[], sleeping: string[] = [], treasu
 }
 
 /** World position of a hall tile in testCastle. */
-const hallTile = (x: number, y: number) => ({ x: 13 + x + 0.5, y: 13 + y + 0.5 });
+/** World position of a hall tile in testCastle, given on the design grid. */
+const hallTile = (x: number, y: number) => ({ x: CELL_TILES + x * ROOM_SCALE + 0.5, y: CELL_TILES + y * ROOM_SCALE + 0.5 });
 
 function place(sim: RaidSim, x: number, y: number) {
   sim.hero.x = x;
@@ -83,8 +84,11 @@ describe('castle map', () => {
     expect(ROOM_TEMPLATE_LIST).toHaveLength(19);
     expect(ROOM_TEMPLATE_LIST.filter((t) => t.boss)).toHaveLength(7);
     for (const t of ROOM_TEMPLATE_LIST) {
-      expect(t.rows).toHaveLength(t.cellsH * 13);
-      for (const row of t.rows) expect(row).toHaveLength(t.cellsW * 13);
+      expect(t.rows).toHaveLength(t.cellsH * CELL_TILES);
+      for (const row of t.rows) expect(row).toHaveLength(t.cellsW * CELL_TILES);
+      // One start or vault tile at most, even though templates are drawn at half size.
+      expect(t.rows.join('').split('S').length - 1).toBeLessThanOrEqual(1);
+      expect(t.rows.join('').split('T').length - 1).toBeLessThanOrEqual(1);
       for (const d of t.doors) expect(d.seg).toBeLessThan(d.side === 'N' || d.side === 'S' ? t.cellsW : t.cellsH);
     }
   });
@@ -92,7 +96,8 @@ describe('castle map', () => {
   it('rotates sides and tiles clockwise, also for 2 × 1 rooms', () => {
     expect(rotateSide('N', 90)).toBe('E');
     expect(rotateSide('W', 180)).toBe('E');
-    expect(rotateLocal({ x: 6, y: 0 }, 90)).toEqual({ x: 12, y: 6 });
+    expect(rotateLocal({ x: 6, y: 0 }, 90, 13, 13)).toEqual({ x: 12, y: 6 });
+    expect(rotateLocal({ x: 12, y: 0 }, 90)).toEqual({ x: 25, y: 12 });
     expect(rotateLocal({ x: 0, y: 0 }, 90, 26, 13)).toEqual({ x: 12, y: 0 });
     expect(rotateLocal({ x: 25, y: 12 }, 180, 26, 13)).toEqual({ x: 0, y: 0 });
     expect(rotateLocal({ x: 25, y: 0 }, 270, 26, 13)).toEqual({ x: 0, y: 0 });
@@ -118,10 +123,11 @@ describe('castle map', () => {
 
   it('opens doors only between matching rooms', () => {
     const map = buildCastleMap(testCastle([]));
-    // Entrance (cell 1,2) north door, local (6,0) → world (19, 26).
-    expect(map.tiles[26 * map.width + 19]).toBe(Tile.Floor);
-    // The hall's west door has no neighbour, so it stays a wall: local (0,6) → world (13, 19).
-    expect(map.tiles[19 * map.width + 13]).toBe(Tile.Wall);
+    // Entrance (cell 1,2) north door, local (12,0) and the row behind it → world (38, 52) and (38, 53).
+    expect(map.tiles[52 * map.width + 38]).toBe(Tile.Floor);
+    expect(map.tiles[53 * map.width + 38]).toBe(Tile.Floor);
+    // The hall's west door has no neighbour, so it stays a wall: local (0,12) → world (26, 38).
+    expect(map.tiles[38 * map.width + 26]).toBe(Tile.Wall);
   });
 });
 
@@ -230,7 +236,7 @@ describe('raid simulation', () => {
   it('powder barrels explode, hurt monsters around them and set off other barrels', () => {
     const sim = new RaidSim(
       testCastle([
-        { id: 'b1', kind: 'trap', type: 'powder_barrel', tile: { x: 4, y: 6 } },
+        { id: 'b1', kind: 'trap', type: 'powder_barrel', tile: { x: 5, y: 6 } },
         { id: 'b2', kind: 'trap', type: 'powder_barrel', tile: { x: 6, y: 6 } },
         { id: 's', kind: 'monster', type: 'snotling', tile: { x: 5, y: 7 } },
       ]),

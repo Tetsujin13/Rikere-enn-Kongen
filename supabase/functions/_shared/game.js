@@ -1,10 +1,26 @@
+/** Door tiles along a cell edge, and how deep the doorway goes into the room. */
 var DOOR_OFFSETS = [
-	5,
-	6,
-	7
+	10,
+	11,
+	12,
+	13,
+	14,
+	15
 ];
 function blank(cellsW, cellsH) {
 	return Array.from({ length: cellsH * 13 }, () => Array.from({ length: cellsW * 13 }, () => "#"));
+}
+/** Design grid → game grid. The start and the vault stay single tiles (top-left of their block). */
+function upscale(g) {
+	const out = [];
+	g.forEach((row) => {
+		for (let dy = 0; dy < 2; dy++) {
+			let line = "";
+			for (const ch of row) for (let dx = 0; dx < 2; dx++) line += (ch === "S" || ch === "T") && (dx > 0 || dy > 0) ? "." : ch;
+			out.push(line);
+		}
+	});
+	return out;
 }
 function fill(g, x0, y0, x1, y1, ch) {
 	for (let y = y0; y <= y1; y++) {
@@ -19,21 +35,26 @@ function put(g, points, ch) {
 		if (row && x >= 0 && x < row.length) row[x] = ch;
 	}
 }
-function toRows(g) {
-	return g.map((r) => r.join(""));
-}
 function template(id, name, description, cellsW, cellsH, doors, draw, boss) {
 	const g = blank(cellsW, cellsH);
 	draw(g);
+	const scaledBoss = boss ? {
+		...boss,
+		bossAt: {
+			x: boss.bossAt.x * 2,
+			y: boss.bossAt.y * 2
+		},
+		aggroDepth: boss.aggroDepth * 2
+	} : void 0;
 	return {
 		id,
 		name,
 		description,
 		cellsW,
 		cellsH,
-		rows: toRows(g),
+		rows: upscale(g),
 		doors,
-		...boss ? { boss } : {}
+		...scaledBoss ? { boss: scaledBoss } : {}
 	};
 }
 function circle(g, cx, cy, r, ch) {
@@ -305,7 +326,7 @@ function toClassId(v) {
 	const s = typeof v === "string" ? v : "";
 	return CLASS_IDS.includes(s) ? s : LEGACY_CLASSES[s] ?? "warrior";
 }
-var MAP_TILES = 78;
+var MAP_TILES = 156;
 var Tile = /* @__PURE__ */ function(Tile) {
 	Tile[Tile["Floor"] = 0] = "Floor";
 	Tile[Tile["Wall"] = 1] = "Wall";
@@ -361,7 +382,7 @@ function rotateSide(side, rotation) {
 * Rotates a tile position clockwise inside a w × h grid (w, h before rotation).
 * Defaults to one square cell.
 */
-function rotateLocal(pos, rotation, w = 13, h = 13) {
+function rotateLocal(pos, rotation, w = 26, h = 26) {
 	let { x, y } = pos;
 	let cw = w;
 	let ch = h;
@@ -397,36 +418,67 @@ function charToTile(ch) {
 		default: return 0;
 	}
 }
-/** Local edge tiles of a door, before rotation. */
+/** Local tiles of a doorway, before rotation: the edge row first, then the rows behind it. */
 function doorTiles(t, door) {
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
-	const base = door.seg * 13;
-	return DOOR_OFFSETS.map((o) => {
-		switch (door.side) {
-			case "N": return {
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
+	const base = door.seg * 26;
+	const out = [];
+	for (let k = 0; k < 2; k++) for (const o of DOOR_OFFSETS) switch (door.side) {
+		case "N":
+			out.push({
 				x: base + o,
-				y: 0
-			};
-			case "S": return {
+				y: k
+			});
+			break;
+		case "S":
+			out.push({
 				x: base + o,
-				y: h - 1
-			};
-			case "W": return {
-				x: 0,
+				y: h - 1 - k
+			});
+			break;
+		case "W":
+			out.push({
+				x: k,
 				y: base + o
-			};
-			case "E": return {
-				x: w - 1,
-				y: base + o
-			};
-		}
-	});
+			});
+			break;
+		case "E": out.push({
+			x: w - 1 - k,
+			y: base + o
+		});
+	}
+	return out;
+}
+/** Index of the middle edge tile in a doorway's tile list. */
+var DOOR_MID_INDEX = Math.floor(DOOR_OFFSETS.length / 2);
+/**
+* Castles saved before rooms grew (schema 1) have placements on the 13-tile
+* design grid: move them to the game grid. Validations from then are stale
+* (see validationState), but kept so ids and history survive.
+*/
+function migrateCastle(c) {
+	if (c.schemaVersion === 2) return c;
+	return {
+		...c,
+		schemaVersion: 2,
+		rooms: c.rooms.map((r) => ({
+			...r,
+			placements: r.placements.map((p) => ({
+				...p,
+				tile: {
+					x: p.tile.x * 2,
+					y: p.tile.y * 2
+				}
+			}))
+		}))
+	};
 }
 function roomLabel(template) {
 	return ROOM_TEMPLATES[template]?.name ?? "Et rom";
 }
-function buildCastleMap(castle) {
+function buildCastleMap(input) {
+	const castle = migrateCastle(input);
 	const width = MAP_TILES;
 	const height = MAP_TILES;
 	const tiles = new Uint8Array(width * height).fill(1);
@@ -465,10 +517,10 @@ function buildCastleMap(castle) {
 		}
 		for (const c of cells) occupied.set(c, r);
 		validRoom.push(true);
-		const tw = t.cellsW * 13;
-		const th = t.cellsH * 13;
-		const ox = room.cell.x * 13;
-		const oy = room.cell.y * 13;
+		const tw = t.cellsW * 26;
+		const th = t.cellsH * 26;
+		const ox = room.cell.x * 26;
+		const oy = room.cell.y * 26;
 		for (let ly = 0; ly < th; ly++) {
 			const row = t.rows[ly] ?? "";
 			for (let lx = 0; lx < tw; lx++) {
@@ -516,7 +568,7 @@ function buildCastleMap(castle) {
 	});
 	for (const door of doors) {
 		const step = SIDE_STEP[door.side];
-		const mid = door.tiles[1];
+		const mid = door.tiles[DOOR_MID_INDEX];
 		const otherIndex = doorAt.get(`${mid.x + step.x},${mid.y + step.y}`);
 		if (otherIndex === void 0) continue;
 		const other = doors[otherIndex];
@@ -529,12 +581,12 @@ function buildCastleMap(castle) {
 	castle.rooms.forEach((room, r) => {
 		if (!validRoom[r]) return;
 		const t = ROOM_TEMPLATES[room.template];
-		const tw = t.cellsW * 13;
-		const th = t.cellsH * 13;
+		const tw = t.cellsW * 26;
+		const th = t.cellsH * 26;
 		for (const pl of room.placements) {
 			const p = rotateLocal(pl.tile, room.rotation, tw, th);
-			const wx = room.cell.x * 13 + p.x;
-			const wy = room.cell.y * 13 + p.y;
+			const wx = room.cell.x * 26 + p.x;
+			const wy = room.cell.y * 26 + p.y;
 			if (tiles[idx(wx, wy)] !== 0) {
 				errors.push(`Noe står ikke på gulvet i ${roomLabel(room.template).toLowerCase()}.`);
 				continue;
@@ -1404,6 +1456,10 @@ function validationState(c) {
 		kind: "needs-validation",
 		reason: "Slottet er ikke validert ennå."
 	};
+	if ((v.schema ?? 1) < 2) return {
+		kind: "needs-validation",
+		reason: "Rommene er blitt større. Valider slottet på nytt."
+	};
 	if (v.structureHash !== structureHash(c)) return {
 		kind: "needs-validation",
 		reason: "Rom eller dører er endret."
@@ -1423,14 +1479,16 @@ function makeValidation(c, timeMs, killedPlacementIds) {
 		structureHash: structureHash(c),
 		bpAtValidation: castleBuildPoints(c),
 		targetTimeMs: timeMs,
-		sleepingPlacementIds: sleeping
+		sleepingPlacementIds: sleeping,
+		schema: 2
 	};
 }
 /**
 * Everything wrong with a castle for its owner's heart level, in plain Norwegian.
 * AI castles (no owner) get the heart's points only; player castles add the owner's hero points.
 */
-function castleProblems(c, ownerHeroLevel = 1) {
+function castleProblems(input, ownerHeroLevel = 1) {
+	const c = migrateCastle(input);
 	const map = buildCastleMap(c);
 	const problems = [...map.errors];
 	if (problems.length === 0 && trapsBlockVault(map)) problems.push("Feller som ikke kan ødelegges (flammekastere, pilfeller, kister) sperrer veien til skattkammeret.");
@@ -1469,20 +1527,19 @@ function placementName(p) {
 function templateChar(room, p) {
 	return ROOM_TEMPLATES[room.template].rows[p.y]?.[p.x] ?? "#";
 }
-/** Local tiles of the door lanes: 3 tiles in from each door's centre. Only barricades may stand there. */
+/** Local tiles of the door lanes: the two middle columns, four tiles in past each doorway. Only barricades may stand there. */
 function doorLaneTiles(room) {
 	const t = ROOM_TEMPLATES[room.template];
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
 	const out = /* @__PURE__ */ new Set();
-	const mid = DOOR_OFFSETS[1];
 	for (const d of t.doors) {
-		const base = d.seg * 13 + mid;
-		for (let k = 1; k <= 3; k++) {
-			if (d.side === "N") out.add(`${base},${k}`);
-			if (d.side === "S") out.add(`${base},${h - 1 - k}`);
-			if (d.side === "W") out.add(`${k},${base}`);
-			if (d.side === "E") out.add(`${w - 1 - k},${base}`);
+		const base = d.seg * 26 + 12;
+		for (const across of [base, base + 1]) for (let k = 2; k < 6; k++) {
+			if (d.side === "N") out.add(`${across},${k}`);
+			if (d.side === "S") out.add(`${across},${h - 1 - k}`);
+			if (d.side === "W") out.add(`${k},${across}`);
+			if (d.side === "E") out.add(`${w - 1 - k},${across}`);
 		}
 	}
 	return out;
@@ -1494,6 +1551,99 @@ function placementProblem(room, tile, p) {
 	if (!(p.kind === "trap" && p.type === "barricade") && doorLaneTiles(room).has(`${tile.x},${tile.y}`)) return "døråpningen må være fri (bare barrikader)";
 	if (room.placements.find((q) => q.id !== p.id && q.tile.x === tile.x && q.tile.y === tile.y)) return "ruten er opptatt";
 	return null;
+}
+// src/core/combat/table.ts
+/** Share of damage a block stops, and glancing blows' damage. */
+var BLOCK_REDUCTION = .4;
+var GLANCING_DAMAGE = .7;
+function missChance(r) {
+	const diff = r.defenderLevel - r.attackerLevel;
+	const base = r.spell ? .04 : .05;
+	const extra = diff <= 0 ? diff * .005 : r.spell && diff > 2 ? .02 + (diff - 2) * .02 : diff * .01;
+	return Math.max(.01, Math.min(r.spell ? .3 : .25, base + extra));
+}
+function rollAttack(rng, r) {
+	const roll = rng.next();
+	let edge = missChance(r);
+	if (roll < edge) return "miss";
+	if (r.spell) return rng.next() < r.crit ? "crit" : "hit";
+	const front = !r.behind;
+	const diff = Math.max(0, r.defenderLevel - r.attackerLevel);
+	if (front) {
+		edge += r.defense.dodge + diff * .002;
+		if (roll < edge) return "dodge";
+		edge += r.defense.parry + (r.defense.parry > 0 ? diff * .002 : 0);
+		if (roll < edge) return "parry";
+	}
+	if (r.auto && diff > 0) {
+		edge += Math.min(.3, .1 * diff);
+		if (roll < edge) return "glancing";
+	}
+	if (front && r.defense.block > 0) {
+		edge += r.defense.block;
+		if (roll < edge) return "block";
+	}
+	edge += Math.max(0, r.crit - diff * .002);
+	if (roll < edge) return "crit";
+	return "hit";
+}
+/** Is (ax, ay) behind something at (x, y) facing (fx, fy)? */
+function isBehind(x, y, fx, fy, ax, ay) {
+	const dx = ax - x;
+	const dy = ay - y;
+	const d = Math.hypot(dx, dy);
+	if (d < 1e-4) return false;
+	return (dx * fx + dy * fy) / d < -.35;
+}
+/** How monsters defend. Weapon fighters parry; shield guards block; little things dodge. */
+function monsterDefense(type, boss) {
+	switch (type) {
+		case "shield_guard": return {
+			dodge: .04,
+			parry: .06,
+			block: .2
+		};
+		case "troll":
+		case "troll_chieftain": return {
+			dodge: .03,
+			parry: .06,
+			block: 0
+		};
+		case "snotling":
+		case "fire_imp":
+		case "bomb_beetle": return {
+			dodge: .08,
+			parry: 0,
+			block: 0
+		};
+		case "skeleton_archer": return {
+			dodge: .06,
+			parry: .04,
+			block: 0
+		};
+		case "mimic": return {
+			dodge: 0,
+			parry: 0,
+			block: .1
+		};
+		default: return boss ? {
+			dodge: .04,
+			parry: .05,
+			block: 0
+		} : {
+			dodge: .05,
+			parry: 0,
+			block: 0
+		};
+	}
+}
+/** How the hero defends: plate classes parry, agile ones dodge, a shield blocks. */
+function heroDefense(classId, shield) {
+	return {
+		dodge: classId === "rogue" || classId === "hunter" || classId === "druid" ? .09 : classId === "warrior" || classId === "paladin" || classId === "deathknight" || classId === "shaman" ? .05 : .04,
+		parry: classId === "warrior" || classId === "paladin" || classId === "deathknight" ? .06 : classId === "rogue" ? .05 : 0,
+		block: shield ? .14 : 0
+	};
 }
 var TICK_SECONDS = .05;
 /** Seconds → whole simulation ticks. */
@@ -1800,42 +1950,89 @@ function regen(sim) {
 	}
 	for (let i = 0; i < r.runes.length; i++) if ((r.runes[i] ?? 0) > 0) r.runes[i]--;
 }
-/** Deals hero damage to a target (with power, crit, lifesteal, procs). */
+/**
+* Deals hero damage to a target: power, the attack table (miss, dodge,
+* parry, glancing, block, crit), lifesteal and procs. DoTs and procs pass
+* noCrit and skip the table.
+*/
 function heroHit(sim, ref, base, school, spell, events, opts = {}) {
 	const h = sim.hero;
 	if (!targetSpot(sim, ref) || base <= 0) return 0;
-	const p = opts.noCrit ? {
-		amount: Math.round(base * sim.powerMult(spell) * 10) / 10,
-		crit: false
-	} : sim.heroPower(base, spell);
 	h.lastCombatTick = sim.tick;
+	let amount = base * sim.powerMult(spell);
+	let crit = false;
 	const m = monsterOf(sim, ref);
+	if (m && !opts.noCrit) {
+		const outcome = rollAttack(sim.rng, {
+			attackerLevel: sim.loadout.level,
+			defenderLevel: sim.monsterLevel,
+			spell,
+			auto: !!opts.auto,
+			behind: isBehind(m.x, m.y, m.fx, m.fy, opts.fromX ?? h.x, opts.fromY ?? h.y),
+			defense: monsterDefense(m.type, m.boss),
+			crit: sim.loadout.stats.crit + sim.buffSum("crit")
+		});
+		if (outcome === "miss" || outcome === "dodge" || outcome === "parry") {
+			events.push({
+				type: "avoided",
+				who: "monster",
+				id: m.id,
+				kind: outcome
+			});
+			if (m.mode !== "dead") sim.alert(m, events);
+			return 0;
+		}
+		if (outcome === "glancing") {
+			amount *= GLANCING_DAMAGE;
+			events.push({
+				type: "glancing",
+				id: m.id
+			});
+		}
+		if (outcome === "block") {
+			amount *= 1 - BLOCK_REDUCTION;
+			events.push({
+				type: "blocked",
+				who: "monster",
+				id: m.id
+			});
+		}
+		if (outcome === "crit") {
+			amount *= sim.loadout.stats.critMult;
+			crit = true;
+		}
+	} else if (!m && !opts.noCrit) {
+		const p = sim.heroPower(base, spell);
+		amount = p.amount;
+		crit = p.crit;
+	}
+	amount = Math.round(amount * 10) / 10;
 	if (m) {
 		const wasAlive = m.mode !== "dead";
-		const dealt = sim.heroDamageMonster(m, p.amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, p.crit, school !== "physical");
+		const dealt = sim.heroDamageMonster(m, amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, crit, school !== "physical");
 		events.push({
 			type: "spellHit",
 			id: m.id,
 			school,
 			amount: dealt,
-			crit: p.crit
+			crit
 		});
-		if (p.crit) procs(sim, "crit", events);
+		if (crit) procs(sim, "crit", events);
 		if (wasAlive && m.mode === "dead") procs(sim, "kill", events);
 		return dealt;
 	}
 	const t = trapOf(sim, ref);
 	if (t) {
-		sim.damageTrap(t, p.amount, events);
+		sim.damageTrap(t, amount, events);
 		events.push({
 			type: "spellHit",
 			id: t.id,
 			school,
-			amount: p.amount,
-			crit: p.crit,
+			amount,
+			crit,
 			trap: true
 		});
-		return p.amount;
+		return amount;
 	}
 	return 0;
 }
@@ -1893,7 +2090,7 @@ function applyFx(sim, fx, ctx, events) {
 		case "strike": {
 			if (!ctx.target || !spot) return;
 			const amount = (sim.auto.damage * fx.weapon + (fx.flat ?? 0)) * ctx.mult;
-			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events);
+			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events, { auto: ctx.auto });
 			if (fx.cleave) {
 				let n = 0;
 				for (const m of monstersNear(sim, spot.x, spot.y, 1.6)) {
@@ -2337,14 +2534,32 @@ function stepCast(sim, moving, events) {
 function stepAutoAttack(sim, events) {
 	const h = sim.hero;
 	if (h.swingTimer > 0) h.swingTimer--;
+	if (h.offTimer > 0) h.offTimer--;
 	if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.swapTicks > 0) return;
 	const spot = targetSpot(sim, h.target);
 	if (!spot) return;
 	const a = sim.auto;
 	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (a.ranged ? a.range : 1.25) || a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y)) return;
-	if (h.swingTimer > 0) return;
-	h.swingTimer = ticks(a.speed / sim.heroAttackSpeed());
 	const target = h.target;
+	const speed = ticks(a.speed / sim.heroAttackSpeed());
+	if (a.dual && !a.ranged && h.offTimer <= 0 && h.swingTimer > 0) {
+		h.offTimer = speed;
+		applyFx(sim, {
+			k: "strike",
+			weapon: .5,
+			school: a.school
+		}, {
+			target,
+			mult: 1,
+			combo: 1,
+			spell: false,
+			school: a.school,
+			auto: true
+		}, events);
+	}
+	if (h.swingTimer > 0) return;
+	h.swingTimer = speed;
+	if (a.dual && h.offTimer <= 0) h.offTimer = Math.floor(speed / 2);
 	if (a.ranged) applyFx(sim, {
 		k: "missile",
 		speed: a.look === "bolt" ? 12 : 16,
@@ -2360,7 +2575,8 @@ function stepAutoAttack(sim, events) {
 		mult: 1,
 		combo: 1,
 		spell: false,
-		school: a.school
+		school: a.school,
+		auto: true
 	}, events);
 	else applyFx(sim, {
 		k: "strike",
@@ -2371,7 +2587,8 @@ function stepAutoAttack(sim, events) {
 		mult: 1,
 		combo: 1,
 		spell: false,
-		school: a.school
+		school: a.school,
+		auto: true
 	}, events);
 	if (activeResource(sim) === "rage") h.res.rage = Math.min(100, h.res.rage + 9 * a.speed);
 	procs(sim, "auto", events);
@@ -5241,7 +5458,8 @@ var ROGUE = {
 		speed: .55,
 		range: 1.25,
 		ranged: false,
-		school: "physical"
+		school: "physical",
+		dual: true
 	},
 	power: 1.3,
 	shield: false,
@@ -16735,7 +16953,8 @@ function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
 			...p,
 			effect: scaleFx([p.effect], scale)[0]
 		})),
-		passives
+		passives,
+		...kit.shield && equippedItems(h, spec).some((i) => i.slot === "shield") ? { shield: true } : {}
 	};
 }
 /** A class's plain loadout (no hero data): bots, AI castles and tests. */
@@ -17295,7 +17514,7 @@ function meleeTick(sim, m, def, b, dist, events) {
 				y: m.y,
 				radius: ELITE.slamRadius
 			});
-			if (!h.dead && dist <= reach && sim.damageHero(sim.monsterDamage(m), "monster", events)) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? .8 : 0));
+			if (!h.dead && dist <= reach && (m.elite ? sim.damageHero(sim.monsterDamage(m), "monster", events) : sim.monsterSwing(m, events))) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? .8 : 0));
 			m.attackCooldown = cooldownTicks(m, b.attackCooldown) + sim.rng.int(0, 4);
 			m.mode = "recover";
 			m.modeTicks = b.kind === "guard" ? ticks(.6) : ticks(.15);
@@ -17807,6 +18026,7 @@ var RaidSim = class {
 			target: null,
 			autoAttack: false,
 			swingTimer: 0,
+			offTimer: 0,
 			gcd: 0,
 			cooldowns: lo.bar.map(() => 0),
 			cast: null,
@@ -18081,6 +18301,7 @@ var RaidSim = class {
 			amount,
 			source
 		});
+		this.pushBackCast(events);
 		if (h.hp === 0) {
 			h.dead = true;
 			h.respawnTicks = ticks(RULES.respawnDelaySeconds);
@@ -18194,6 +18415,59 @@ var RaidSim = class {
 	}
 	heroAttackSpeed() {
 		return this.loadout.stats.attackSpeedMult + this.buffSum("attackSpeed");
+	}
+	/**
+	* WoW pushback: a hit while casting adds half a second (three times at
+	* most); a hit while channelling cuts a fifth off the channel, and its
+	* ticks with it.
+	*/
+	pushBackCast(events) {
+		const c = this.hero.cast;
+		if (!c) return;
+		const s = this.loadout.bar[c.slot];
+		if (!s) return;
+		if (s.channel && s.channel > 0) {
+			c.ticks = Math.max(1, c.ticks - Math.ceil(c.total * .2));
+			c.pulsesLeft = Math.min(c.pulsesLeft, Math.ceil(c.ticks / c.total * s.channel));
+		} else {
+			if ((c.pushes ?? 0) >= 3) return;
+			c.pushes = (c.pushes ?? 0) + 1;
+			c.ticks = Math.min(c.total, c.ticks + ticks(.5));
+		}
+		events.push({ type: "castPushed" });
+	}
+	/** A monster's normal swing at the hero, through the attack table. True if it landed. */
+	monsterSwing(m, events) {
+		const h = this.hero;
+		const outcome = rollAttack(this.rng, {
+			attackerLevel: this.monsterLevel,
+			defenderLevel: this.loadout.level,
+			spell: false,
+			auto: false,
+			behind: isBehind(h.x, h.y, h.fx, h.fy, m.x, m.y),
+			defense: heroDefense(this.loadout.classId, !!this.loadout.shield),
+			crit: m.boss ? .08 : .05
+		});
+		if (outcome === "miss" || outcome === "dodge" || outcome === "parry") {
+			events.push({
+				type: "avoided",
+				who: "hero",
+				id: m.id,
+				kind: outcome
+			});
+			return false;
+		}
+		let dmg = this.monsterDamage(m);
+		if (outcome === "block") {
+			dmg *= 1 - BLOCK_REDUCTION;
+			events.push({
+				type: "blocked",
+				who: "hero",
+				id: m.id
+			});
+		}
+		if (outcome === "crit") dmg *= 1.5;
+		return this.damageHero(dmg, "monster", events);
 	}
 	/** Damage for a hero blow: power, buffs and maybe a critical hit. */
 	heroPower(base, spell) {
@@ -19109,9 +19383,9 @@ function layout(rng, mainRooms, branches, personality, level = 3) {
 /** Template-space centre of a door. */
 function doorCentre(template, door) {
 	const t = ROOM_TEMPLATES[template];
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
-	const base = door.seg * 13 + 6;
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
+	const base = door.seg * 26 + 12;
 	if (door.side === "N") return {
 		x: base,
 		y: 0
@@ -19132,8 +19406,8 @@ function doorCentre(template, door) {
 /** Free floor tiles of a room in template space, nearest the entry door first. */
 function floorByDepth(p) {
 	const t = ROOM_TEMPLATES[p.room.template];
-	const w = t.cellsW * 13;
-	const h = t.cellsH * 13;
+	const w = t.cellsW * 26;
+	const h = t.cellsH * 26;
 	const lanes = doorLaneTiles(p.room);
 	const from = p.entry ? doorCentre(p.room.template, p.entry) : {
 		x: Math.floor(w / 2),
@@ -19248,7 +19522,7 @@ function placeBoss(p, boss, id) {
 		tile: { ...at }
 	};
 	const tiles = floorByDepth(p);
-	const centreX = ROOM_TEMPLATES[p.room.template].cellsW * 13 / 2;
+	const centreX = ROOM_TEMPLATES[p.room.template].cellsW * 26 / 2;
 	const sorted = tiles.slice(Math.floor(tiles.length * .4)).sort((a, b) => Math.abs(a.x + .5 - centreX) - Math.abs(b.x + .5 - centreX));
 	for (const tile of sorted) if (!placementProblem(p.room, tile, {
 		kind: "monster",
@@ -19384,7 +19658,7 @@ function generateLayout(opts, attemptSeed = 0) {
 		const owner = personality.owners[Math.floor(rng.next() * personality.owners.length)];
 		const castleName = personality.castleNames[Math.floor(rng.next() * personality.castleNames.length)];
 		const castle = {
-			schemaVersion: 1,
+			schemaVersion: 2,
 			id: `ai-${opts.seed}-${level}`,
 			ownerId: null,
 			name: castleName,
@@ -19858,12 +20132,12 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		const eco = await db.economy(me.id);
 		const myLevel = levelForXp(eco?.xp ?? 0);
 		if (castleProblems(own.data, myLevel).length > 0) throw new RaidError("invalid", "Slottet har problemer som må rettes først.");
-		castle = {
+		castle = migrateCastle({
 			...own.data,
 			version: own.version,
 			validation: null,
 			heartLevel: eco?.heartLevel ?? 1
-		};
+		});
 		if (castleProblems(castle, myLevel).length > 0) throw new RaidError("invalid", "Slottet bruker mer enn hjertenivået tillater.");
 		const locked = lockedInCastle(castle, eco?.unlocks ?? []);
 		if (locked.length > 0) throw new RaidError("invalid", `Slottet bruker ting du ikke har låst opp: ${locked.join(", ")}.`);
@@ -19876,13 +20150,13 @@ async function startRaid(db, accountId, req, now, randomSeed) {
 		const target = await db.castle(req.ownerId);
 		if (!target) throw new RaidError("not-found", "Slottet finnes ikke.");
 		const ownerEco = await db.economy(req.ownerId);
-		castle = {
+		castle = migrateCastle({
 			...target.data,
 			version: target.version,
 			validation: target.validation,
 			heartLevel: ownerEco?.heartLevel ?? 1,
 			monsterLevel: levelForXp(ownerEco?.xp ?? 0)
-		};
+		});
 		if (validationState(castle).kind === "needs-validation" || castleProblems(castle, castle.monsterLevel).length > 0 || lockedInCastle(castle, ownerEco?.unlocks ?? []).length > 0) throw new RaidError("not-live", "Slottet er ikke live.");
 		if (ownerEco?.shieldUntil && ownerEco.shieldUntil > now) throw new RaidError("shielded", "Slottet har skjold etter et raid. Prøv igjen senere.");
 		ownerId = req.ownerId;

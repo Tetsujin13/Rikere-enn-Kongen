@@ -1,12 +1,32 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { readFileSync, readdirSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+
+/**
+ * Single-file build: bake the model packs into the page as data URLs, so the
+ * one index.html works anywhere (opened from disk, mailed, or as an artifact).
+ */
+function inlineModels(): Plugin {
+  return {
+    name: 'inline-models',
+    transformIndexHtml() {
+      const packs: Record<string, string> = {};
+      for (const f of readdirSync('public/models').filter((n: string) => n.endsWith('.glb'))) {
+        packs[f.replace('.glb', '')] = `data:model/gltf-binary;base64,${readFileSync(`public/models/${f}`).toString('base64')}`;
+      }
+      return [{ tag: 'script', children: `window.__REK_MODELS__=${JSON.stringify(packs)};`, injectTo: 'head-prepend' }];
+    },
+  };
+}
 
 // `vite build --mode single` bundles everything into one index.html,
 // so the prototype can be shared as a single file or published as a page.
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: mode === 'single' ? [viteSingleFile()] : [],
+  plugins: mode === 'single' ? [inlineModels(), viteSingleFile()] : [],
+  // The single file carries the models itself.
+  publicDir: mode === 'single' ? false : 'public',
   build: {
     outDir: mode === 'single' ? 'dist-single' : 'dist',
     chunkSizeWarningLimit: 1500,
