@@ -21,6 +21,7 @@ import type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Proje
 import { initTrap, stepTraps } from './trapLogic';
 import { isBossRoom } from '../rooms';
 
+export { splitEvents } from './state';
 export type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 
 export interface RaidOptions {
@@ -37,6 +38,8 @@ export interface RaidOptions {
   monsterLevel?: number;
   /** The rest of the group (up to 4 more heroes): each member's loadouts. */
   party?: Loadout[][];
+  /** Which hero this screen plays (online group members other than the leader). */
+  localHero?: number;
 }
 
 /** Heroes in a group, like a WoW dungeon party. */
@@ -165,6 +168,7 @@ export class RaidSim {
     });
 
     this.groupHpScale = 1 + 0.8 * (this.heroes.length - 1);
+    this.localHero = this.active = Math.max(0, Math.min(this.heroes.length - 1, options.localHero ?? 0));
 
     const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
     const newMonster = (id: number, placementId: string, type: MonsterState['type'], x: number, y: number, elite: boolean, room: number): MonsterState => {
@@ -900,6 +904,27 @@ export class RaidSim {
 
   /** Pushes overlapping bodies apart so swarms spread out around the hero. */
   private separateBodies(): void {
+    // Heroes in a group don't stand inside each other.
+    for (let i = 0; i < this.heroes.length; i++) {
+      const a = this.heroes[i] as HeroState;
+      if (a.dead) continue;
+      for (let j = i + 1; j < this.heroes.length; j++) {
+        const b = this.heroes[j] as HeroState;
+        if (b.dead) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        const min = HERO_RADIUS * 2 + 0.1;
+        if (d2 >= min * min) continue;
+        // Exactly on top of each other: split along a fixed direction (deterministic).
+        const d = Math.sqrt(d2);
+        const nx = d > 1e-6 ? dx / d : Math.cos(j * 2.4);
+        const ny = d > 1e-6 ? dy / d : Math.sin(j * 2.4);
+        const push = Math.min(0.08, (min - d) / 2);
+        moveBody(this.grid, a, -nx * push, -ny * push, HERO_RADIUS);
+        moveBody(this.grid, b, nx * push, ny * push, HERO_RADIUS);
+      }
+    }
     const alive = this.monsters.filter((m) => m.mode !== 'dead');
     for (let i = 0; i < alive.length; i++) {
       const a = alive[i] as MonsterState;

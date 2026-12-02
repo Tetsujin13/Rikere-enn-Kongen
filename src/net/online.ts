@@ -2,6 +2,8 @@
 // castles shared with friends, and raids checked by the server.
 // Everything still works offline; this only adds to it.
 
+import type { NetMsg, Wire } from '../core/net/lockstep';
+import type { PartyMemberView, PartyRequest, PartyState } from '../server/party';
 import { migrateCastle } from '../core/castleMap';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { RaidOutcome } from '../core/sim/raidSim';
@@ -66,6 +68,10 @@ export interface LogEntry {
   reactions: { emoji: string; phrase: number | null; fromMe: boolean }[];
 }
 
+export type { PartyMemberView, PartyState };
+/** A party action without the player (added by the caller). */
+export type PartyCall = PartyRequest extends infer R ? (R extends { playerId: string } ? Omit<R, 'playerId'> : never) : never;
+
 export interface Ticket {
   raidId: string;
   seed: number;
@@ -73,6 +79,8 @@ export interface Ticket {
   timeLimitSeconds: number | null;
   /** The server's build of your hero for this raid (it replays with these). */
   loadouts?: Loadout[];
+  /** A group raid: the others, in hero order (1..4). */
+  party?: { playerId: string; name: string; loadouts: Loadout[] }[];
 }
 
 export interface FinishResult {
@@ -83,6 +91,7 @@ export interface FinishResult {
   settlement: RaidSettlement | null;
   xp?: number;
   loot?: { items: Item[]; materials: Record<string, number>; plans: string[] } | null;
+  party?: { playerId: string; gold: number; xp: number; items: number }[];
 }
 
 export interface LeaderRow {
@@ -289,12 +298,46 @@ class Online {
     return data as T;
   }
 
-  startRaid(body: { playerId: string; ownerId?: string; aiKey?: string; validate?: boolean; hero?: HeroData }): Promise<Ticket> {
+  startRaid(body: { playerId: string; ownerId?: string; aiKey?: string; validate?: boolean; hero?: HeroData; partyId?: string }): Promise<Ticket> {
     return this.invoke<Ticket>('start-raid', body);
   }
 
-  finishRaid(raidId: string, inputs: string): Promise<FinishResult> {
-    return this.invoke<FinishResult>('finish-raid', { raidId, inputs });
+  finishRaid(raidId: string, inputs: string, partyInputs?: string[]): Promise<FinishResult> {
+    return this.invoke<FinishResult>('finish-raid', { raidId, inputs, ...(partyInputs ? { partyInputs } : {}) });
+  }
+
+  // ------------------------------------------------------------ groups
+
+  party(body: PartyCall & { playerId: string }): Promise<PartyState> {
+    return this.invoke<PartyState>('party', body as Record<string, unknown>);
+  }
+
+  /** The group's live channel: lockstep frames during a raid, start and "something changed" pings in the lobby. */
+  partyWire(partyId: string): Wire {
+    const sb = this.client();
+    const channel = sb.channel(`party:${partyId}`, { config: { broadcast: { self: false, ack: false } } });
+    const handlers: ((m: NetMsg) => void)[] = [];
+    const queue: NetMsg[] = [];
+    let ready = false;
+    channel.on('broadcast', { event: 'm' }, ({ payload }) => {
+      for (const fn of handlers) fn(payload as NetMsg);
+    });
+    channel.subscribe((status) => {
+      if (status !== 'SUBSCRIBED') return;
+      ready = true;
+      for (const m of queue.splice(0)) void channel.send({ type: 'broadcast', event: 'm', payload: m });
+    });
+    return {
+      send: (m) => {
+        if (!ready) queue.push(m);
+        else void channel.send({ type: 'broadcast', event: 'm', payload: m });
+      },
+      onMessage: (fn) => handlers.push(fn),
+      close: () => {
+        handlers.length = 0;
+        void sb.removeChannel(channel);
+      },
+    };
   }
 
   // ------------------------------------------------------------ economy

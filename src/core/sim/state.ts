@@ -320,3 +320,35 @@ export type SimEventBody =
   | { type: 'roomEntered'; room: number }
   | { type: 'won' }
   | { type: 'lost' };
+
+/** Events that belong to one hero: shown only on that hero's screen (others see the animation). */
+const PERSONAL = new Set<SimEventBody['type']>([
+  'swing', 'skill', 'ability', 'heroBlink', 'swapStarted', 'swapped', 'swapInterrupted', 'noKraft', 'crit', 'targetChanged',
+  'castStart', 'castDone', 'castInterrupted', 'castPushed', 'avoided', 'blocked', 'glancing', 'outOfRange', 'noTarget', 'notReady',
+  'spellHit', 'formChanged', 'absorbed', 'dash', 'potion', 'heroHit', 'heroRooted', 'heroDied', 'heroRespawned', 'roomEntered',
+]);
+
+/**
+ * Splits a tick's events for one screen: what this hero sees and hears, and
+ * what the other heroes did (for their animations).
+ */
+export function splitEvents(events: readonly SimEvent[], local: number): { mine: SimEvent[]; others: SimEvent[] } {
+  const mine: SimEvent[] = [];
+  const others: SimEvent[] = [];
+  for (const e of events) {
+    if (e.type === 'heroHeal') {
+      // A heal is mine if it landed on me (whoever cast it).
+      if ((e.target ?? e.hero ?? local) === local) mine.push(e);
+      else others.push(e);
+      continue;
+    }
+    if (e.type === 'shot' && e.from === 'hero' && e.hero !== undefined && e.hero !== local) {
+      others.push(e);
+      continue;
+    }
+    // Monster hits still flash the monster for everyone; numbers only for my own.
+    if (e.hero === undefined || e.hero === local || !PERSONAL.has(e.type)) mine.push(e);
+    else others.push(e);
+  }
+  return { mine, others };
+}

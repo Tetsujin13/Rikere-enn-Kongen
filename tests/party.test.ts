@@ -3,6 +3,7 @@ import { Bot } from '../src/core/bot';
 import { generateAiCastle } from '../src/core/ai/generator';
 import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
 import { defaultLoadout } from '../src/core/hero/hero';
+import { LeaderSync, LoopbackHub, MemberSync } from '../src/core/net/lockstep';
 import { NO_INPUT, type TickInput } from '../src/core/sim/input';
 import { MAX_PARTY, RaidSim } from '../src/core/sim/raidSim';
 import type { ClassId } from '../src/core/types';
@@ -92,4 +93,55 @@ describe('groups', () => {
     playGroup(sim);
     expect(sim.status).toBe('won');
   });
+});
+
+describe('lockstep over the network', () => {
+  for (const [label, delay, loss, drop] of [
+    ['a quick line', 2, 0, false],
+    ['a slow line that loses messages', 6, 7, false],
+    ['a line that drops frames too', 4, 5, true],
+  ] as const) {
+    it(`keeps every screen in step on ${label}`, () => {
+      const hub = new LoopbackHub(delay, loss, drop);
+      const opts = (local: number) => ({ seed: 9, profile: 'standard' as const, loadouts: [defaultLoadout('warrior', 10)], party: party('priest', 'mage'), localHero: local });
+      const sims = [0, 1, 2].map((i) => new RaidSim(DEMO_CASTLE, opts(i)));
+      const bots = sims.map((s, i) => new Bot(s, i, i === 0 ? null : 0));
+      const leader = new LeaderSync(hub.wire(), 3);
+      const members = [1, 2].map((i) => new MemberSync(hub.wire(), i));
+      for (let t = 0; t < 20 * 90 && sims[0]!.status === 'running'; t++) {
+        const inputs = leader.gather(bots[0]!.input());
+        sims[0]!.step(inputs);
+        leader.stepped(sims[0]!.tick, inputs, () => sims[0]!.stateHash());
+        members.forEach((m, k) => {
+          const sim = sims[k + 1]!;
+          m.pushLocal(bots[k + 1]!.input());
+          const f = m.take();
+          if (f) {
+            sim.step(f);
+            m.check(sim.tick, () => sim.stateHash());
+          }
+        });
+        hub.tick();
+      }
+      leader.flush(sims[0]!.tick);
+      // Let the members catch up with the last frames (asking for any that went missing).
+      for (let t = 0; t < 200; t++) {
+        if (t % 10 === 0) members.forEach((m) => m.askFromStart());
+        hub.tick();
+        members.forEach((m, k) => {
+          for (let f = m.take(); f; f = m.take()) sims[k + 1]!.step(f);
+        });
+      }
+      expect(members.some((m) => m.desync)).toBe(false);
+      for (const s of sims.slice(1)) {
+        expect(s.tick).toBe(sims[0]!.tick);
+        expect(s.stateHash()).toBe(sims[0]!.stateHash());
+      }
+      // The leader's recording replays to the same raid (what the server does).
+      const replay = new RaidSim(DEMO_CASTLE, opts(0));
+      const rec = leader.recording;
+      for (let t = 0; t < rec[0]!.length; t++) replay.step(rec.map((r) => r[t]!));
+      expect(replay.stateHash()).toBe(sims[0]!.stateHash());
+    });
+  }
 });

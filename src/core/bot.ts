@@ -59,7 +59,13 @@ export class Bot {
     const lead = this.follow !== null ? this.sim.heroes[this.follow] : undefined;
     if (lead && !lead.dead && !this.sim.hero.dead && !this.inFight()) {
       const h = this.sim.hero;
-      if ((lead.x - h.x) ** 2 + (lead.y - h.y) ** 2 > 3.5 * 3.5) return this.followLeader(lead);
+      // Each companion keeps its own spot behind the leader, so they fan out.
+      const ang = Math.atan2(-lead.fy, -lead.fx) + (this.heroIndex % 2 === 0 ? 1 : -1) * (0.5 + Math.floor((this.heroIndex - 1) / 2) * 0.7);
+      const spot = { x: lead.x + Math.cos(ang) * 1.6, y: lead.y + Math.sin(ang) * 1.6 };
+      const free = !circleHitsWall(this.sim.grid, spot.x, spot.y, HERO_RADIUS);
+      const goal = free ? spot : lead;
+      const far = (goal.x - h.x) ** 2 + (goal.y - h.y) ** 2;
+      if (far > 0.6 * 0.6 && ((lead.x - h.x) ** 2 + (lead.y - h.y) ** 2 > 2.2 * 2.2 || far > 1.2 * 1.2)) return this.followLeader(goal);
       if (this.sim.monsters.every((m) => m.mode === 'dead' || !m.aware)) return NO_INPUT;
     }
     this.dodging = false;

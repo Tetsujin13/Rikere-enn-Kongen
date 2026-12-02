@@ -1,5 +1,6 @@
 // DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
+import { CLASS_COLORS } from './classColors';
 import { RESOURCE_COLORS, RESOURCE_NAMES } from '../core/combat/types';
 import { SPELLS } from '../core/classes';
 import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
@@ -63,6 +64,8 @@ export class Hud {
   private tfDebuffs = $('.tf-debuffs');
   private buffBar = $('.buff-bar');
   private buffKey = '';
+  private partyBox = $('.party-frames');
+  private partyRows: { fill: HTMLElement; row: HTMLElement; index: number }[] = [];
   private castBar = $('.cast-bar');
   private castFill = $('.cast-fill');
   private castName = $('.cast-name');
@@ -76,8 +79,10 @@ export class Hud {
   constructor(
     private sim: RaidSim,
     private projector: ScreenProjector,
+    names: readonly string[] = [],
   ) {
     this.root.classList.remove('hidden');
+    this.buildPartyFrames(names);
     this.target.textContent = sim.castle.validation ? `Mål ${formatClock(sim.targetTimeMs)} · Grense ${formatClock(sim.timeLimitMs)}` : `Ingen mål ennå · Grense ${formatClock(sim.timeLimitMs)}`;
     this.limitTarget.style.left = `${(sim.targetTimeMs / sim.timeLimitMs) * 100}%`;
     this.banner.classList.add('hidden');
@@ -142,6 +147,8 @@ export class Hud {
           break;
         case 'monsterHit': {
           const m = sim.monsters[e.id];
+          // Like WoW: you see your own damage numbers, not the group's.
+          if (e.hero !== undefined && e.hero !== sim.localHero) break;
           if (m) this.float(m.x, m.y, e.blocked ? `${Math.round(e.amount)} blokkert` : `${Math.round(e.amount)}`, e.blocked ? 'blocked' : '');
           break;
         }
@@ -276,9 +283,44 @@ export class Hud {
     }
   }
 
+  /** Group frames, WoW-style: name in class colour and a health bar per member. */
+  private buildPartyFrames(names: readonly string[]): void {
+    this.partyBox.innerHTML = '';
+    this.partyRows = [];
+    const others = this.sim.heroes.filter((h) => h.id !== this.sim.localHero);
+    this.partyBox.classList.toggle('hidden', others.length === 0);
+    for (const h of others) {
+      const row = document.createElement('div');
+      row.className = 'pf';
+      const name = document.createElement('span');
+      name.className = 'pf-name';
+      name.textContent = names[h.id] ?? `Helt ${h.id + 1}`;
+      name.style.color = CLASS_COLORS[h.classId];
+      const bar = document.createElement('div');
+      bar.className = 'pf-hp';
+      const fill = document.createElement('div');
+      fill.className = 'pf-fill';
+      bar.append(fill);
+      row.append(name, bar);
+      this.partyBox.append(row);
+      this.partyRows.push({ fill, row, index: h.id });
+    }
+  }
+
+  private updatePartyFrames(): void {
+    for (const r of this.partyRows) {
+      const h = this.sim.heroes[r.index];
+      if (!h) continue;
+      r.fill.style.width = `${Math.max(0, (h.hp / h.maxHp) * 100)}%`;
+      r.row.classList.toggle('dead', h.dead);
+      r.fill.classList.toggle('low', h.hp / h.maxHp < 0.35);
+    }
+  }
+
   update(): void {
     const sim = this.sim;
     const h = sim.hero;
+    this.updatePartyFrames();
     const lo = sim.loadout;
     this.hpFill.style.width = `${(h.hp / h.maxHp) * 100}%`;
     this.hpText.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
@@ -382,7 +424,7 @@ export class Hud {
       const name = MONSTERS[m.type].name;
       this.tfName.textContent = m.elite ? `${ELITE.namePrefix} ${name}` : name;
       this.tfFill.style.width = `${(m.hp / m.maxHp) * 100}%`;
-      this.tfText.textContent = `${Math.ceil(m.hp)} / ${Math.round(m.maxHp)}`;
+      this.tfText.textContent = `${Math.ceil(m.hp)} / ${Math.ceil(m.maxHp)}`;
       const marks: string[] = [];
       if (m.stunTicks > 0) marks.push('💫');
       if (m.rootTicks > 0) marks.push('🌿');
@@ -495,6 +537,7 @@ export class Hud {
 
   hide(): void {
     this.root.classList.add('hidden');
+    this.partyBox.classList.add('hidden');
     this.bossBar.classList.add('hidden');
   }
 }

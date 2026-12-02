@@ -57,7 +57,7 @@ function GainsLine({ gains }: { gains: HeroGains | null }) {
   );
 }
 
-export type ServerCheck = { kind: 'offline' } | { kind: 'checking' } | { kind: 'ok'; gold: number } | { kind: 'mismatch' } | { kind: 'failed'; message: string };
+export type ServerCheck = { kind: 'offline' } | { kind: 'group'; leader: string } | { kind: 'checking' } | { kind: 'ok'; gold: number } | { kind: 'mismatch' } | { kind: 'failed'; message: string };
 
 function CheckLine({ check }: { check: ServerCheck }) {
   switch (check.kind) {
@@ -67,6 +67,8 @@ function CheckLine({ check }: { check: ServerCheck }) {
       return <p className="check checking">Sjekker raidet på serveren …</p>;
     case 'ok':
       return <p className="check ok">✔ Registrert på nett</p>;
+    case 'group':
+      return <p className="check checking">{check.leader} leverer gruppens raid til serveren. Belønningen kommer i sekken din.</p>;
     case 'mismatch':
       return <p className="check bad">Serveren fikk et annet resultat. Det er serverens som teller.</p>;
     case 'failed':

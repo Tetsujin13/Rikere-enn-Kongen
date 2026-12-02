@@ -24,6 +24,7 @@ import { TownScreen } from './TownScreen';
 import { QuestScreen } from './QuestScreen';
 import { OnlineScreen } from './OnlineScreen';
 import type { RaidPlan } from './App';
+import { GroupPanel } from './GroupPanel';
 
 export type HomeTab = 'raid' | 'castle' | 'hero' | 'town' | 'quests' | 'friends' | 'ranking';
 
@@ -281,6 +282,7 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
     <div className="page">
       <HubertBubble profile={profile} onQuests={() => onTab('quests')} />
       <GettingStarted profile={profile} />
+      <GroupPanel profile={profile} />
 
       <section className="page-section">
         <h2>Dagens AI-slott</h2>
