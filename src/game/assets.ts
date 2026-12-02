@@ -43,14 +43,37 @@ function baseUrl(): string {
   return new URL('./models/', document.baseURI).href;
 }
 
+/**
+ * Where each pack lives. Normally next to the page (models/<pack>.glb); a host
+ * that keeps them elsewhere (the published artifact stores them as assets)
+ * lists their urls in models/manifest.json.
+ */
+async function packUrls(): Promise<Record<Pack, string>> {
+  const plain = { dungeon: 'dungeon.glb', characters: 'characters.glb', gear: 'gear.glb', anims: 'anims.glb' };
+  const urls = Object.fromEntries(Object.entries(plain).map(([k, v]) => [k, baseUrl() + v])) as Record<Pack, string>;
+  try {
+    const res = await fetch(`${baseUrl()}manifest.json`);
+    if (!res.ok) return urls;
+    const listed = (await res.json()) as Partial<Record<Pack, string>>;
+    for (const k of Object.keys(plain) as Pack[]) {
+      const u = listed[k];
+      if (typeof u === 'string' && (u.startsWith('/') || u.startsWith('./') || u.startsWith('https://'))) urls[k] = new URL(u, document.baseURI).href;
+    }
+  } catch {
+    // No manifest: the packs sit next to the page.
+  }
+  return urls;
+}
+
 /** Starts loading (once). Resolves true when ready, false if it failed. */
 export function loadAssets(): Promise<boolean> {
   if (loading) return loading;
   state = 'loading';
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const load = (pack: Pack) => loader.loadAsync(`${baseUrl()}${pack}.glb`);
-  loading = Promise.all((['dungeon', 'characters', 'gear', 'anims'] as Pack[]).map(load)).then(
+  loading = packUrls()
+    .then((urls) => Promise.all((['dungeon', 'characters', 'gear', 'anims'] as Pack[]).map((pack) => loader.loadAsync(urls[pack]))))
+    .then(
     ([dungeon, characters, gear, anims]) => {
       // The loader makes names unique per file ("hips_3"); every character has
       // its own bones, so give them back their real names, and the clips too.
