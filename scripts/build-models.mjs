@@ -39,7 +39,7 @@ const DUNGEON_PIECES = [
   'torch_mounted', 'torch_lit', 'candle_lit', 'candle_triple',
   'banner_patternA_red', 'banner_shield_red', 'banner_thin_yellow', 'banner_red', 'banner_triple_red', 'banner_patternB_blue',
   'barrel_small', 'barrel_large', 'box_small', 'crates_stacked', 'keg', 'chest', 'chest_gold', 'barrier', 'barrier_column', 'floor_tile_big_spikes',
-  'coin', 'coin_stack_small', 'coin_stack_large', 'rubble_half', 'sword_shield', 'shelf_small_candles', 'bottle_A_green', 'plate_food_A',
+  'coin', 'coin_stack_small', 'coin_stack_medium', 'coin_stack_large', 'rubble_half', 'sword_shield', 'shelf_small_candles', 'bottle_A_green', 'plate_food_A',
 ];
 const CHARACTERS = [
   [ADVENTURERS, 'Knight'], [ADVENTURERS, 'Barbarian'], [ADVENTURERS, 'Mage'], [ADVENTURERS, 'Rogue'], [ADVENTURERS, 'Rogue_Hooded'],

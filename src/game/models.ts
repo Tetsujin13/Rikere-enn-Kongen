@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { ClassId, MonsterId, TrapId } from '../core/types';
 import { createHeroActor, createMonsterActor, type Actor } from './actors';
 import { assets } from './assets';
+import { createKitMimic, createKitTrap, createKitVault } from './kitProps';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 const cachedGeometries = new Set<THREE.BufferGeometry>();
@@ -407,6 +408,8 @@ export function createMonster(type: MonsterId): MonsterModel {
       return { root, body, materials: [skin], extra: flame, height: 1.3 };
     }
     case 'mimic': {
+      const kitMimic = assets.ready ? createKitMimic() : null;
+      if (kitMimic) return kitMimic;
       const wood = mat(0x7a4a24, { roughness: 0.8 });
       const gold = mat(0xf2c14e, { metalness: 0.9, roughness: 0.25 });
       const body = new THREE.Group();
@@ -538,6 +541,8 @@ export interface TrapModel {
 }
 
 export function createTrap(type: TrapId): TrapModel {
+  const kit = assets.ready ? createKitTrap(type, () => createSeal(0.8)) : null;
+  if (kit) return kit;
   const root = new THREE.Group();
   switch (type) {
     case 'spikes': {
@@ -688,6 +693,8 @@ export function createTrap(type: TrapId): TrapModel {
 // ----------------------------------------------------------- misc props
 
 export function createVault(): { root: THREE.Group; lid: THREE.Mesh; light: THREE.PointLight; seal: THREE.Group } {
+  const kit = assets.ready ? createKitVault(() => createSeal(1.2)) : null;
+  if (kit) return kit;
   const root = new THREE.Group();
   const wood = mat(0x7a4a24, { roughness: 0.8 });
   const gold = mat(0xf2c14e, { metalness: 0.9, roughness: 0.25, emissive: 0x4a3000 });
