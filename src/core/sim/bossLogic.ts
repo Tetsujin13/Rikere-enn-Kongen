@@ -37,11 +37,15 @@ export function bossTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss
     sim.moveMonster(m, m.chargeX * speed * TICK_SECONDS, m.chargeY * speed * TICK_SECONDS);
     m.chargeTicks--;
     const stopped = Math.abs(m.x - ox) + Math.abs(m.y - oy) < 1e-4;
-    if (!m.chargeHit && !h.dead && p && p.kind === 'charge') {
+    if (!m.chargeHit && p && p.kind === 'charge') {
+      // The charge runs over everyone in its way, then it's spent.
       const reach = def.radius + HERO_RADIUS + 0.2;
-      if ((h.x - m.x) ** 2 + (h.y - m.y) ** 2 <= reach * reach) {
-        m.chargeHit = true;
-        if (sim.damageHero(p.damage, 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
+      const hit = sim.heroes.filter((x) => !x.dead && (x.x - m.x) ** 2 + (x.y - m.y) ** 2 <= reach * reach);
+      if (hit.length > 0) m.chargeHit = true;
+      for (const x of hit) {
+        sim.withHero(x.id, () => {
+          if (sim.damageHero(p.damage, 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
+        }, events);
       }
     }
     if (stopped || m.chargeTicks <= 0) {
@@ -139,13 +143,17 @@ function activeMinions(sim: RaidSim, m: MonsterState): number {
 }
 
 function strike(sim: RaidSim, m: MonsterState, def: MonsterDef, p: BossPattern, events: SimEvent[]): void {
-  const h = sim.hero;
-  const heroWithin = (x: number, y: number, r: number) => !h.dead && (h.x - x) ** 2 + (h.y - y) ** 2 <= (r + HERO_RADIUS) ** 2;
   switch (p.kind) {
     case 'slam':
     case 'quake':
+      // Area attacks hit everyone standing in them: spread out!
       events.push({ type: 'slam', x: m.x, y: m.y, radius: p.radius });
-      if (heroWithin(m.x, m.y, p.radius) && sim.damageHero(p.damage, 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
+      for (const x of sim.heroes) {
+        if (x.dead || (x.x - m.x) ** 2 + (x.y - m.y) ** 2 > (p.radius + HERO_RADIUS) ** 2) continue;
+        sim.withHero(x.id, () => {
+          if (sim.damageHero(p.damage, 'monster', events)) sim.knockHero(m.x, m.y, p.knockback);
+        }, events);
+      }
       break;
 
     case 'charge':
@@ -232,7 +240,8 @@ function strike(sim: RaidSim, m: MonsterState, def: MonsterDef, p: BossPattern, 
     }
 
     case 'blink': {
-      // Jump to the spot in the room furthest from the hero, up to `distance` away.
+      // Jump to the spot in the room furthest from the hero it's fighting, up to `distance` away.
+      const h = sim.hero;
       let best: { x: number; y: number; score: number } | null = null;
       for (const [dx, dy] of DIRS) {
         for (const r of [p.distance, p.distance * 0.6]) {

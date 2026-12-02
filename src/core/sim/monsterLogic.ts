@@ -14,91 +14,103 @@ export const LEASH_REGEN_PER_SECOND = 10;
 export const LEASH_GRACE_SECONDS = 2;
 
 export function stepMonsters(sim: RaidSim, events: SimEvent[]): void {
-  const h = sim.hero;
   for (const m of sim.monsters) {
     if (m.mode === 'dead') continue;
-    const def = MONSTERS[m.type];
-    const b = def.behaviour;
+    // Each monster acts against one hero: the one at the top of its threat table.
+    let target = sim.targetFor(m);
+    // Guards stay in their room: they fight whoever is in it.
+    if ((m.elite || m.boss) && sim.heroes.length > 1 && sim.heroes[target]?.room !== m.homeRoom) {
+      const inside = sim.heroes.find((x) => !x.dead && x.room === m.homeRoom);
+      if (inside) target = m.targetHero = inside.id;
+    }
+    sim.withHero(target, () => stepMonster(sim, m, events), events);
+  }
+}
+
+function stepMonster(sim: RaidSim, m: MonsterState, events: SimEvent[]): void {
+  const h = sim.hero;
+  const def = MONSTERS[m.type];
+  const b = def.behaviour;
+  if (m.attackCooldown > 0) m.attackCooldown--;
+  if (m.slowTicks > 0) m.slowTicks--;
+  if (m.rootTicks > 0) m.rootTicks--;
+  // Stunned (sheep, fear, hammer...): nothing happens, and a wind-up is lost.
+  if (m.stunTicks > 0) {
+    m.stunTicks--;
+    if (m.mode === 'windup' || m.mode === 'recover') m.mode = 'chase';
+    return;
+  }
+
+  const dx = h.x - m.x;
+  const dy = h.y - m.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  // Mimics wait as chests until the hero comes close.
+  if (m.mode === 'dormant') {
+    if (b.kind === 'mimic' && !h.dead && dist <= b.revealRange) sim.revealMimic(m, events);
+    return;
+  }
+
+  if (!m.aware) {
+    // The final boss waits for the hero to come well inside its room (see RaidSim.checkEnd).
+    if (m.boss && sim.map.bossRoom >= 0) return;
+    const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
+    // Bosses notice anyone who walks into their room.
+    const intruder = m.boss && sim.heroInRoom(m.homeRoom);
+    if (intruder || (!h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y))) sim.alert(m, events);
+    return;
+  }
+
+  // Elites and bosses guard their room: if the hero leaves it, they walk back to their post.
+  const guarding = m.elite || m.boss;
+  // A short grace period: being knocked or dodging through the door doesn't reset the fight.
+  const nobodyHome = !sim.heroInRoom(m.homeRoom);
+  const away = guarding && nobodyHome && sim.tick - sim.heroLeftRoomTick(m.homeRoom) >= ticks(LEASH_GRACE_SECONDS);
+  if (guarding && nobodyHome && m.mode !== 'windup' && m.mode !== 'fuse' && m.chargeTicks === 0) {
+    if (m.mode === 'recover') m.mode = 'chase';
+    const home = Math.sqrt((m.spawnX - m.x) * (m.spawnX - m.x) + (m.spawnY - m.y) * (m.spawnY - m.y));
+    if (home > 0.2) stepTo(sim, m, def, m.spawnX, m.spawnY, speedOf(m, def) * TICK_SECONDS);
     if (m.attackCooldown > 0) m.attackCooldown--;
-    if (m.slowTicks > 0) m.slowTicks--;
-    if (m.rootTicks > 0) m.rootTicks--;
-    // Stunned (sheep, fear, hammer...): nothing happens, and a wind-up is lost.
-    if (m.stunTicks > 0) {
-      m.stunTicks--;
-      if (m.mode === 'windup' || m.mode === 'recover') m.mode = 'chase';
-      continue;
+    // Leaving the room resets the fight: 1000 % health per second until full,
+    // so you can't chip a boss down by stepping in and out of its room.
+    if (away && m.hp < m.maxHp) {
+      if (m.hp > 0 && !m.resetting) events.push({ type: 'monsterReset', id: m.id });
+      m.resetting = true;
+      m.hp = Math.min(m.maxHp, m.hp + m.maxHp * LEASH_REGEN_PER_SECOND * TICK_SECONDS);
     }
-
-    const dx = h.x - m.x;
-    const dy = h.y - m.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-
-    // Mimics wait as chests until the hero comes close.
-    if (m.mode === 'dormant') {
-      if (b.kind === 'mimic' && !h.dead && dist <= b.revealRange) sim.revealMimic(m, events);
-      continue;
+    if (m.hp >= m.maxHp && m.resetting) {
+      m.resetting = false;
+      m.enraged = false;
+      m.cooldowns = m.cooldowns.map(() => 0);
+      m.pattern = -1;
     }
+    return;
+  }
 
-    if (!m.aware) {
-      // The final boss waits for the hero to come well inside its room (see RaidSim.checkEnd).
-      if (m.boss && sim.map.bossRoom >= 0) continue;
-      const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
-      // Bosses notice anyone who walks into their room.
-      const intruder = m.boss && !h.dead && h.room === m.homeRoom;
-      if (intruder || (!h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y))) sim.alert(m, events);
-      continue;
-    }
+  // Face the hero (shield guards turn slowly, everyone else at once).
+  if (!h.dead && dist > 1e-4 && m.mode !== 'windup' && m.chargeTicks === 0) turnTowards(m, dx / dist, dy / dist, b.kind === 'guard' ? b.turnRate : 1);
 
-    // Elites and bosses guard their room: if the hero leaves it, they walk back to their post.
-    const guarding = m.elite || m.boss;
-    // A short grace period: being knocked or dodging through the door doesn't reset the fight.
-    const away = guarding && h.room !== m.homeRoom && sim.tick - sim.heroLeftRoomTick(m.homeRoom) >= ticks(LEASH_GRACE_SECONDS);
-    if (guarding && h.room !== m.homeRoom && m.mode !== 'windup' && m.mode !== 'fuse' && m.chargeTicks === 0) {
-      if (m.mode === 'recover') m.mode = 'chase';
-      const home = Math.sqrt((m.spawnX - m.x) * (m.spawnX - m.x) + (m.spawnY - m.y) * (m.spawnY - m.y));
-      if (home > 0.2) stepTo(sim, m, def, m.spawnX, m.spawnY, speedOf(m, def) * TICK_SECONDS);
-      if (m.attackCooldown > 0) m.attackCooldown--;
-      // Leaving the room resets the fight: 1000 % health per second until full,
-      // so you can't chip a boss down by stepping in and out of its room.
-      if (away && m.hp < m.maxHp) {
-        if (m.hp > 0 && !m.resetting) events.push({ type: 'monsterReset', id: m.id });
-        m.resetting = true;
-        m.hp = Math.min(m.maxHp, m.hp + m.maxHp * LEASH_REGEN_PER_SECOND * TICK_SECONDS);
-      }
-      if (m.hp >= m.maxHp && m.resetting) {
-        m.resetting = false;
-        m.enraged = false;
-        m.cooldowns = m.cooldowns.map(() => 0);
-        m.pattern = -1;
-      }
-      continue;
-    }
-
-    // Face the hero (shield guards turn slowly, everyone else at once).
-    if (!h.dead && dist > 1e-4 && m.mode !== 'windup' && m.chargeTicks === 0) turnTowards(m, dx / dist, dy / dist, b.kind === 'guard' ? b.turnRate : 1);
-
-    switch (b.kind) {
-      case 'melee':
-      case 'guard':
-      case 'mimic':
-        meleeTick(sim, m, def, b, dist, events);
-        break;
-      case 'archer':
-        rangedTick(sim, m, def, b, dist, events);
-        break;
-      case 'lobber':
-        rangedTick(sim, m, def, b, dist, events);
-        break;
-      case 'healer':
-        healerTick(sim, m, def, b, dist, events);
-        break;
-      case 'bomber':
-        bomberTick(sim, m, def, b, dist, events);
-        break;
-      case 'boss':
-        bossTick(sim, m, def, b, dist, events);
-        break;
-    }
+  switch (b.kind) {
+    case 'melee':
+    case 'guard':
+    case 'mimic':
+      meleeTick(sim, m, def, b, dist, events);
+      break;
+    case 'archer':
+      rangedTick(sim, m, def, b, dist, events);
+      break;
+    case 'lobber':
+      rangedTick(sim, m, def, b, dist, events);
+      break;
+    case 'healer':
+      healerTick(sim, m, def, b, dist, events);
+      break;
+    case 'bomber':
+      bomberTick(sim, m, def, b, dist, events);
+      break;
+    case 'boss':
+      bossTick(sim, m, def, b, dist, events);
+      break;
   }
 }
 

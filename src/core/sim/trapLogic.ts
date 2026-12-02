@@ -5,7 +5,7 @@ import { HERO_RADIUS, MONSTERS, TRAPS } from '../content';
 import { TICK_SECONDS, ticks } from '../rules';
 import { transparent, walkable } from './geometry';
 import type { RaidSim } from './raidSim';
-import type { MonsterState, SimEvent, TrapState } from './state';
+import type { HeroState, MonsterState, SimEvent, TrapState } from './state';
 
 export function initTrap(sim: RaidSim, spawn: TrapSpawn, id: number): TrapState {
   const def = TRAPS[spawn.type];
@@ -27,7 +27,7 @@ export function initTrap(sim: RaidSim, spawn: TrapSpawn, id: number): TrapState 
     wheelMin: 0,
     wheelMax: 0,
     flameTiles: [],
-    lastHit: new Int32Array(sim.monsters.length + 1).fill(-1000),
+    lastHit: new Int32Array(sim.monsters.length + sim.heroes.length).fill(-1000),
   };
   const w = sim.map.width;
   switch (b.kind) {
@@ -72,8 +72,8 @@ export function initTrap(sim: RaidSim, spawn: TrapSpawn, id: number): TrapState 
   return t;
 }
 
-/** Index into TrapState.lastHit: 0 = hero, 1.. = monsters. */
-const heroSlot = 0;
+/** Index into TrapState.lastHit: 0 = first hero, 1.. = monsters, then the other heroes. */
+const heroSlotOf = (sim: RaidSim, i: number) => (i === 0 ? 0 : sim.monsters.length + i);
 const monsterSlot = (m: MonsterState) => m.id + 1;
 
 function insideTile(x: number, y: number, tx: number, ty: number, margin = 0.1): boolean {
@@ -81,8 +81,6 @@ function insideTile(x: number, y: number, tx: number, ty: number, margin = 0.1):
 }
 
 export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
-  const h = sim.hero;
-  const heroHere = !h.dead;
   const w = sim.map.width;
 
   for (const t of sim.traps) {
@@ -96,10 +94,11 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         const period = up + ticks(b.downTime);
         if ((sim.tick + t.phase) % period >= up) break;
         const cycle = Math.floor((sim.tick + t.phase) / period);
-        if (heroHere && h.dashTicks === 0 && insideTile(h.x, h.y, t.tx, t.ty) && t.lastHit[heroSlot] !== cycle) {
-          t.lastHit[heroSlot] = cycle;
+        eachHero(sim, events, (h, slot) => {
+          if (h.dashTicks !== 0 || !insideTile(h.x, h.y, t.tx, t.ty) || t.lastHit[slot] === cycle) return;
+          t.lastHit[slot] = cycle;
           sim.damageHero(def.damage, 'trap', events);
-        }
+        });
         for (const m of sim.monsters) {
           if (m.mode === 'dead' || !insideTile(m.x, m.y, t.tx, t.ty) || t.lastHit[monsterSlot(m)] === cycle) continue;
           t.lastHit[monsterSlot(m)] = cycle;
@@ -113,7 +112,9 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         if ((sim.tick + t.phase) % period >= ticks(b.onTime)) break;
         if (sim.tick % ticks(b.pulseEvery) !== 0) break;
         const inFlame = (x: number, y: number) => t.flameTiles.includes(Math.floor(y) * w + Math.floor(x));
-        if (heroHere && inFlame(h.x, h.y)) sim.damageHero(def.damage, 'trap', events);
+        eachHero(sim, events, (h) => {
+          if (inFlame(h.x, h.y)) sim.damageHero(def.damage, 'trap', events);
+        });
         for (const m of sim.monsters) {
           if (m.mode !== 'dead' && inFlame(m.x, m.y)) sim.damageMonster(m, def.damage, m.x, m.y, events, true);
         }
@@ -123,7 +124,7 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
       case 'slime': {
         const r = b.radius;
         const inSlime = (x: number, y: number) => x >= t.tx - r && x < t.tx + 1 + r && y >= t.ty - r && y < t.ty + 1 + r;
-        if (heroHere && inSlime(h.x, h.y)) h.slowTicks = Math.max(h.slowTicks, 2);
+        for (const h of sim.heroes) if (!h.dead && inSlime(h.x, h.y)) h.slowTicks = Math.max(h.slowTicks, 2);
         for (const m of sim.monsters) if (m.mode !== 'dead' && inSlime(m.x, m.y)) m.slowTicks = Math.max(m.slowTicks, 2);
         break;
       }
@@ -141,10 +142,11 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         const wx = t.tx + 0.5 + Math.abs(t.dirX) * t.wheelPos;
         const wy = t.ty + 0.5 + Math.abs(t.dirY) * t.wheelPos;
         const cooldown = ticks(b.hitCooldown);
-        if (heroHere && h.dashTicks === 0 && (h.x - wx) ** 2 + (h.y - wy) ** 2 <= (b.radius + HERO_RADIUS) ** 2 && sim.tick - (t.lastHit[heroSlot] as number) >= cooldown) {
-          t.lastHit[heroSlot] = sim.tick;
+        eachHero(sim, events, (h, slot) => {
+          if (h.dashTicks !== 0 || (h.x - wx) ** 2 + (h.y - wy) ** 2 > (b.radius + HERO_RADIUS) ** 2 || sim.tick - (t.lastHit[slot] as number) < cooldown) return;
+          t.lastHit[slot] = sim.tick;
           if (sim.damageHero(def.damage, 'trap', events)) sim.knockHero(wx, wy, b.knockback);
-        }
+        });
         for (const m of sim.monsters) {
           if (m.mode === 'dead' || m.mode === 'dormant') continue;
           const r = b.radius + MONSTERS[m.type].radius;
@@ -186,11 +188,13 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
           t.timer = ticks(b.rearm);
           events.push({ type: 'trapTriggered', id: t.id });
         };
-        if (heroHere && h.dashTicks === 0 && insideTile(h.x, h.y, t.tx, t.ty, 0.15)) {
+        const caught = sim.heroes.find((h) => !h.dead && h.dashTicks === 0 && insideTile(h.x, h.y, t.tx, t.ty, 0.15));
+        if (caught) {
+          const h = caught;
           snap();
           h.rootTicks = ticks(b.root);
           events.push({ type: 'heroRooted' });
-          sim.damageHero(def.damage, 'trap', events);
+          sim.withHero(h.id, () => sim.damageHero(def.damage, 'trap', events), events);
           break;
         }
         for (const m of sim.monsters) {
@@ -213,9 +217,9 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
       }
 
       case 'chest': {
-        if (t.mode !== 'armed' || !heroHere) break;
+        if (t.mode !== 'armed') break;
         const reach = b.reach + 0.5;
-        if ((h.x - t.tx - 0.5) ** 2 + (h.y - t.ty - 0.5) ** 2 > reach * reach || sim.chestSealed(t)) break;
+        if (!sim.heroes.some((h) => !h.dead && (h.x - t.tx - 0.5) ** 2 + (h.y - t.ty - 0.5) ** 2 <= reach * reach) || sim.chestSealed(t)) break;
         t.mode = 'open';
         sim.roomGold += b.gold;
         events.push({ type: 'chestOpened', id: t.id, gold: b.gold });
@@ -226,4 +230,9 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         break;
     }
   }
+}
+
+/** Runs trap code for each living hero (as that hero), with its slot in TrapState.lastHit. */
+function eachHero(sim: RaidSim, events: SimEvent[], fn: (h: HeroState, slot: number) => void): void {
+  for (const h of sim.heroes) if (!h.dead) sim.withHero(h.id, () => fn(h, heroSlotOf(sim, h.id)), events);
 }

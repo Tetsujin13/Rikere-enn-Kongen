@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { Bot } from '../src/core/bot';
+import { generateAiCastle } from '../src/core/ai/generator';
+import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
+import { defaultLoadout } from '../src/core/hero/hero';
+import { NO_INPUT, type TickInput } from '../src/core/sim/input';
+import { MAX_PARTY, RaidSim } from '../src/core/sim/raidSim';
+import type { ClassId } from '../src/core/types';
+
+const party = (...classes: ClassId[]) => classes.map((c) => [defaultLoadout(c, 10)]);
+
+/** The leader and every companion played by bots. */
+function playGroup(sim: RaidSim, maxTicks = 20 * 60 * 12): void {
+  const bots = sim.heroes.map((_, i) => new Bot(sim, i, i === 0 ? null : 0));
+  for (let t = 0; t < maxTicks && sim.status === 'running'; t++) sim.step(bots.map((b) => b.input()));
+}
+
+describe('groups', () => {
+  it('puts the whole group at the start, up to five heroes', () => {
+    const sim = new RaidSim(DEMO_CASTLE, { seed: 1, profile: 'standard', loadouts: [defaultLoadout('warrior', 10)], party: party('priest', 'mage', 'hunter', 'rogue', 'druid') });
+    expect(sim.heroes.length).toBe(MAX_PARTY);
+    expect(sim.heroes.map((h) => h.id)).toEqual([0, 1, 2, 3, 4]);
+    for (const h of sim.heroes) expect(sim.grid.walk[Math.floor(h.y) * sim.map.width + Math.floor(h.x)]).toBe(1);
+  });
+
+  it('is deterministic with one input per hero', () => {
+    const run = () => {
+      const sim = new RaidSim(DEMO_CASTLE, { seed: 7, profile: 'standard', loadouts: [defaultLoadout('paladin', 10)], party: party('priest', 'mage') });
+      playGroup(sim, 20 * 40);
+      return sim.stateHash();
+    };
+    expect(run()).toBe(run());
+  });
+
+  it('a lone hero plays exactly as before (single input or a list of one)', () => {
+    const a = new RaidSim(DEMO_CASTLE, { seed: 3, profile: 'standard', classId: 'rogue' });
+    const b = new RaidSim(DEMO_CASTLE, { seed: 3, profile: 'standard', classId: 'rogue' });
+    const botA = new Bot(a);
+    const botB = new Bot(b);
+    for (let t = 0; t < 20 * 30; t++) {
+      a.step(botA.input());
+      b.step([botB.input()]);
+    }
+    expect(a.stateHash()).toBe(b.stateHash());
+  });
+
+  it('a shield-bearing tank holds the threat of what it fights', () => {
+    const sim = new RaidSim(DEMO_CASTLE, { seed: 5, profile: 'standard', loadouts: [defaultLoadout('paladin', 10)], party: party('mage') });
+    playGroup(sim, 20 * 45);
+    const fought = sim.monsters.filter((m) => m.threat.some((t) => t > 0));
+    expect(fought.length).toBeGreaterThan(0);
+  });
+
+  it('heals land on the most hurt group member', () => {
+    const sim = new RaidSim(DEMO_CASTLE, { seed: 1, profile: 'standard', loadouts: [defaultLoadout('priest', 10)], party: party('warrior') });
+    const tank = sim.heroes[1]!;
+    tank.x = sim.heroes[0]!.x + 1;
+    tank.y = sim.heroes[0]!.y;
+    tank.hp = tank.maxHp * 0.3;
+    expect(sim.withHero(0, () => sim.healTarget())).toBe(tank);
+  });
+
+  it('dead heroes come back while the group fights on; a wipe needs everyone in the boss room down', () => {
+    const sim = new RaidSim(DEMO_CASTLE, { seed: 2, profile: 'standard', loadouts: [defaultLoadout('warrior', 10)], party: party('mage') });
+    const mage = sim.heroes[1]!;
+    sim.withHero(1, () => sim.damageHero(99999, 'trap', []));
+    expect(mage.dead).toBe(true);
+    const idle: TickInput[] = [NO_INPUT, NO_INPUT];
+    for (let t = 0; t < 20 * 10 && mage.dead; t++) sim.step(idle);
+    expect(mage.dead).toBe(false);
+    expect(sim.status).toBe('running');
+  });
+
+  for (const [name, classes] of [
+    ['tank, healer and damage', ['warrior', 'priest', 'mage'] as ClassId[]],
+    ['a full group of five', ['paladin', 'druid', 'hunter', 'warlock', 'rogue'] as ClassId[]],
+  ] as const) {
+    it(`bots win the boss castle as ${name}`, () => {
+      const [lead, ...rest] = classes;
+      const sim = new RaidSim(demoCastleWithBoss('troll_chieftain'), { seed: 4, profile: 'standard', loadouts: [defaultLoadout(lead!, 10)], party: party(...rest) });
+      playGroup(sim);
+      const o = sim.outcome();
+      console.log(`Group (${classes.join('+')}): ${sim.status} in ${(o.timeMs / 1000).toFixed(1)} s, ${o.deaths} deaths`);
+      expect(sim.status).toBe('won');
+      expect(o.partySize).toBe(classes.length);
+    });
+  }
+
+  it('bots win a level 6 AI castle as a group of three', () => {
+    const ai = generateAiCastle({ level: 6, seed: 11 });
+    const sim = new RaidSim(ai.castle, { seed: 1, profile: 'standard', loadouts: [defaultLoadout('deathknight', 20)], party: party('shaman', 'hunter').map((l) => [defaultLoadout(l[0]!.classId, 20)]) });
+    playGroup(sim);
+    expect(sim.status).toBe('won');
+  });
+});

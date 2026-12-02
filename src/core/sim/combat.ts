@@ -11,7 +11,7 @@ import { TICK_SECONDS, ticks } from '../rules';
 import { circleHitsWall, hasLineOfSight, moveBody } from './geometry';
 import type { TickInput } from './input';
 import type { RaidSim } from './raidSim';
-import type { HeroState, MonsterState, SimEvent, TargetRef, TrapState } from './state';
+import type { AllyState, HeroState, MonsterState, SimEvent, TargetRef, TrapState } from './state';
 
 /** Pressing an ability this close to the end of the GCD or a cast queues it. */
 export const QUEUE_WINDOW = 0.4;
@@ -380,29 +380,35 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
       const pulses = Math.max(1, Math.round(fx.seconds / fx.every));
       const perTick = (fx.amount * ctx.mult * sim.powerMult(ctx.spell)) / pulses;
       const existing = m.dots.find((d) => d.id === fx.id);
-      const dot = { id: fx.id, perTick, every: ticks(fx.every), next: ticks(fx.every), left: pulses, school: fx.school };
+      const dot = { id: fx.id, perTick, every: ticks(fx.every), next: ticks(fx.every), left: pulses, school: fx.school, owner: sim.active };
       if (existing) Object.assign(existing, dot);
       else m.dots.push(dot);
       h.lastCombatTick = sim.tick;
       return;
     }
     case 'heal': {
-      const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * fx.fraction * (1 + (lo.stats.spellPower - 1) * 0.5)));
-      h.hp += amount;
-      events.push({ type: 'heroHeal', amount });
+      // In a group, heals go to whoever needs them most (like clicking their frame).
+      const t = sim.healTarget();
+      const amount = Math.min(t.maxHp - t.hp, Math.round(t.maxHp * fx.fraction * (1 + (lo.stats.spellPower - 1) * 0.5)));
+      t.hp += amount;
+      sim.healThreat(sim.active, amount);
+      events.push({ type: 'heroHeal', amount, target: t.id });
       return;
     }
     case 'hot': {
+      const t = sim.healTarget();
       const pulses = Math.max(1, Math.round(fx.seconds / fx.every));
-      const perTick = (h.maxHp * fx.fraction) / pulses;
-      h.hots = h.hots.filter((x) => x.id !== fx.id);
-      h.hots.push({ id: fx.id, perTick, every: ticks(fx.every), next: ticks(fx.every), left: pulses });
+      const perTick = (t.maxHp * fx.fraction) / pulses;
+      t.hots = t.hots.filter((x) => x.id !== fx.id);
+      t.hots.push({ id: fx.id, perTick, every: ticks(fx.every), next: ticks(fx.every), left: pulses });
       return;
     }
-    case 'absorb':
-      h.absorb = Math.max(h.absorb, h.maxHp * fx.fraction);
-      h.absorbTicks = ticks(fx.seconds);
+    case 'absorb': {
+      const t = sim.healTarget();
+      t.absorb = Math.max(t.absorb, t.maxHp * fx.fraction);
+      t.absorbTicks = ticks(fx.seconds);
       return;
+    }
     case 'buff':
       h.buffs = h.buffs.filter((b) => b.id !== fx.id);
       h.buffs.push({ id: fx.id, ticks: ticks(fx.seconds), mods: fx.mods });
@@ -442,7 +448,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
       const at = spot ?? { x: h.x + h.fx * 4, y: h.y + h.fy * 4 };
       const total = ticks(fx.delay);
       const p = sim.powerMult(true);
-      sim.strikes.push({ x: at.x, y: at.y, radius: fx.radius, damage: fx.amount * ctx.mult * p, ticks: total, total });
+      sim.strikes.push({ owner: sim.active, x: at.x, y: at.y, radius: fx.radius, damage: fx.amount * ctx.mult * p, ticks: total, total });
       events.push({ type: 'strikeIncoming', x: at.x, y: at.y, radius: fx.radius, delay: fx.delay });
       return;
     }
@@ -459,7 +465,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
         const oy = i < 2 ? 0.6 : -0.6;
         const x = circleHitsWall(sim.grid, h.x + ox, h.y + oy, 0.3) ? h.x : h.x + ox;
         const y = circleHitsWall(sim.grid, x, h.y + oy, 0.3) ? h.y : h.y + oy;
-        sim.allies.push({ id, def: fx.ally, x, y, ticksLeft: fx.seconds > 0 ? ticks(fx.seconds) : -1, attackTimer: ticks(0.5), pulseTimer: ticks(fx.ally.pulse?.every ?? 1) });
+        sim.allies.push({ id, owner: sim.active, def: fx.ally, x, y, ticksLeft: fx.seconds > 0 ? ticks(fx.seconds) : -1, attackTimer: ticks(0.5), pulseTimer: ticks(fx.ally.pulse?.every ?? 1) });
         events.push({ type: 'allySummoned', id });
       }
       return;
@@ -776,9 +782,11 @@ export function stepDots(sim: RaidSim, events: SimEvent[]): void {
       if (--d.next > 0) continue;
       d.next = d.every;
       d.left--;
-      const dealt = sim.heroDamageMonster(m, d.perTick, m.x, m.y, events, false, true);
-      events.push({ type: 'spellHit', id: m.id, school: d.school, amount: dealt, crit: false });
-      sim.hero.lastCombatTick = sim.tick;
+      sim.withHero(d.owner ?? 0, () => {
+        const dealt = sim.heroDamageMonster(m, d.perTick, m.x, m.y, events, false, true);
+        events.push({ type: 'spellHit', id: m.id, school: d.school, amount: dealt, crit: false });
+        sim.hero.lastCombatTick = sim.tick;
+      }, events);
       if (m.hp <= 0) break;
     }
     m.dots = m.dots.filter((d) => d.left > 0);
@@ -789,71 +797,82 @@ export function stepDots(sim: RaidSim, events: SimEvent[]): void {
 
 export function stepAllies(sim: RaidSim, events: SimEvent[]): void {
   if (sim.allies.length === 0) return;
-  const h = sim.hero;
   const keep = [];
   for (const a of sim.allies) {
     if (a.ticksLeft > 0 && --a.ticksLeft === 0) continue;
-    if (h.dead && a.def.kind === 'totem') continue;
+    const owner = sim.heroes[a.owner];
+    if ((!owner || owner.dead) && a.def.kind === 'totem') continue;
     keep.push(a);
-    const d = a.def;
-    if (d.kind === 'totem') {
-      if (d.pulse && --a.pulseTimer <= 0) {
-        a.pulseTimer = ticks(d.pulse.every);
-        const pl = d.pulse;
-        if (pl.damage || pl.slowSeconds) {
-          for (const m of monstersNear(sim, a.x, a.y, pl.radius)) {
-            if (pl.damage) heroHit(sim, { kind: 'monster', id: m.id }, pl.damage, d.school, true, events, { noCrit: true, fromX: a.x, fromY: a.y });
-            if (pl.slowSeconds && m.mode !== 'dead') control(m, { slow: pl.slowSeconds });
-          }
-          events.push({ type: 'nova', x: a.x, y: a.y, radius: pl.radius, frost: d.school === 'frost' });
+    sim.withHero(a.owner, () => stepAlly(sim, a, events), events);
+  }
+  sim.allies = keep;
+}
+
+/** One pet, guardian or totem, acting for its owner. */
+function stepAlly(sim: RaidSim, a: AllyState, events: SimEvent[]): void {
+  const h = sim.hero;
+  const d = a.def;
+  if (d.kind === 'totem') {
+    if (d.pulse && --a.pulseTimer <= 0) {
+      a.pulseTimer = ticks(d.pulse.every);
+      const pl = d.pulse;
+      if (pl.damage || pl.slowSeconds) {
+        for (const m of monstersNear(sim, a.x, a.y, pl.radius)) {
+          if (pl.damage) heroHit(sim, { kind: 'monster', id: m.id }, pl.damage, d.school, true, events, { noCrit: true, fromX: a.x, fromY: a.y });
+          if (pl.slowSeconds && m.mode !== 'dead') control(m, { slow: pl.slowSeconds });
         }
-        if (pl.healFraction && (h.x - a.x) ** 2 + (h.y - a.y) ** 2 <= pl.radius * pl.radius && !h.dead) {
-          const amount = Math.min(h.maxHp - h.hp, h.maxHp * pl.healFraction);
+        events.push({ type: 'nova', x: a.x, y: a.y, radius: pl.radius, frost: d.school === 'frost' });
+      }
+      // Healing totems heal the whole group standing near them.
+      if (pl.healFraction) {
+        for (const t of sim.heroes) {
+          if (t.dead || (t.x - a.x) ** 2 + (t.y - a.y) ** 2 > pl.radius * pl.radius) continue;
+          const amount = Math.min(t.maxHp - t.hp, t.maxHp * pl.healFraction);
           if (amount > 0) {
-            h.hp += amount;
-            events.push({ type: 'heroHeal', amount: Math.round(amount) });
+            t.hp += amount;
+            sim.healThreat(a.owner, amount);
+            events.push({ type: 'heroHeal', amount: Math.round(amount), target: t.id });
           }
         }
       }
-      continue;
     }
-    // Pets and guardians: attack the hero's target (or the nearest monster attacking the hero), else follow.
-    let ref: TargetRef | null = h.target && targetSpot(sim, h.target) ? h.target : null;
-    if (!ref) {
-      let best = Infinity;
-      for (const m of sim.monsters) {
-        if (m.mode === 'dead' || m.reserve || !m.aware) continue;
-        const dd = (m.x - a.x) ** 2 + (m.y - a.y) ** 2;
-        if (dd < best && dd < 64) {
-          best = dd;
-          ref = { kind: 'monster', id: m.id };
-        }
-      }
-    }
-    const spot = targetSpot(sim, ref);
-    const step = d.speed * TICK_SECONDS;
-    if (spot) {
-      const dx = spot.x - a.x;
-      const dy = spot.y - a.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) - spot.r;
-      if (dist > d.range) moveBody(sim.grid, a, (dx / (dist + spot.r)) * step, (dy / (dist + spot.r)) * step, 0.3);
-      if (a.attackTimer > 0) a.attackTimer--;
-      if (dist <= d.range + 0.1 && a.attackTimer <= 0 && ref) {
-        a.attackTimer = ticks(d.attackEvery);
-        heroHit(sim, ref, d.damage, d.school, d.school !== 'physical', events, { noCrit: true, fromX: a.x, fromY: a.y });
-      }
-    } else {
-      const dx = h.x - a.x;
-      const dy = h.y - a.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist > 1.6) moveBody(sim.grid, a, (dx / dist) * step, (dy / dist) * step, 0.3);
-      if (dist > 12) {
-        a.x = h.x;
-        a.y = h.y;
+    return;
+  }
+  // Pets and guardians: attack the hero's target (or the nearest monster attacking the hero), else follow.
+  let ref: TargetRef | null = h.target && targetSpot(sim, h.target) ? h.target : null;
+  if (!ref) {
+    let best = Infinity;
+    for (const m of sim.monsters) {
+      if (m.mode === 'dead' || m.reserve || !m.aware) return;
+      const dd = (m.x - a.x) ** 2 + (m.y - a.y) ** 2;
+      if (dd < best && dd < 64) {
+        best = dd;
+        ref = { kind: 'monster', id: m.id };
       }
     }
   }
-  sim.allies = keep;
+  const spot = targetSpot(sim, ref);
+  const step = d.speed * TICK_SECONDS;
+  if (spot) {
+    const dx = spot.x - a.x;
+    const dy = spot.y - a.y;
+    const dist = Math.sqrt(dx * dx + dy * dy) - spot.r;
+    if (dist > d.range) moveBody(sim.grid, a, (dx / (dist + spot.r)) * step, (dy / (dist + spot.r)) * step, 0.3);
+    if (a.attackTimer > 0) a.attackTimer--;
+    if (dist <= d.range + 0.1 && a.attackTimer <= 0 && ref) {
+      a.attackTimer = ticks(d.attackEvery);
+      heroHit(sim, ref, d.damage, d.school, d.school !== 'physical', events, { noCrit: true, fromX: a.x, fromY: a.y });
+    }
+  } else {
+    const dx = h.x - a.x;
+    const dy = h.y - a.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist > 1.6) moveBody(sim.grid, a, (dx / dist) * step, (dy / dist) * step, 0.3);
+    if (dist > 12) {
+      a.x = h.x;
+      a.y = h.y;
+    }
+  }
 }
 
 // ------------------------------------------------------------ dual spec
@@ -905,7 +924,9 @@ export function stepStrikes(sim: RaidSim, events: SimEvent[]): void {
       continue;
     }
     events.push({ type: 'explosion', x: s.x, y: s.y, radius: s.radius });
-    for (const m of monstersNear(sim, s.x, s.y, s.radius)) sim.heroDamageMonster(m, s.damage, s.x, s.y, events, false, true);
+    sim.withHero(s.owner, () => {
+      for (const m of monstersNear(sim, s.x, s.y, s.radius)) sim.heroDamageMonster(m, s.damage, s.x, s.y, events, false, true);
+    });
     for (const t of sim.traps) {
       if (!targetableTrap(t)) continue;
       if ((t.tx + 0.5 - s.x) ** 2 + (t.ty + 0.5 - s.y) ** 2 <= (s.radius + 0.45) ** 2) sim.damageTrap(t, s.damage, events);
