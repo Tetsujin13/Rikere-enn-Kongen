@@ -5,6 +5,8 @@
 
 import * as THREE from 'three';
 import type { ClassId, MonsterId, TrapId } from '../core/types';
+import { createHeroActor, createMonsterActor, type Actor } from './actors';
+import { assets } from './assets';
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 const cachedGeometries = new Set<THREE.BufferGeometry>();
@@ -48,6 +50,8 @@ export interface HeroModel {
   body: THREE.Mesh;
   /** Materials that flash red when hurt. */
   materials: THREE.MeshStandardMaterial[];
+  /** The animated KayKit character, when the models are loaded. */
+  actor?: Actor;
 }
 
 const ARMOUR_COLORS: Record<ClassId, number> = {
@@ -65,6 +69,13 @@ const ARMOUR_COLORS: Record<ClassId, number> = {
 
 export function createHero(classId: ClassId, form: 'caster' | 'bear' | 'cat' = 'caster'): HeroModel {
   if (form !== 'caster') return createBeast(form);
+  const actor = assets.ready ? createHeroActor(classId) : null;
+  if (actor) {
+    const weaponPivot = new THREE.Group();
+    const body = new THREE.Mesh();
+    actor.root.add(weaponPivot, body);
+    return { root: actor.root, weaponPivot, body, materials: actor.materials, actor };
+  }
   const root = new THREE.Group();
   const armour = mat(ARMOUR_COLORS[classId], classId === 'warrior' || classId === 'paladin' || classId === 'deathknight' ? { metalness: 0.4, roughness: 0.45 } : { roughness: 0.75 });
   const trim = mat(0xf2c14e, { metalness: 0.6, roughness: 0.35 });
@@ -265,6 +276,8 @@ export interface MonsterModel {
   /** Mimic lid, beetle fuse spark, shaman orb … */
   extra?: THREE.Object3D;
   height: number;
+  /** The animated KayKit character, when the models are loaded. */
+  actor?: Actor;
 }
 
 function eyes(root: THREE.Object3D, y: number, z: number, spread: number, size = 0.07, color = 0xffffff): void {
@@ -277,6 +290,12 @@ function eyes(root: THREE.Object3D, y: number, z: number, spread: number, size =
 }
 
 export function createMonster(type: MonsterId): MonsterModel {
+  const actor = assets.ready ? createMonsterActor(type) : null;
+  if (actor) {
+    const body = new THREE.Object3D();
+    actor.root.add(body);
+    return { root: actor.root, body, materials: actor.materials, height: actor.height, actor };
+  }
   const root = new THREE.Group();
   switch (type) {
     case 'snotling': {

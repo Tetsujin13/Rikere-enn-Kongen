@@ -135,7 +135,7 @@ export class Dust {
   private base: Float32Array;
   private phase: Float32Array;
 
-  constructor(count = 140, private size = 12) {
+  constructor(count = 90, private size = 9) {
     const pos = new Float32Array(count * 3);
     this.base = new Float32Array(count * 3);
     this.phase = new Float32Array(count);
@@ -147,7 +147,7 @@ export class Dust {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ color: 0xffcf8a, size: 0.04, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mat = new THREE.PointsMaterial({ color: 0xffcf8a, size: 0.035, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending });
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
   }
