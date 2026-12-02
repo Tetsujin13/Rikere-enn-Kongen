@@ -52,8 +52,10 @@ export interface Item {
   teaches: string[];
   /** Weapons: the class they make you. */
   classId?: ClassId;
-  /** Materials and extras for M8. */
+  /** Materials and extras for M8; 'forged' and 'masterwork' from the smithy. */
   tags?: string[];
+  /** Weapon effects (tier 3 and up), see forgeQuality.ts. */
+  effects?: { id: string; rank: number }[];
 }
 
 // ------------------------------------------------------------ stat budget

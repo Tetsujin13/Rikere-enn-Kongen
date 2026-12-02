@@ -5,10 +5,12 @@ import * as THREE from 'three';
 import type { HeroState, RaidSim, SimEvent } from '../core/sim/raidSim';
 import { CLASS_COLORS } from './classColors';
 import { createHero, type HeroModel } from './models';
+import { applyWeaponGlow } from './weaponGlow';
 
 interface PartyView {
   index: number;
   model: HeroModel;
+  glow: ((t: number) => void) | null;
   form: string;
   prev: { x: number; y: number };
   down: boolean;
@@ -66,7 +68,8 @@ export class PartyViews {
       fill.position.set(-0.38, 0, 0.001);
       bar.add(bg, fill);
       scene.add(bar);
-      this.views.push({ index: i, model, form: 'caster', prev: { x: h.x, y: h.y }, down: false, flashUntil: 0, plate, bar, fill });
+      const glow = applyWeaponGlow(model, h.loadouts[h.spec]?.weaponGlow);
+      this.views.push({ index: i, model, glow, form: 'caster', prev: { x: h.x, y: h.y }, down: false, flashUntil: 0, plate, bar, fill });
     });
   }
 
@@ -115,6 +118,7 @@ export class PartyViews {
         v.form = h.form;
         const old = v.model;
         v.model = createHero(h.classId, h.form);
+        v.glow = applyWeaponGlow(v.model, h.loadouts[h.spec]?.weaponGlow);
         v.model.root.rotation.copy(old.root.rotation);
         this.scene.remove(old.root);
         this.scene.add(v.model.root);
@@ -122,6 +126,7 @@ export class PartyViews {
       const x = v.prev.x + (h.x - v.prev.x) * alpha;
       const y = v.prev.y + (h.y - v.prev.y) * alpha;
       const m = v.model;
+      v.glow?.(t);
       m.root.position.set(x, 0, y);
       const moving = Math.abs(h.x - v.prev.x) + Math.abs(h.y - v.prev.y) > 0.01;
       m.root.rotation.y = lerpAngle(m.root.rotation.y, Math.atan2(h.fx, h.fy), Math.min(1, dt * 18));

@@ -3460,3 +3460,186 @@ button:disabled {
 .raid-card .warn {
   color: #ffb36b;
 }
+
+/* Forge ceremony (M25) */
+.forge-ceremony {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 45%, rgba(60, 30, 10, 0.75), rgba(0, 0, 0, 0.92));
+  animation: fc-in 0.25s ease-out;
+}
+@keyframes fc-in {
+  from {
+    opacity: 0;
+  }
+}
+.anvil-stage {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  display: grid;
+  place-items: center;
+}
+.anvil-stage .anvil {
+  font-size: 96px;
+  filter: drop-shadow(0 0 24px rgba(255, 140, 40, 0.6));
+}
+.anvil-stage .hammer {
+  position: absolute;
+  top: 10px;
+  right: 40px;
+  font-size: 72px;
+  transform-origin: 80% 80%;
+  transform: rotate(-35deg);
+}
+.anvil-stage .hammer[class*='blow'] {
+  animation: fc-blow 0.42s ease-in;
+}
+@keyframes fc-blow {
+  0% {
+    transform: rotate(-55deg);
+  }
+  55% {
+    transform: rotate(20deg) translateY(24px);
+  }
+  100% {
+    transform: rotate(-35deg);
+  }
+}
+.anvil-stage .sparks {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+}
+.anvil-stage .sparks span {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffd27a;
+  box-shadow: 0 0 8px #ff9a2a;
+  animation: fc-spark 0.5s ease-out forwards;
+}
+@keyframes fc-spark {
+  from {
+    transform: rotate(var(--a)) translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: rotate(var(--a)) translateX(var(--d));
+    opacity: 0;
+  }
+}
+.forge-hint {
+  position: absolute;
+  bottom: -10px;
+  color: #ffcf8a;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.reveal-card {
+  position: relative;
+  width: min(420px, 90vw);
+  padding: 26px 24px 20px;
+  border-radius: 18px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(40, 26, 18, 0.98), rgba(20, 12, 8, 0.98));
+  border: 2px solid var(--rarity);
+  box-shadow:
+    0 0 40px color-mix(in srgb, var(--rarity) 55%, transparent),
+    inset 0 0 30px color-mix(in srgb, var(--rarity) 18%, transparent);
+  animation: fc-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1);
+  overflow: hidden;
+}
+@keyframes fc-pop {
+  from {
+    transform: scale(0.4) rotate(-6deg);
+    opacity: 0;
+  }
+}
+.reveal-flash {
+  position: absolute;
+  inset: -40%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--rarity) 70%, white), transparent 60%);
+  animation: fc-flash 0.9s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes fc-flash {
+  from {
+    opacity: 0.95;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+.reveal-card.legendary,
+.reveal-card.masterwork {
+  animation:
+    fc-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1),
+    fc-glow 1.6s ease-in-out 0.5s infinite alternate;
+}
+@keyframes fc-glow {
+  to {
+    box-shadow:
+      0 0 70px color-mix(in srgb, var(--rarity) 80%, transparent),
+      inset 0 0 40px color-mix(in srgb, var(--rarity) 30%, transparent);
+  }
+}
+.masterwork-banner {
+  font-weight: 900;
+  letter-spacing: 0.2em;
+  color: #ffe9a8;
+  text-shadow: 0 0 12px #ffb340;
+  margin-bottom: 4px;
+}
+.reveal-rarity {
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  font-size: 12px;
+  font-weight: 800;
+}
+.reveal-card h2 {
+  margin: 4px 0;
+  font-size: 24px;
+}
+.reveal-stats {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 12px;
+}
+.reveal-stats li {
+  color: #9be58f;
+  font-weight: 700;
+}
+.reveal-effect {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 210, 120, 0.08);
+  border: 1px solid rgba(255, 210, 120, 0.3);
+}
+.reveal-effect b {
+  color: #ffd27a;
+}
+.reveal-gain {
+  margin: 10px 0;
+  font-weight: 800;
+}
+.reveal-gain.up {
+  color: #7dff6a;
+}
+.forge-fx {
+  color: #ffd27a;
+}

@@ -14,6 +14,7 @@ import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
 import { buildLevel, TorchLights } from './level';
 import { PartyViews } from './partyViews';
+import { applyWeaponGlow } from './weaponGlow';
 import {
   createCoin,
   createEliteRing,
@@ -69,6 +70,8 @@ export class RaidRenderer {
   private sun: THREE.DirectionalLight;
   private flash: THREE.PointLight;
   private hero: HeroModel;
+  /** Pulses the forged weapon's glow. */
+  private heroGlow: ((t: number) => void) | null = null;
   /** The rest of the group. */
   private party: PartyViews;
   private monsters: MonsterView[] = [];
@@ -159,6 +162,7 @@ export class RaidRenderer {
     this.post = new PostFX(gl, this.scene, this.camera);
 
     this.hero = createHero(sim.hero.classId);
+    this.heroGlow = applyWeaponGlow(this.hero, sim.loadout.weaponGlow);
     this.scene.add(this.hero.root);
     this.party = new PartyViews(this.scene, sim, names);
 
@@ -422,6 +426,7 @@ export class RaidRenderer {
         case 'swapped': {
           const old = this.hero;
           this.hero = createHero(e.classId);
+          this.heroGlow = applyWeaponGlow(this.hero, this.sim.loadout.weaponGlow);
           this.hero.root.position.copy(old.root.position);
           this.hero.root.rotation.copy(old.root.rotation);
           this.scene.remove(old.root);
@@ -460,6 +465,7 @@ export class RaidRenderer {
       this.heroForm = h.form;
       const old = this.hero;
       this.hero = createHero(h.classId, h.form);
+      this.heroGlow = applyWeaponGlow(this.hero, sim.loadout.weaponGlow);
       this.hero.root.rotation.copy(old.root.rotation);
       this.scene.remove(old.root);
       this.scene.add(this.hero.root);
@@ -526,6 +532,7 @@ export class RaidRenderer {
       if (h.invulnerableTicks > 4 && h.dashTicks === 0) hm.root.visible = Math.floor(t * 14) % 2 === 0;
     }
 
+    this.heroGlow?.(t);
     this.party.render(alpha, dt, t, this.camera);
     sim.monsters.forEach((m, i) => this.renderMonster(m, this.monsters[i] as MonsterView, i, alpha, dt));
     sim.traps.forEach((tr, i) => this.renderTrap(tr, this.traps[i] as TrapView, dt));

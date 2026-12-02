@@ -2,6 +2,7 @@
 // abilities, WoW-style talent trees for the spec's class, and the hero
 // trainer (dual spec).
 
+import { WEAPON_EFFECTS } from '../core/hero/forgeQuality';
 import { useState } from 'react';
 import { CLASSES } from '../core/content';
 import { BAR_SIZE } from '../core/combat/loadout';
@@ -124,6 +125,14 @@ function ItemDetails({ item }: { item: Item }) {
         <span key={k}> · {formatMod(k as StatKey, v as number)}</span>
       ))}
       {item.teaches.length > 0 && <span className="teaches"> · lærer {item.teaches.map((id) => ABILITIES[id]?.name ?? id).join(', ')}</span>}
+      {(item.tags ?? []).includes('masterwork') && <span className="forge-fx"> · ✦ mesterverk</span>}
+      {(item.tags ?? []).includes('forged') && !(item.tags ?? []).includes('masterwork') && <span className="dim"> · smidd</span>}
+      {(item.effects ?? []).map((e) => (
+        <span key={e.id} className="forge-fx" title={WEAPON_EFFECTS[e.id]?.text}>
+          {' '}
+          · {WEAPON_EFFECTS[e.id]?.icon} {WEAPON_EFFECTS[e.id]?.name} {'★'.repeat(e.rank)}
+        </span>
+      ))}
     </small>
   );
 }
