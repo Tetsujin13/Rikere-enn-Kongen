@@ -2,6 +2,7 @@
 // merchant. Items the server creates go in a ledger, so selling and forging
 // can only use items that really were found, forged or bought.
 
+import { forgeWeapon } from '../core/hero/forgeQuality';
 import { MAX_LEVEL } from '../core/rules';
 import { todayKey } from '../core/ai/generator';
 import { activeQuests, rewardItems } from '../core/quests';
@@ -123,7 +124,7 @@ export async function townAction(db: TownDb, accountId: string, req: TownRequest
       if (!scratch && !from) throw new EconomyError('invalid', 'Finner ikke våpenet du vil smi fra.');
       const why = forgeProblem(node, from as Item | null, { gold: eco.gold, smithyLevel: town.smithyLevel, materials: town.materials, plans: town.plans, level: levelForXp(eco.xp) });
       if (why) throw new EconomyError(why.startsWith('Trenger') && why.includes('gull') ? 'not-enough' : 'invalid', why);
-      const item = makeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { level: Math.max(1, Math.min(MAX_LEVEL, levelForXp(eco.xp) + 1)) });
+      const { item } = forgeWeapon(forgeRng(req.playerId, town.forgeCounter), node, { heroLevel: levelForXp(eco.xp), smithyLevel: town.smithyLevel, from: from && 'level' in from ? (from as Item) : null });
       await db.applyTown(req.playerId, { goldDelta: -node.gold, materialsDelta: negate(node.materials), bumpForge: true });
       if (!scratch && !starter) await db.ledgerRemove(req.playerId, req.fromUid);
       await db.ledgerAdd(req.playerId, [item]);

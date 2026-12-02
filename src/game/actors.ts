@@ -129,6 +129,8 @@ export interface Actor {
   root: THREE.Group;
   /** Materials of this actor only: safe to flash. */
   materials: THREE.MeshStandardMaterial[];
+  /** What it holds in its hands (for weapon glow). */
+  held: THREE.Object3D[];
   height: number;
   style: Style;
   base: Base;
@@ -142,6 +144,9 @@ export interface Actor {
   dispose(): void;
 }
 
+/** Gear pieces that are weapons (not shields, hats or capes). */
+const WEAPON_PART = /(1H_|2H_|Knife|Staff|Wand|Spellbook|Crossbow|Sword|Axe|Dagger)/i;
+
 function makeActor(look: Look): Actor | null {
   const model = clonePiece(look.base);
   if (!model) return null;
@@ -154,6 +159,7 @@ function makeActor(look: Look): Actor | null {
 
   const materials: THREE.MeshStandardMaterial[] = [];
   const bones = new Map<string, THREE.Object3D>();
+  const held: THREE.Object3D[] = [];
   model.traverse((o) => {
     if ((o as THREE.Bone).isBone) bones.set(o.name, o);
     if (!(o instanceof THREE.Mesh)) return;
@@ -167,6 +173,8 @@ function makeActor(look: Look): Actor | null {
     const mat = recolored(o.material as THREE.MeshStandardMaterial, look.color);
     o.material = mat;
     materials.push(mat);
+    // Weapons the character holds (glow when forged).
+    if (gear && WEAPON_PART.test(o.name)) held.push(o);
   });
   for (const [piece, bone] of look.attach ?? []) {
     const g = clonePiece(piece);
@@ -181,6 +189,7 @@ function makeActor(look: Look): Actor | null {
       }
     });
     b.add(g);
+    if (bone === 'handslot.r' || !/shield/i.test(piece)) held.push(g);
   }
 
   const mixer = new THREE.AnimationMixer(model);
@@ -228,6 +237,7 @@ function makeActor(look: Look): Actor | null {
   const actor: Actor = {
     root,
     materials,
+    held,
     height: (skeleton ? 2.4 : 2.45) * scale,
     style: look.style,
     base: look.base,

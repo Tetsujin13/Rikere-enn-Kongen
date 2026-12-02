@@ -4,6 +4,7 @@
 // teaches passives (Ferdigheter and Evner) through AP.
 
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../dungeons';
+import { itemProcs } from './forgeQuality';
 import { CLASS_KITS, SPELLS, spellsAtLevel } from '../classes';
 import { BAR_SIZE, scaleFx, type BarSpell, type CombatLoadout } from '../combat/loadout';
 import type { SpellDef } from '../combat/types';
@@ -216,6 +217,13 @@ function toBarSpell(s: SpellDef, sm: { damage: number; cooldown: number; cost: n
   };
 }
 
+/** How the weapon looks in a raid: its rarity glows, masterworks shine brighter. */
+function weaponLook(items: readonly Item[]): { weaponGlow?: { rarity: Item['rarity']; masterwork: boolean } } {
+  const w = items.find((i) => i.slot === 'weapon');
+  if (!w || w.rarity === 'common') return {};
+  return { weaponGlow: { rarity: w.rarity, masterwork: (w.tags ?? []).includes('masterwork') } };
+}
+
 export function buildLoadout(h: HeroData, specIndex = h.activeSpec, levelOverride?: number): Loadout {
   const spec = h.specs[specIndex] ?? h.specs[0]!;
   const classId = specClass(h, spec);
@@ -257,7 +265,8 @@ export function buildLoadout(h: HeroData, specIndex = h.activeSpec, levelOverrid
     ...(kit.formMods ? { formMods: kit.formMods } : {}),
     bar,
     ...(mainTree(classId, points) ? { specTree: mainTree(classId, points)!.id } : {}),
-    procs: [...(kit.procs ?? []), ...te.procs].map((p) => ({ ...p, effect: scaleFx([p.effect], scale)[0]! })),
+    procs: [...(kit.procs ?? []), ...te.procs, ...itemProcs(equippedItems(h, spec))].map((p) => ({ ...p, effect: scaleFx([p.effect], scale)[0]! })),
+    ...weaponLook(equippedItems(h, spec)),
     passives,
     ...(kit.shield && equippedItems(h, spec).some((i) => i.slot === 'shield') ? { shield: true } : {}),
   };

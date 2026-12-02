@@ -6,6 +6,8 @@ import { useState } from 'react';
 import { CLASSES } from '../core/content';
 import { RARITY_COLORS, RARITY_NAMES, type Item } from '../core/hero/items';
 import { formatMod, STAT_NAMES, type StatKey } from '../core/hero/stats';
+import { masterworkChance, nodeEffects, WEAPON_EFFECTS } from '../core/hero/forgeQuality';
+import { ForgeCeremony } from './ForgeCeremony';
 import { ABILITIES } from '../core/hero/abilities';
 import { CLASS_FORGE_TREE, FORGE_TREE_NAMES, FORGE_TREES } from '../core/hero/forgeTrees';
 import { heroLevel } from '../core/hero/hero';
@@ -166,6 +168,7 @@ function ForgeNode({ node, profile, onFocus, focused }: { node: WeaponNode; prof
 /** Details and the forge button for the chosen box. */
 function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile: Profile; say: (m: string | null) => void }) {
   const [from, setFrom] = useState<string>('');
+  const [ceremony, setCeremony] = useState<{ item: Item; before: Item | null } | null>(null);
   if (!node) return null;
   const owned = profile.hero.items.filter((i) => i.base === node.id);
   const known = !node.plan || profile.plans.includes(node.id) || owned.length > 0;
@@ -216,9 +219,10 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
             disabled={!!why}
             onClick={() => {
               if (source && !source.uid.startsWith('w-') && !window.confirm(`Smi ${source.name} om til ${node.name}? Det gamle våpenet går med.`)) return;
+              const before = source && !source.uid.startsWith('w-') ? source : null;
               forge(profile, node.id, source?.uid ?? '').then(
                 (item) => {
-                  sfx.fanfare();
+                  setCeremony({ item, before });
                   say(`Smeden ga deg ${item.name}! Ta det på under Helten → Utstyr.`);
                 },
                 (e: unknown) => say(err(e)),
@@ -231,6 +235,17 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
         </>
       )}
       {owned.length > 0 && <p className="ok small">Du har {owned.length}.</p>}
+      {node.tier >= 3 && (
+        <p className="small forge-fx">
+          {nodeEffects(node).map((id) => (
+            <span key={id}>
+              {WEAPON_EFFECTS[id]?.icon} {WEAPON_EFFECTS[id]?.name}{' '}
+            </span>
+          ))}
+          · smidde våpen er 20 % sterkere enn funnede, og {Math.round(masterworkChance(profile.smithyLevel) * 100)} % blir mesterverk her
+        </p>
+      )}
+      {ceremony && <ForgeCeremony item={ceremony.item} before={ceremony.before} onClose={() => setCeremony(null)} />}
     </section>
   );
 }

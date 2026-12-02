@@ -38,6 +38,8 @@ export interface CombatLoadout {
   bar: BarSpell[];
   /** Talent procs (amounts scaled). */
   procs: Proc[];
+  /** The weapon's glow in the raid (uncommon and up). */
+  weaponGlow?: { rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary'; masterwork: boolean };
   /** The talent tree with the most points (for the bot and the UI). */
   specTree?: string;
   passives: string[];

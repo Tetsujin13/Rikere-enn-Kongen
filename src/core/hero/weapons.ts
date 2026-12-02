@@ -9,6 +9,7 @@ import { MAX_LEVEL } from '../rules';
 import type { Rng } from '../rng';
 import { CLASS_IDS, type ClassId, type MonsterId } from '../types';
 import { FORGE_TREES } from './forgeTrees';
+import { nodeEffects, weaponBudgetFactor } from './forgeQuality';
 import { newUid, RARITIES, statBudget, type Item, type Rarity } from './items';
 import type { StatKey, StatMods } from './stats';
 
@@ -107,13 +108,13 @@ const STAT_COST: Partial<Record<StatKey, number>> = {
 };
 
 /** Rolls a weapon item for a tree node. */
-export function makeWeapon(rng: Rng, node: WeaponNode, opts: { level?: number; rarity?: Rarity; prefix?: string } = {}): Item {
+export function makeWeapon(rng: Rng, node: WeaponNode, opts: { level?: number; rarity?: Rarity; prefix?: string; budget?: number } = {}): Item {
   const rarity = opts.rarity ?? TIER_RARITY[node.tier]!;
   const level = opts.level ?? TIER_LEVEL[node.tier]!;
   const mods: StatMods = {};
   const keys = Object.keys(node.stats) as StatKey[];
   if (keys.length > 0) {
-    const budget = weaponBudget(level, rarity) * (0.9 + rng.next() * 0.1);
+    const budget = weaponBudget(level, rarity) * (opts.budget ?? 1) * (0.9 + rng.next() * 0.1);
     const weights = keys.map((k) => node.stats[k] ?? 0);
     const total = weights.reduce((a, b) => a + b, 0);
     let spent = 0;
@@ -145,6 +146,7 @@ export function makeWeapon(rng: Rng, node: WeaponNode, opts: { level?: number; r
     teaches: [...node.teaches],
     ...(node.classId ? { classId: node.classId } : {}),
     tags: [`tier${node.tier}`],
+    ...(node.tier >= 3 ? { effects: nodeEffects(node).map((id) => ({ id, rank: Math.max(1, node.tier - 2) })) } : {}),
   };
 }
 
@@ -157,7 +159,10 @@ export function weaponProblem(item: Item): string | null {
   if (item.teaches.some((t) => !node.teaches.includes(t))) return `${item.name}: lærer noe det ikke skal.`;
   let used = 0;
   for (const k of Object.keys(item.mods) as StatKey[]) used += Math.abs((item.mods[k] ?? 0) * (STAT_COST[k] ?? 100));
-  if (used > weaponBudget(item.level, item.rarity) * 1.05 + 0.5) return `${item.name} er for sterkt.`;
+  if (used > weaponBudget(item.level, item.rarity) * weaponBudgetFactor(item) * 1.05 + 0.5) return `${item.name} er for sterkt.`;
+  const allowed = new Set(nodeEffects(node));
+  const maxRank = Math.max(1, node.tier - 2) + 1;
+  for (const e of item.effects ?? []) if (!allowed.has(e.id) || e.rank > maxRank || e.rank < 1) return `${item.name}: feil effekt.`;
   return null;
 }
 
