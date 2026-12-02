@@ -14,13 +14,14 @@ import type { Castle, ClassId, MonsterId, ProfileType } from '../types';
 import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
 import { stepHero } from './heroLogic';
 import { absorbDamage, newResources, onHeroHurt, stepAllies, stepDots, stepStrikes } from './combat';
-import type { TickInput } from './input';
+import { NO_INPUT, type TickInput } from './input';
 import { stepMonsters } from './monsterLogic';
 import { stepProjectiles } from './projectileLogic';
 import type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 import { initTrap, stepTraps } from './trapLogic';
 import { isBossRoom } from '../rooms';
 
+export { splitEvents } from './state';
 export type { AllyState, EndReason, GroundStrike, HeroState, MonsterState, Projectile, RaidStatus, SimEvent, TrapState } from './state';
 
 export interface RaidOptions {
@@ -35,7 +36,14 @@ export interface RaidOptions {
   loadouts?: Loadout[];
   /** Monster level: health and damage of everything in the castle grow 4 % per level. */
   monsterLevel?: number;
+  /** The rest of the group (up to 4 more heroes): each member's loadouts. */
+  party?: Loadout[][];
+  /** Which hero this screen plays (online group members other than the leader). */
+  localHero?: number;
 }
+
+/** Heroes in a group, like a WoW dungeon party. */
+export const MAX_PARTY = 5;
 
 export interface RaidOutcome extends StarResult {
   timeMs: number;
@@ -48,6 +56,8 @@ export interface RaidOutcome extends StarResult {
   killedBp: number;
   bossKilled: boolean;
   chestsOpened: number;
+  /** Heroes in the raid (1 alone, up to 5 in a group). */
+  partySize: number;
   /** Specs used (dual spec swaps). */
   specsUsed: number[];
   /** Kills by monster type (for materials). */
@@ -80,6 +90,11 @@ export class RaidSim {
   /** Monster level and the health/damage factor it gives. */
   readonly monsterLevel: number;
   readonly dangerScale: number;
+  /**
+   * Monsters are tougher for a group (WoW-style scaling): +80 % health per extra
+   * hero and +10 % damage, so five heroes don't just walk through a castle built for one.
+   */
+  groupHpScale = 1;
   /** The final boss has been pulled: the gate is shut until it dies. */
   bossPulled = false;
   private notReadyTick = -1000;
@@ -97,7 +112,19 @@ export class RaidSim {
   nextAllyId = 1;
   /** The wandering merchant, if he's visiting this castle. */
   merchant: { x: number; y: number; met: boolean } | null = null;
-  hero: HeroState;
+  /** Every hero in the raid; index 0 leads the group. */
+  heroes: HeroState[] = [];
+  /**
+   * The hero the code acts for right now: during a hero's own step, or the one
+   * a monster is after during that monster's step. Between steps it is this
+   * screen's hero, so the renderer, HUD and bot can keep reading "sim.hero".
+   */
+  active = 0;
+  /** This screen's hero (0 offline and for the group leader). */
+  localHero = 0;
+  get hero(): HeroState {
+    return this.heroes[this.active] as HeroState;
+  }
   monsters: MonsterState[];
   traps: TrapState[];
   projectiles: Projectile[] = [];
@@ -105,9 +132,13 @@ export class RaidSim {
   /** Trap id + 1 per tile for traps that block movement, 0 = none. */
   readonly blockerAt: Int16Array;
   readonly rng: Rng;
-  /** Steps from each tile to the hero, refreshed every few ticks. */
-  flow: Int32Array;
-  private flowTick = -FLOW_REFRESH_TICKS;
+  /** Steps from each tile to each hero, refreshed every few ticks. */
+  private flows: Int32Array[] = [];
+  private flowTicks: number[] = [];
+  /** Flow field towards the active hero. */
+  get flow(): Int32Array {
+    return this.flows[this.active] as Int32Array;
+  }
   private sealNoticeTick = -1000;
 
   constructor(castle: Castle, options: RaidOptions) {
@@ -127,10 +158,135 @@ export class RaidSim {
     this.grid = { width, height, walk: this.baseWalk.slice(), sight: sightMask(this.map.tiles) };
     this.blockerAt = new Int16Array(width * height);
 
-    const loadouts = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? 'warrior')];
-    const lo = loadouts[0] as Loadout;
+    const leader = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? 'warrior')];
+    const members = [leader, ...(options.party ?? []).filter((l) => l.length > 0).map((l) => l.slice(0, 2))].slice(0, MAX_PARTY);
     const start = options.startRoom !== undefined ? this.roomStart(options.startRoom) : this.map.heroStart;
-    this.hero = {
+    members.forEach((loadouts, i) => {
+      // The group stands in a little ring around the start.
+      const spot = i === 0 ? start : this.freeSpotNear(start.x + Math.cos(i * 1.9) * 1.1, start.y + Math.sin(i * 1.9) * 1.1, start);
+      this.heroes.push(this.newHero(i, loadouts[0] as Loadout, loadouts, spot));
+    });
+
+    this.groupHpScale = 1 + 0.8 * (this.heroes.length - 1);
+    this.localHero = this.active = Math.max(0, Math.min(this.heroes.length - 1, options.localHero ?? 0));
+
+    const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
+    const newMonster = (id: number, placementId: string, type: MonsterState['type'], x: number, y: number, elite: boolean, room: number): MonsterState => {
+      const def = MONSTERS[type];
+      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale;
+      return {
+        id,
+        placementId,
+        type,
+        x,
+        y,
+        hp: maxHp,
+        maxHp,
+        mode: def.behaviour.kind === 'mimic' ? 'dormant' : 'idle',
+        aware: false,
+        asleep: sleeping.has(placementId),
+        modeTicks: 0,
+        attackCooldown: 0,
+        fx: 0,
+        fy: 1,
+        slowTicks: 0,
+        rootTicks: 0,
+        aimX: 0,
+        aimY: 0,
+        pulseTicks: 0,
+        elite,
+        boss: !!def.boss,
+        enraged: false,
+        homeRoom: room,
+        spawnX: x,
+        spawnY: y,
+        pattern: -1,
+        cooldowns: def.behaviour.kind === 'boss' ? def.behaviour.patterns.map(() => 0) : [],
+        chargeTicks: 0,
+        chargeX: 0,
+        chargeY: 0,
+        chargeHit: false,
+        reserve: false,
+        resetting: false,
+        stunTicks: 0,
+        dots: [],
+        threat: [],
+        targetHero: 0,
+      };
+    };
+    this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
+    // Bosses that summon get a hidden reserve of minions, so the monster list never grows.
+    for (const boss of [...this.monsters]) {
+      const b = MONSTERS[boss.type].behaviour;
+      if (b.kind !== 'boss') continue;
+      for (const p of b.patterns) {
+        if (p.kind !== 'summon') continue;
+        for (let k = 0; k < p.reserve; k++) {
+          const m = newMonster(this.monsters.length, `${boss.placementId}-minion-${k}`, p.monster, boss.x, boss.y, false, boss.homeRoom);
+          m.mode = 'dead';
+          m.hp = 0;
+          m.reserve = true;
+          this.monsters.push(m);
+        }
+      }
+    }
+
+    // The wandering merchant: his own random stream, so nothing else shifts.
+    const mrng = createRng(hashString(`merchant:${options.seed}`));
+    const rooms = castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && !isBossRoom(x.r.template));
+    if (rooms.length > 0 && mrng.next() < MERCHANT_CHANCE) {
+      const pick = rooms[Math.floor(mrng.next() * rooms.length)]!;
+      const at = this.roomStart(pick.i);
+      this.merchant = { x: at.x, y: at.y, met: false };
+    }
+
+    this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
+    for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
+    this.flows = this.heroes.map(() => new Int32Array(width * height).fill(-1));
+    this.flowTicks = this.heroes.map(() => -FLOW_REFRESH_TICKS);
+  }
+
+  get elapsedMs(): number {
+    return Math.round((this.tick * 1000) / TICK_RATE);
+  }
+
+  get timeLimitMs(): number {
+    return Math.round((this.timeLimitTicks * 1000) / TICK_RATE);
+  }
+
+  /**
+   * Advances the raid by one tick: one input per hero (or a single input for a
+   * lone hero). Returns what happened, for effects and sound; events about a
+   * hero carry its index in `hero`.
+   */
+  step(input: TickInput | readonly TickInput[]): SimEvent[] {
+    const events: SimEvent[] = [];
+    if (this.status !== 'running') return events;
+    const inputs: readonly TickInput[] = Array.isArray(input) ? input : [input as TickInput];
+    this.tick++;
+    for (let i = 0; i < this.heroes.length; i++) this.withHero(i, () => stepHero(this, inputs[i] ?? NO_INPUT, events), events);
+    stepAllies(this, events);
+    stepDots(this, events);
+    this.refreshFlow();
+    stepMonsters(this, events);
+    this.separateBodies();
+    stepTraps(this, events);
+    stepProjectiles(this, events);
+    stepStrikes(this, events);
+    const mer = this.merchant;
+    if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < 1.6 * 1.6)) {
+      mer.met = true;
+      events.push({ type: 'merchantMet' });
+    }
+    for (const e of events) if (e.type === 'chestOpened') this.chestsOpened++;
+    this.checkEnd(events);
+    this.active = this.localHero;
+    return events;
+  }
+
+  private newHero(id: number, lo: Loadout, loadouts: Loadout[], start: { x: number; y: number }): HeroState {
+    return {
+      id,
       classId: lo.classId,
       x: start.x,
       y: start.y,
@@ -176,110 +332,101 @@ export class RaidSim {
       slowTicks: 0,
       rootTicks: 0,
     };
+  }
 
-    const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
-    const newMonster = (id: number, placementId: string, type: MonsterState['type'], x: number, y: number, elite: boolean, room: number): MonsterState => {
-      const def = MONSTERS[type];
-      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale;
-      return {
-        id,
-        placementId,
-        type,
-        x,
-        y,
-        hp: maxHp,
-        maxHp,
-        mode: def.behaviour.kind === 'mimic' ? 'dormant' : 'idle',
-        aware: false,
-        asleep: sleeping.has(placementId),
-        modeTicks: 0,
-        attackCooldown: 0,
-        fx: 0,
-        fy: 1,
-        slowTicks: 0,
-        rootTicks: 0,
-        aimX: 0,
-        aimY: 0,
-        pulseTicks: 0,
-        elite,
-        boss: !!def.boss,
-        enraged: false,
-        homeRoom: room,
-        spawnX: x,
-        spawnY: y,
-        pattern: -1,
-        cooldowns: def.behaviour.kind === 'boss' ? def.behaviour.patterns.map(() => 0) : [],
-        chargeTicks: 0,
-        chargeX: 0,
-        chargeY: 0,
-        chargeHit: false,
-        reserve: false,
-        resetting: false,
-        stunTicks: 0,
-        dots: [],
-      };
-    };
-    this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
-    // Bosses that summon get a hidden reserve of minions, so the monster list never grows.
-    for (const boss of [...this.monsters]) {
-      const b = MONSTERS[boss.type].behaviour;
-      if (b.kind !== 'boss') continue;
-      for (const p of b.patterns) {
-        if (p.kind !== 'summon') continue;
-        for (let k = 0; k < p.reserve; k++) {
-          const m = newMonster(this.monsters.length, `${boss.placementId}-minion-${k}`, p.monster, boss.x, boss.y, false, boss.homeRoom);
-          m.mode = 'dead';
-          m.hp = 0;
-          m.reserve = true;
-          this.monsters.push(m);
-        }
+  /** A walkable spot near (x, y), or the fallback. */
+  private freeSpotNear(x: number, y: number, fallback: { x: number; y: number }): { x: number; y: number } {
+    const i = Math.floor(y) * this.map.width + Math.floor(x);
+    return this.grid.walk[i] === 1 ? { x: Math.floor(x) + 0.5, y: Math.floor(y) + 0.5 } : fallback;
+  }
+
+  /** Runs code as one hero (sim.hero = that hero); events it makes are marked with the hero. */
+  withHero<T>(i: number, fn: () => T, events?: SimEvent[]): T {
+    const prev = this.active;
+    this.active = i;
+    const mark = events ? events.length : 0;
+    try {
+      return fn();
+    } finally {
+      if (events) for (let k = mark; k < events.length; k++) (events[k] as SimEvent).hero ??= i;
+      this.active = prev;
+    }
+  }
+
+  /** Who a heal lands on: alone, yourself; in a group, the hurt hero (by share of health) close enough to reach. */
+  healTarget(range = 14): HeroState {
+    const me = this.hero;
+    if (this.heroes.length === 1) return me;
+    let best = me;
+    let bestFrac = me.dead ? 2 : me.hp / me.maxHp;
+    for (const h of this.heroes) {
+      if (h.dead || (h.x - me.x) ** 2 + (h.y - me.y) ** 2 > range * range) continue;
+      const f = h.hp / h.maxHp;
+      if (f < bestFrac - 0.05) {
+        best = h;
+        bestFrac = f;
       }
     }
+    return best;
+  }
 
-    // The wandering merchant: his own random stream, so nothing else shifts.
-    const mrng = createRng(hashString(`merchant:${options.seed}`));
-    const rooms = castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && !isBossRoom(x.r.template));
-    if (rooms.length > 0 && mrng.next() < MERCHANT_CHANCE) {
-      const pick = rooms[Math.floor(mrng.next() * rooms.length)]!;
-      const at = this.roomStart(pick.i);
-      this.merchant = { x: at.x, y: at.y, met: false };
+  /** Is any living hero inside this room? */
+  heroInRoom(room: number): boolean {
+    return this.heroes.some((h) => !h.dead && h.room === room);
+  }
+
+  /** Runs code once for each living hero, as that hero. */
+  forEachLivingHero(fn: (h: HeroState, i: number) => void, events?: SimEvent[]): void {
+    for (let i = 0; i < this.heroes.length; i++) {
+      const h = this.heroes[i] as HeroState;
+      if (!h.dead) this.withHero(i, () => fn(h, i), events);
     }
-
-    this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
-    for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
-    this.flow = new Int32Array(width * height).fill(-1);
   }
 
-  get elapsedMs(): number {
-    return Math.round((this.tick * 1000) / TICK_RATE);
+  // ------------------------------------------------------------- threat
+
+  /** Threat a hero makes: shield bearers hold aggro, as WoW tanks do; plate a little. */
+  threatMod(i: number): number {
+    const h = this.heroes[i] as HeroState;
+    const lo = h.loadouts[h.spec] as Loadout;
+    if (lo.shield) return 2;
+    return lo.classId === 'deathknight' || lo.classId === 'warrior' || lo.classId === 'paladin' ? 1.3 : 1;
   }
 
-  get timeLimitMs(): number {
-    return Math.round((this.timeLimitTicks * 1000) / TICK_RATE);
+  addThreat(m: MonsterState, i: number, amount: number): void {
+    if (this.heroes.length < 2) return;
+    while (m.threat.length <= i) m.threat.push(0);
+    m.threat[i] = (m.threat[i] as number) + amount * this.threatMod(i);
   }
 
-  /** Advances the raid by one tick. Returns what happened, for effects and sound. */
-  step(input: TickInput): SimEvent[] {
-    const events: SimEvent[] = [];
-    if (this.status !== 'running') return events;
-    this.tick++;
-    stepHero(this, input, events);
-    stepAllies(this, events);
-    stepDots(this, events);
-    this.refreshFlow();
-    stepMonsters(this, events);
-    this.separateBodies();
-    stepTraps(this, events);
-    stepProjectiles(this, events);
-    stepStrikes(this, events);
-    const mer = this.merchant;
-    if (mer && !mer.met && !this.hero.dead && (mer.x - this.hero.x) ** 2 + (mer.y - this.hero.y) ** 2 < 1.6 * 1.6) {
-      mer.met = true;
-      events.push({ type: 'merchantMet' });
+  /** Healing makes threat on every monster fighting the group, shared out (half the healing). */
+  healThreat(i: number, amount: number): void {
+    if (this.heroes.length < 2 || amount <= 0) return;
+    const fighting = this.monsters.filter((m) => m.aware && m.mode !== 'dead' && m.threat.some((t) => t > 0));
+    for (const m of fighting) this.addThreat(m, i, (amount * 0.5) / fighting.length);
+  }
+
+  /**
+   * Which hero a monster goes for: the nearest until it's in the fight, then the
+   * top of its threat table. Like WoW, it only switches when someone passes the
+   * current target by 10 %.
+   */
+  targetFor(m: MonsterState): number {
+    if (this.heroes.length === 1) return 0;
+    const alive = this.heroes.filter((h) => !h.dead);
+    if (alive.length === 0) return m.targetHero;
+    const threatOf = (i: number) => m.threat[i] ?? 0;
+    if (!m.aware || !m.threat.some((t) => t > 0)) {
+      let best = alive[0] as HeroState;
+      for (const h of alive) if ((h.x - m.x) ** 2 + (h.y - m.y) ** 2 < (best.x - m.x) ** 2 + (best.y - m.y) ** 2) best = h;
+      m.targetHero = best.id;
+      return best.id;
     }
-    for (const e of events) if (e.type === 'chestOpened') this.chestsOpened++;
-    this.checkEnd(events);
-    return events;
+    let top = alive[0] as HeroState;
+    for (const h of alive) if (threatOf(h.id) > threatOf(top.id)) top = h;
+    const cur = this.heroes[m.targetHero];
+    if (!cur || cur.dead || threatOf(top.id) > threatOf(cur.id) * 1.1) m.targetHero = top.id;
+    return m.targetHero;
   }
 
   outcome(): RaidOutcome {
@@ -293,7 +440,8 @@ export class RaidSim {
       roomGold: this.roomGold,
       targetTimeMs: this.targetTimeMs,
       timeLimitMs: this.timeLimitMs,
-      classId: this.hero.classId,
+      classId: (this.heroes[0] as HeroState).classId,
+      partySize: this.heroes.length,
       killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === 'dead' && !m.reserve ? MONSTERS[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
       bossKilled: this.monsters.some((m) => m.boss && m.mode === 'dead'),
       chestsOpened: this.chestsOpened,
@@ -308,14 +456,15 @@ export class RaidSim {
 
   /** Hash of everything that matters, for determinism tests and server checks. */
   stateHash(): number {
-    const h = this.hero;
     const parts: (number | string | boolean)[] = [this.tick, this.status, this.deaths, this.roomGold, this.rng.state()];
-    const r = h.res;
-    parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(','), h.cast?.ticks ?? -1, h.target?.kind ?? '', h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
-    parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(','), r.combo, r.shards);
+    for (const h of this.heroes) {
+      const r = h.res;
+      parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(','), h.cast?.ticks ?? -1, h.target?.kind ?? '', h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+      parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(','), r.combo, r.shards);
+    }
     for (const a of this.allies) parts.push(a.id, a.x, a.y, a.ticksLeft);
     for (const m of this.monsters) {
-      parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','), m.stunTicks, m.dots.length);
+      parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','), m.stunTicks, m.dots.length, m.targetHero);
     }
     for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
     for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
@@ -404,7 +553,7 @@ export class RaidSim {
   damageHero(amount: number, source: 'monster' | 'trap' | 'blast', events: SimEvent[]): boolean {
     const h = this.hero;
     if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
-    amount = Math.round(amount * this.dangerScale);
+    amount = Math.round(amount * this.dangerScale * (1 + 0.1 * (this.heroes.length - 1)));
     const armor = this.heroArmor();
     if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
     h.lastHurtTick = this.tick;
@@ -437,6 +586,8 @@ export class RaidSim {
       h.autoAttack = false;
       h.target = null;
       this.deaths++;
+      // The dead drop off every threat table.
+      for (const m of this.monsters) if (m.threat.length > h.id) m.threat[h.id] = 0;
       events.push({ type: 'heroDied' });
     }
     return true;
@@ -599,6 +750,7 @@ export class RaidSim {
   /** A hero blow landing (final amount): lifesteal and crit marks. */
   heroDamageMonster(m: MonsterState, amount: number, fromX: number, fromY: number, events: SimEvent[], crit = false, ignoreShield = false): number {
     const dealt = this.damageMonster(m, amount, fromX, fromY, events, ignoreShield);
+    if (dealt > 0) this.addThreat(m, this.active, dealt);
     if (crit && dealt > 0) events.push({ type: 'crit', id: m.id });
     const ls = this.loadout.stats.lifesteal;
     const h = this.hero;
@@ -684,16 +836,18 @@ export class RaidSim {
     const i = t.ty * this.map.width + t.tx;
     this.blockerAt[i] = on ? t.id + 1 : 0;
     this.grid.walk[i] = on ? 0 : (this.baseWalk[i] as number);
-    this.flowTick = -FLOW_REFRESH_TICKS;
+    this.flowTicks = this.flowTicks.map(() => -FLOW_REFRESH_TICKS);
   }
 
   /** Hurts everything in a circle: hero, monsters, barricades; sets off barrels. */
   explode(x: number, y: number, radius: number, damage: number, events: SimEvent[]): void {
     events.push({ type: 'explosion', x, y, radius });
-    const h = this.hero;
     const reach = (r: number) => (radius + r) * (radius + r);
-    if (!h.dead && (h.x - x) ** 2 + (h.y - y) ** 2 <= reach(HERO_RADIUS)) {
-      if (this.damageHero(damage, 'blast', events)) this.knockHero(x, y, 0.8);
+    for (const h of this.heroes) {
+      if (h.dead || (h.x - x) ** 2 + (h.y - y) ** 2 > reach(HERO_RADIUS)) continue;
+      this.withHero(h.id, () => {
+        if (this.damageHero(damage, 'blast', events)) this.knockHero(x, y, 0.8);
+      }, events);
     }
     for (const m of this.monsters) {
       if (m.mode === 'dead') continue;
@@ -705,8 +859,8 @@ export class RaidSim {
     }
   }
 
-  spawnProjectile(p: Omit<Projectile, 'id' | 'slowTicks'> & { slowTicks?: number }): Projectile {
-    const proj: Projectile = { ...p, slowTicks: p.slowTicks ?? 0, id: this.nextProjectileId++ };
+  spawnProjectile(p: Omit<Projectile, 'id' | 'slowTicks' | 'owner'> & { slowTicks?: number }): Projectile {
+    const proj: Projectile = { ...p, owner: this.active, slowTicks: p.slowTicks ?? 0, id: this.nextProjectileId++ };
     this.projectiles.push(proj);
     return proj;
   }
@@ -714,10 +868,12 @@ export class RaidSim {
   // ------------------------------------------------------------- movement
 
   private refreshFlow(): void {
-    const h = this.hero;
-    if (h.dead || this.tick - this.flowTick < FLOW_REFRESH_TICKS) return;
-    this.flowTick = this.tick;
-    this.flow = floodDistances(this.grid.walk, this.map.width, this.map.height, Math.floor(h.x), Math.floor(h.y));
+    for (let i = 0; i < this.heroes.length; i++) {
+      const h = this.heroes[i] as HeroState;
+      if (h.dead || this.tick - (this.flowTicks[i] as number) < FLOW_REFRESH_TICKS) continue;
+      this.flowTicks[i] = this.tick;
+      this.flows[i] = floodDistances(this.grid.walk, this.map.width, this.map.height, Math.floor(h.x), Math.floor(h.y));
+    }
   }
 
   /** The neighbouring tile one step closer to the hero, or null. */
@@ -748,8 +904,28 @@ export class RaidSim {
 
   /** Pushes overlapping bodies apart so swarms spread out around the hero. */
   private separateBodies(): void {
+    // Heroes in a group don't stand inside each other.
+    for (let i = 0; i < this.heroes.length; i++) {
+      const a = this.heroes[i] as HeroState;
+      if (a.dead) continue;
+      for (let j = i + 1; j < this.heroes.length; j++) {
+        const b = this.heroes[j] as HeroState;
+        if (b.dead) continue;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        const min = HERO_RADIUS * 2 + 0.1;
+        if (d2 >= min * min) continue;
+        // Exactly on top of each other: split along a fixed direction (deterministic).
+        const d = Math.sqrt(d2);
+        const nx = d > 1e-6 ? dx / d : Math.cos(j * 2.4);
+        const ny = d > 1e-6 ? dy / d : Math.sin(j * 2.4);
+        const push = Math.min(0.08, (min - d) / 2);
+        moveBody(this.grid, a, -nx * push, -ny * push, HERO_RADIUS);
+        moveBody(this.grid, b, nx * push, ny * push, HERO_RADIUS);
+      }
+    }
     const alive = this.monsters.filter((m) => m.mode !== 'dead');
-    const h = this.hero;
     for (let i = 0; i < alive.length; i++) {
       const a = alive[i] as MonsterState;
       const ra = MONSTERS[a.type].radius;
@@ -766,7 +942,8 @@ export class RaidSim {
         if (a.mode !== 'dormant') this.moveMonster(a, (-dx / d) * push, (-dy / d) * push);
         if (b.mode !== 'dormant') this.moveMonster(b, (dx / d) * push, (dy / d) * push);
       }
-      if (!h.dead) {
+      for (const h of this.heroes) {
+        if (h.dead) continue;
         const dx = a.x - h.x;
         const dy = a.y - h.y;
         const d2 = dx * dx + dy * dy;
@@ -784,18 +961,21 @@ export class RaidSim {
   // ----------------------------------------------------------------- end
 
   private checkEnd(events: SimEvent[]): void {
-    const h = this.hero;
     const boss = this.boss;
-    // The boss wakes when the hero is well inside its room; the gate slams shut.
-    if (boss && !this.bossPulled && !h.dead && this.map.bossRoom >= 0 && h.room === this.map.bossRoom && this.depthInBossRoom() >= this.map.bossAggroDepth) this.pullBoss(events);
-    // Dying in the boss fight ends the raid: start again from the beginning.
-    if (h.dead && this.bossPulled && boss) {
+    // The boss wakes when a hero is well inside its room; the gate slams shut.
+    if (boss && !this.bossPulled && this.map.bossRoom >= 0) {
+      const deep = this.heroes.find((h) => !h.dead && h.room === this.map.bossRoom && this.depthInBossRoom(h) >= this.map.bossAggroDepth);
+      if (deep) this.withHero(deep.id, () => this.pullBoss(events));
+    }
+    // A wipe: everyone locked in with the boss is dead. Start again from the beginning.
+    if (this.bossPulled && boss && this.heroes.every((h) => h.dead || h.room !== this.map.bossRoom)) {
       this.finish('lost', 'wipe', events);
       events.push({ type: 'bossWipe' });
       return;
     }
     if (this.bossPulled && !boss && this.gateShut) this.openGate(events);
-    if (!h.dead && !this.overtime) {
+    for (const h of this.heroes) {
+      if (h.dead || this.overtime) continue;
       const dx = h.x - this.map.vault.x;
       const dy = h.y - this.map.vault.y;
       if (dx * dx + dy * dy <= RULES.treasureReach * RULES.treasureReach) {
@@ -809,7 +989,7 @@ export class RaidSim {
           this.sealNoticeTick = this.tick;
           events.push({ type: 'vaultSealed', boss: boss.id });
         }
-        if (this.map.bossRoom < 0) this.alert(boss, events);
+        if (this.map.bossRoom < 0) this.withHero(h.id, () => this.alert(boss, events));
       }
     }
     if (this.overtime && !boss) {
@@ -845,8 +1025,7 @@ export class RaidSim {
   }
 
   /** How far (tiles) the hero is from the boss room's doorway. */
-  depthInBossRoom(): number {
-    const h = this.hero;
+  depthInBossRoom(h: HeroState = this.hero): number {
     let best = Infinity;
     for (const t of this.map.bossGate) best = Math.min(best, Math.sqrt((t.x + 0.5 - h.x) ** 2 + (t.y + 0.5 - h.y) ** 2));
     return best === Infinity ? 0 : best;
@@ -865,13 +1044,14 @@ export class RaidSim {
       this.grid.walk[i] = 0;
       this.grid.sight[i] = 0;
     }
-    this.flowTick = -FLOW_REFRESH_TICKS;
+    this.flowTicks = this.flowTicks.map(() => -FLOW_REFRESH_TICKS);
     // Anything standing in the doorway is pushed into the room.
     for (const m of this.monsters) {
       if (m.mode === 'dead') continue;
       if (circleHitsWall(this.grid, m.x, m.y, MONSTERS[m.type].radius * 0.5)) this.nudgeIntoBossRoom(m);
     }
     for (const a of this.allies) if (circleHitsWall(this.grid, a.x, a.y, 0.2)) this.nudgeIntoBossRoom(a);
+    for (const x of this.heroes) if (!x.dead && x !== this.hero && circleHitsWall(this.grid, x.x, x.y, HERO_RADIUS * 0.5)) this.nudgeIntoBossRoom(x);
     events.push({ type: 'bossGateClosed' });
     this.alert(boss, events);
   }
@@ -889,7 +1069,7 @@ export class RaidSim {
       this.grid.walk[i] = this.baseWalk[i] as number;
       this.grid.sight[i] = 1;
     }
-    this.flowTick = -FLOW_REFRESH_TICKS;
+    this.flowTicks = this.flowTicks.map(() => -FLOW_REFRESH_TICKS);
     events.push({ type: 'bossGateOpened' });
   }
 

@@ -8,10 +8,14 @@ import type * as THREE from 'three';
 import { makeValidation } from '../core/building';
 import { aiMonsterLevel, RULES } from '../core/rules';
 import { encodeInputs } from '../core/sim/input';
+import { memberSeed } from '../core/rng';
 import type { RaidSim } from '../core/sim/raidSim';
 import type { Castle } from '../core/types';
 import { DEMO_CASTLE } from '../core/castles/demo';
-import { PreviewRunner, RaidRunner, type RaidResult } from '../app/raidRunner';
+import { PreviewRunner, RaidRunner, type RaidNet, type RaidResult } from '../app/raidRunner';
+import { LeaderSync, MemberSync } from '../core/net/lockstep';
+import { group } from '../meta/group';
+import type { Loadout } from '../core/hero/hero';
 import { store, type Profile } from '../meta/store';
 import { online, type Ticket } from '../net/online';
 import { markTutorial, settleLocally, unlock, type Reward } from '../meta/wallet';
@@ -59,8 +63,24 @@ type Screen =
   | { kind: 'editor' }
   | { kind: 'starting'; plan: RaidPlan }
   | { kind: 'start-failed'; plan: RaidPlan; message: string }
-  | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null }
+  | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null; group?: RaidGroup }
   | { kind: 'result'; plan: RaidPlan; result: RaidResult; validated: boolean; check: ServerCheck; reward: Reward | null; gains: HeroGains | null; loot: MaterialDrops | null; merchant: { seed: number; raidId: string | null } | null; questsDone: ActiveQuest[] };
+
+/** Everyone else in the raid: bots on this screen, or friends over the network. */
+interface RaidGroup {
+  /** Loadouts of heroes 1..4 (hero 0 is the leader). */
+  party: Loadout[][];
+  /** Every hero's name, in order. */
+  names: string[];
+  /** Heroes played by bots here. */
+  botHeroes: number[];
+  /** This screen's hero. */
+  localHero: number;
+  /** For a member: the leader's loadouts (hero 0). */
+  leaderLoadouts?: Loadout[];
+  net?: RaidNet;
+  leaderName?: string;
+}
 
 /** `?bot` in the URL lets the autopilot play: a demo mode and a test hook. */
 const BOT_MODE = new URLSearchParams(location.search).has('bot');
@@ -118,16 +138,36 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   const startRaid = useCallback(
     async (plan: RaidPlan, forceLocal = false) => {
       if (!profile) return;
-      if (forceLocal || !online.on || !plan.online || plan.mode === 'test') {
-        setScreen({ kind: 'raid', plan, seed: localSeed(), ticket: null });
+      // Bot companions (offline, or online without a real group): played on this screen.
+      const companions = plan.mode === 'raid' || plan.mode === 'test' ? group.companionHeroes(profile) : [];
+      const onlineGroup = online.on && !forceLocal && plan.mode === 'raid' && !!plan.online && !plan.online.validate && group.partyActive(profile);
+      const botGroup = (): RaidGroup | undefined =>
+        companions.length > 0 ? { party: companions.map((c) => c.loadouts), names: [profile.name, ...companions.map((c) => c.name)], botHeroes: companions.map((_, i) => i + 1), localHero: 0 } : undefined;
+      if (!onlineGroup && (forceLocal || !online.on || !plan.online || plan.mode === 'test' || companions.length > 0)) {
+        const g = botGroup();
+        setScreen({ kind: 'raid', plan, seed: localSeed(), ticket: null, ...(g ? { group: g } : {}) });
+        return;
+      }
+      if (onlineGroup && !group.isLeader(profile)) {
+        setScreen({ kind: 'start-failed', plan, message: 'Det er gruppelederen som velger slott. Vent på at lederen starter, eller forlat gruppen.' });
         return;
       }
       setScreen({ kind: 'starting', plan });
       try {
         const playerId = await online.ensurePlayer(profile);
-        if (plan.online.validate) await online.pushCastle({ ...profile, remoteId: playerId, castle: plan.castle });
-        const ticket = await online.startRaid({ playerId, ...plan.online, hero: store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero });
-        setScreen({ kind: 'raid', plan: { ...plan, castle: ticket.castle }, seed: ticket.seed, ticket });
+        if (plan.online!.validate) await online.pushCastle({ ...profile, remoteId: playerId, castle: plan.castle });
+        const hero = store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero;
+        const ticket = await online.startRaid({ playerId, ...plan.online, hero, ...(onlineGroup && group.partyId ? { partyId: group.partyId } : {}) });
+        let g: RaidGroup | undefined;
+        if (ticket.party && ticket.party.length > 0) {
+          const names = [profile.name, ...ticket.party.map((p) => p.name)];
+          const wire = group.raidWire();
+          if (wire) {
+            g = { party: ticket.party.map((p) => p.loadouts), names, botHeroes: [], localHero: 0, net: { role: 'leader', sync: new LeaderSync(wire, names.length) } };
+            group.announceStart({ ticket, names, title: plan.title, ...(plan.recordKey ? { recordKey: plan.recordKey } : {}) });
+          }
+        }
+        setScreen({ kind: 'raid', plan: { ...plan, castle: ticket.castle }, seed: ticket.seed, ticket, ...(g ? { group: g } : {}) });
       } catch (e) {
         setScreen({ kind: 'start-failed', plan, message: e instanceof Error ? e.message : String(e) });
       }
@@ -135,20 +175,48 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     [profile],
   );
 
+  // A group member: the leader started a raid, join it.
+  useEffect(() => {
+    if (!profile) return;
+    return group.onStart((m) => {
+      const ticket = m.ticket as Ticket;
+      const idx = (ticket.party ?? []).findIndex((p) => p.playerId === profile.remoteId) + 1;
+      if (idx <= 0 || !ticket.loadouts) return;
+      const wire = group.raidWire();
+      if (!wire) return;
+      runner.current?.stop();
+      const plan: RaidPlan = { mode: 'raid', castle: ticket.castle, title: m.title, returnTo: 'home', ...(m.recordKey ? { recordKey: m.recordKey } : {}) };
+      setScreen({
+        kind: 'raid',
+        plan,
+        seed: ticket.seed,
+        ticket: null,
+        group: { party: (ticket.party ?? []).map((p) => p.loadouts), names: m.names, botHeroes: [], localHero: idx, leaderLoadouts: ticket.loadouts, net: { role: 'member', sync: new MemberSync(wire, idx) }, leaderName: m.names[0] ?? 'Lederen' },
+      });
+    });
+  }, [profile]);
+
   // The raid itself.
   useEffect(() => {
     if (screen.kind !== 'raid' || !profile) return;
     const { plan, seed, ticket } = screen;
+    const g = screen.group;
+    const member = g?.net?.role === 'member';
     const r = new RaidRunner(gl, canvas, {
       castle: plan.castle,
       seed,
       profile: profile.type,
       classId: profile.classId,
-      loadouts: ticket?.loadouts ?? raidLoadouts(profile.hero),
+      loadouts: g?.leaderLoadouts ?? ticket?.loadouts ?? raidLoadouts(profile.hero),
+      ...(g ? { party: g.party, names: g.names, botHeroes: g.botHeroes, localHero: g.localHero, ...(g.net ? { net: g.net } : {}) } : {}),
       monsterLevel: plan.castle.monsterLevel ?? localMonsterLevel(plan, profile),
       ...(plan.startRoom !== undefined ? { startRoom: plan.startRoom } : {}),
       ...(plan.mode === 'validate' ? { timeLimitSeconds: RULES.validationTimeLimitSeconds } : {}),
       bot: BOT_MODE,
+      onAbandon: () => {
+        runner.current = null;
+        setScreen({ kind: 'start-failed', plan, message: `${g?.leaderName ?? 'Lederen'} avbrøt raidet.` });
+      },
       onEnd: (result) => {
         let validated = false;
         if (plan.mode === 'validate' && result.outcome.reachedTreasure) {
@@ -165,7 +233,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         let loot: MaterialDrops | null = null;
         if (plan.mode === 'raid') {
           const o = result.outcome;
-          loot = applyLoot(profile, o, seed, heroLevel(store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero));
+          loot = applyLoot(profile, o, member ? memberSeed(seed, g?.localHero ?? 0) : seed, heroLevel(store.snapshot.profiles.find((p) => p.id === profile.id)?.hero ?? profile.hero));
           const key = plan.recordKey ?? '';
           const practice = !(key.startsWith('ai:') || key.startsWith('castle:')) || (key.startsWith('ai:') && (profile.records?.[key]?.tries ?? 0) >= AI_PAID_TRIES);
           gains = applyHeroRaid(profile, o, seed, practice, o.specsUsed);
@@ -203,9 +271,11 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         }
         runner.current = null;
         const merchant = plan.mode === 'raid' && result.outcome.merchantMet ? { seed, raidId: ticket?.raidId ?? null } : null;
-        setScreen({ kind: 'result', plan, result, validated, reward, gains, loot, merchant, questsDone, check: ticket ? { kind: 'checking' } : { kind: 'offline' } });
+        const check: ServerCheck = member ? { kind: 'group', leader: g?.leaderName ?? 'Lederen' } : ticket ? { kind: 'checking' } : { kind: 'offline' };
+        setScreen({ kind: 'result', plan, result, validated, reward, gains, loot, merchant, questsDone, check });
+        if (member) window.setTimeout(() => online.economy(profile, { action: 'state' }).catch(() => undefined), 4000);
         if (ticket) {
-          online.finishRaid(ticket.raidId, encodeInputs(result.inputs)).then(
+          online.finishRaid(ticket.raidId, encodeInputs(result.inputs), result.partyInputs?.map((x) => encodeInputs(x))).then(
             (res) => {
               const same = !!res.outcome && res.outcome.timeMs === result.outcome.timeMs && res.outcome.stars === result.outcome.stars;
               const reward: Reward | null = res.settlement ? { gold: res.settlement.gold, plunder: res.settlement.plunder, crowns: res.settlement.crowns, practice: res.settlement.practice } : null;

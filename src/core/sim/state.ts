@@ -45,6 +45,8 @@ export interface CastState {
 }
 
 export interface HeroState {
+  /** Index in RaidSim.heroes (0 leads the group). */
+  id: number;
   classId: ClassId;
   x: number;
   y: number;
@@ -109,6 +111,8 @@ export interface HeroState {
 /** A pet, totem or summoned helper. */
 export interface AllyState {
   id: number;
+  /** The hero who summoned it. */
+  owner: number;
   def: AllyDef;
   x: number;
   y: number;
@@ -122,6 +126,10 @@ export type MonsterMode = 'idle' | 'dormant' | 'chase' | 'windup' | 'recover' | 
 
 export interface MonsterState {
   id: number;
+  /** Threat per hero (index = hero id); only used in a group. */
+  threat: number[];
+  /** The hero it is after right now. */
+  targetHero: number;
   placementId: string;
   type: MonsterId;
   x: number;
@@ -169,7 +177,7 @@ export interface MonsterState {
   /** Stunned: no moving, no attacking. */
   stunTicks: number;
   /** Damage over time from the hero. */
-  dots: { id: string; perTick: number; every: number; next: number; left: number; school: string }[];
+  dots: { id: string; perTick: number; every: number; next: number; left: number; school: string; owner: number }[];
 }
 
 export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone' | 'open';
@@ -205,6 +213,8 @@ export type ProjectileKind = 'arrow' | 'bolt' | 'fireball' | 'trap_arrow' | 'sno
 
 export interface Projectile {
   id: number;
+  /** The hero who shot it (hero shots only). */
+  owner: number;
   kind: ProjectileKind;
   fromHero: boolean;
   x: number;
@@ -234,6 +244,8 @@ export interface Projectile {
 
 /** A meteor (or similar) on its way down. */
 export interface GroundStrike {
+  /** The hero who called it down. */
+  owner: number;
   x: number;
   y: number;
   radius: number;
@@ -242,12 +254,14 @@ export interface GroundStrike {
   total: number;
 }
 
-export type SimEvent =
+/** Events about a hero carry its index (see RaidSim.withHero). */
+export type SimEvent = { hero?: number } & SimEventBody;
+export type SimEventBody =
   | { type: 'swing' }
   | { type: 'shot'; from: 'hero' | 'monster' | 'trap'; id: number }
   | { type: 'skill' }
   | { type: 'ability'; id: string; slot: number }
-  | { type: 'heroHeal'; amount: number }
+  | { type: 'heroHeal'; amount: number; target?: number }
   | { type: 'nova'; x: number; y: number; radius: number; frost: boolean }
   | { type: 'heroBlink'; fromX: number; fromY: number }
   | { type: 'strikeIncoming'; x: number; y: number; radius: number; delay: number }
@@ -306,3 +320,35 @@ export type SimEvent =
   | { type: 'roomEntered'; room: number }
   | { type: 'won' }
   | { type: 'lost' };
+
+/** Events that belong to one hero: shown only on that hero's screen (others see the animation). */
+const PERSONAL = new Set<SimEventBody['type']>([
+  'swing', 'skill', 'ability', 'heroBlink', 'swapStarted', 'swapped', 'swapInterrupted', 'noKraft', 'crit', 'targetChanged',
+  'castStart', 'castDone', 'castInterrupted', 'castPushed', 'avoided', 'blocked', 'glancing', 'outOfRange', 'noTarget', 'notReady',
+  'spellHit', 'formChanged', 'absorbed', 'dash', 'potion', 'heroHit', 'heroRooted', 'heroDied', 'heroRespawned', 'roomEntered',
+]);
+
+/**
+ * Splits a tick's events for one screen: what this hero sees and hears, and
+ * what the other heroes did (for their animations).
+ */
+export function splitEvents(events: readonly SimEvent[], local: number): { mine: SimEvent[]; others: SimEvent[] } {
+  const mine: SimEvent[] = [];
+  const others: SimEvent[] = [];
+  for (const e of events) {
+    if (e.type === 'heroHeal') {
+      // A heal is mine if it landed on me (whoever cast it).
+      if ((e.target ?? e.hero ?? local) === local) mine.push(e);
+      else others.push(e);
+      continue;
+    }
+    if (e.type === 'shot' && e.from === 'hero' && e.hero !== undefined && e.hero !== local) {
+      others.push(e);
+      continue;
+    }
+    // Monster hits still flash the monster for everyone; numbers only for my own.
+    if (e.hero === undefined || e.hero === local || !PERSONAL.has(e.type)) mine.push(e);
+    else others.push(e);
+  }
+  return { mine, others };
+}

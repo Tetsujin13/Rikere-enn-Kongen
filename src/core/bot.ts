@@ -25,7 +25,19 @@ export class Bot {
   private engaged: MonsterState | null = null;
   private engagedUntil = -1;
 
-  constructor(private sim: RaidSim) {
+  /** Distances to the hero we follow (companions), refreshed now and then. */
+  private toLeader: Int32Array | null = null;
+  private leaderTick = -999;
+
+  /**
+   * @param heroIndex which hero in the raid this bot plays (companions: 1..4)
+   * @param follow a companion stays close to this hero instead of racing to the vault
+   */
+  constructor(
+    private sim: RaidSim,
+    private heroIndex = 0,
+    private follow: number | null = null,
+  ) {
     const { map } = sim;
     // Distances to the vault over the castle's static floor (barricades are breakable).
     const tiles = map.tiles.slice();
@@ -40,6 +52,22 @@ export class Bot {
    * fight, it doesn't step back out (that would reset the fight anyway).
    */
   input(): TickInput {
+    return this.sim.withHero(this.heroIndex, () => this.play());
+  }
+
+  private play(): TickInput {
+    const lead = this.follow !== null ? this.sim.heroes[this.follow] : undefined;
+    if (lead && !lead.dead && !this.sim.hero.dead && !this.inFight()) {
+      const h = this.sim.hero;
+      // Each companion keeps its own spot behind the leader, so they fan out.
+      const ang = Math.atan2(-lead.fy, -lead.fx) + (this.heroIndex % 2 === 0 ? 1 : -1) * (0.5 + Math.floor((this.heroIndex - 1) / 2) * 0.7);
+      const spot = { x: lead.x + Math.cos(ang) * 1.6, y: lead.y + Math.sin(ang) * 1.6 };
+      const free = !circleHitsWall(this.sim.grid, spot.x, spot.y, HERO_RADIUS);
+      const goal = free ? spot : lead;
+      const far = (goal.x - h.x) ** 2 + (goal.y - h.y) ** 2;
+      if (far > 0.6 * 0.6 && ((lead.x - h.x) ** 2 + (lead.y - h.y) ** 2 > 2.2 * 2.2 || far > 1.2 * 1.2)) return this.followLeader(goal);
+      if (this.sim.monsters.every((m) => m.mode === 'dead' || !m.aware)) return NO_INPUT;
+    }
     this.dodging = false;
     const raw = this.decide();
     const sim = this.sim;
@@ -99,6 +127,36 @@ export class Bot {
       this.centres.set(room, c);
     }
     return c;
+  }
+
+  /** A monster that is after us (or the group) is close. */
+  private inFight(): boolean {
+    const h = this.sim.hero;
+    return this.sim.monsters.some((m) => m.mode !== 'dead' && m.mode !== 'dormant' && m.aware && !m.reserve && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < 8 * 8);
+  }
+
+  /** Walks after the hero we follow: straight if the way is clear, else along a flood from them. */
+  private followLeader(lead: { x: number; y: number }): TickInput {
+    const sim = this.sim;
+    const h = sim.hero;
+    if (hasClearPath(sim.grid, h.x, h.y, lead.x, lead.y, HERO_RADIUS)) return { ...NO_INPUT, ...this.towards(lead.x - h.x, lead.y - h.y) };
+    const { width, height } = sim.map;
+    if (!this.toLeader || sim.tick - this.leaderTick >= 10) {
+      this.toLeader = floodDistances(sim.grid.walk, width, height, Math.floor(lead.x), Math.floor(lead.y));
+      this.leaderTick = sim.tick;
+    }
+    const cx = Math.floor(h.x);
+    const cy = Math.floor(h.y);
+    let best = this.toLeader[cy * width + cx] ?? -1;
+    let step: { x: number; y: number } | null = null;
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+      const d = this.toLeader[(cy + dy) * width + cx + dx] ?? -1;
+      if (d >= 0 && (best < 0 || d < best)) {
+        best = d;
+        step = { x: cx + dx + 0.5, y: cy + dy + 0.5 };
+      }
+    }
+    return step ? { ...NO_INPUT, ...this.towards(step.x - h.x, step.y - h.y) } : NO_INPUT;
   }
 
   private towards(dx: number, dy: number): { moveX: number; moveY: number } {

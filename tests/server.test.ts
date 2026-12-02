@@ -15,8 +15,40 @@ import { dailyQuests, STORY } from '../src/core/quests';
 import { STARTER_UNLOCKS } from '../src/core/economy';
 import { newHero, raidLoadouts, type HeroData, xpForLevel } from '../src/core/hero/hero';
 import type { Loadout } from '../src/core/hero/hero';
+import { partyAction, type PartyDb, type PartyMemberRow, type PartyRow } from '../src/server/party';
+import { memberSeed } from '../src/server/raids';
 
-class MemoryDb implements GameDb {
+class MemoryDb implements GameDb, PartyDb {
+  parties = new Map<string, PartyRow>();
+  partyMembers: PartyMemberRow[] = [];
+  async party(id: string) {
+    return this.parties.get(id) ?? null;
+  }
+  async partyOf(playerId: string) {
+    const row = this.partyMembers.find((m) => m.playerId === playerId && m.status === 'joined' && this.parties.get(m.partyId)?.status === 'open');
+    return row ? (this.parties.get(row.partyId) ?? null) : null;
+  }
+  async members(partyId: string) {
+    return this.partyMembers.filter((m) => m.partyId === partyId);
+  }
+  async invitesFor(playerId: string) {
+    return this.partyMembers.filter((m) => m.playerId === playerId && m.status === 'invited').map((m) => this.parties.get(m.partyId)!).filter((p) => p.status === 'open');
+  }
+  async createParty(leaderId: string) {
+    const p: PartyRow = { id: `party${this.parties.size + 1}`, leaderId, status: 'open', createdAt: this.clock };
+    this.parties.set(p.id, p);
+    return p;
+  }
+  async closeParty(id: string) {
+    this.parties.set(id, { ...this.parties.get(id)!, status: 'closed' });
+    this.partyMembers = this.partyMembers.filter((m) => m.partyId !== id);
+  }
+  async putMember(row: PartyMemberRow) {
+    this.partyMembers = [...this.partyMembers.filter((m) => !(m.partyId === row.partyId && m.playerId === row.playerId)), row];
+  }
+  async removeMember(partyId: string, playerId: string) {
+    this.partyMembers = this.partyMembers.filter((m) => !(m.partyId === partyId && m.playerId === playerId));
+  }
   eco = new Map<string, EconomyRow>();
   towns = new Map<string, TownRow>();
   ledger = new Map<string, Map<string, Item>>();
@@ -409,5 +441,63 @@ describe('server raids', () => {
     // Chapter 4 gives a tier 2 weapon, in the ledger.
     const w = [...db.ledger.get('anna')!.values()].find((i) => i.slot === 'weapon');
     expect(w?.classId).toBe('warrior');
+  });
+});
+
+describe('group raids', () => {
+  it('invites, accepts, raids an AI castle together and pays everyone', async () => {
+    const db = setup();
+    const day = new Date(db.clock).toISOString().slice(0, 10);
+    // Anna leads, Bo (a friend) joins. Cy is a stranger and can't be invited.
+    let st = await partyAction(db, 'acc1', { playerId: 'anna', action: 'create' });
+    const partyId = st.party!.id;
+    await partyAction(db, 'acc1', { playerId: 'anna', action: 'invite', friendId: 'bo' });
+    await expect(partyAction(db, 'acc1', { playerId: 'anna', action: 'invite', friendId: 'cy' })).rejects.toMatchObject({ code: 'forbidden' });
+    st = await partyAction(db, 'acc2', { playerId: 'bo', action: 'state' });
+    expect(st.invites).toEqual([{ partyId, leaderName: 'Anna' }]);
+    await partyAction(db, 'acc2', { playerId: 'bo', action: 'accept', partyId });
+    // Not ready until Bo hands in his hero.
+    await expect(startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 2, 0), partyId }, db.clock, () => 11)).rejects.toMatchObject({ code: 'invalid' });
+    await partyAction(db, 'acc2', { playerId: 'bo', action: 'hero', hero: newHero('mage') });
+    st = await partyAction(db, 'acc1', { playerId: 'anna', action: 'state' });
+    expect(st.party!.members.map((m) => [m.name, m.slot, m.ready])).toEqual([
+      ['Anna', 0, false],
+      ['Bo', 1, true],
+    ]);
+    // Bo can't start: only the leader.
+    await expect(startRaid(db, 'acc2', { playerId: 'bo', aiKey: aiKey(day, 2, 0), partyId }, db.clock, () => 11)).rejects.toMatchObject({ code: 'forbidden' });
+
+    const t = await startRaid(db, 'acc1', { playerId: 'anna', aiKey: aiKey(day, 2, 0), partyId, hero: newHero('warrior') }, db.clock, () => 11);
+    expect(t.party?.map((p) => p.name)).toEqual(['Bo']);
+    // Both screens play; the leader records everyone's inputs.
+    const sim = new RaidSim(t.castle, { seed: t.seed, profile: 'standard', loadouts: t.loadouts, party: t.party!.map((p) => p.loadouts) });
+    const bots = [new Bot(sim, 0), new Bot(sim, 1, 0)];
+    const rec: TickInput[][] = [[], []];
+    while (sim.status === 'running') {
+      const ins = bots.map((b) => b.input());
+      ins.forEach((x, i) => rec[i]!.push(x));
+      sim.step(ins);
+    }
+    expect(sim.status).toBe('won');
+    db.clock += (sim.tick * 1000) / TICK_RATE;
+    const goldBefore = db.eco.get('bo')!.gold;
+    const res = await finishRaid(db, 'acc1', { raidId: t.raidId, inputs: encodeInputs(rec[0]!), partyInputs: rec.map((r) => encodeInputs(r)) }, db.clock);
+    expect(res.outcome).toEqual(sim.outcome());
+    expect(res.outcome!.partySize).toBe(2);
+    expect(res.party).toHaveLength(1);
+    expect(res.party![0]!.xp).toBeGreaterThan(0);
+    expect(db.eco.get('bo')!.xp).toBe(res.party![0]!.xp);
+    expect(db.eco.get('bo')!.gold - goldBefore).toBe(res.gold);
+    expect(memberSeed(5, 0)).toBe(5);
+    expect(memberSeed(5, 1)).not.toBe(5);
+  });
+
+  it('a leader leaving closes the group', async () => {
+    const db = setup();
+    const st = await partyAction(db, 'acc1', { playerId: 'anna', action: 'create' });
+    await partyAction(db, 'acc1', { playerId: 'anna', action: 'invite', friendId: 'bo' });
+    await partyAction(db, 'acc2', { playerId: 'bo', action: 'accept', partyId: st.party!.id });
+    await partyAction(db, 'acc1', { playerId: 'anna', action: 'leave' });
+    expect((await partyAction(db, 'acc2', { playerId: 'bo', action: 'state' })).party).toBeNull();
   });
 });

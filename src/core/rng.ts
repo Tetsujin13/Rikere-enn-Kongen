@@ -35,3 +35,8 @@ export function hashString(text: string): number {
   }
   return h >>> 0;
 }
+
+/** Each group member's own loot stream (the leader keeps the raid's seed). */
+export function memberSeed(seed: number, slot: number): number {
+  return slot === 0 ? seed >>> 0 : (seed ^ Math.imul(slot, 0x9e3779b1)) >>> 0;
+}

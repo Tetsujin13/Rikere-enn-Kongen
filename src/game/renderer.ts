@@ -13,6 +13,7 @@ import { disposeTree } from './dispose';
 import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
 import { buildLevel, TorchLights } from './level';
+import { PartyViews } from './partyViews';
 import {
   createCoin,
   createEliteRing,
@@ -68,6 +69,8 @@ export class RaidRenderer {
   private sun: THREE.DirectionalLight;
   private flash: THREE.PointLight;
   private hero: HeroModel;
+  /** The rest of the group. */
+  private party: PartyViews;
   private monsters: MonsterView[] = [];
   private traps: TrapView[] = [];
   private projectiles = new Map<number, THREE.Object3D>();
@@ -115,6 +118,7 @@ export class RaidRenderer {
   constructor(
     gl: THREE.WebGLRenderer,
     private sim: RaidSim,
+    names: readonly string[] = [],
   ) {
     this.renderer = gl;
     this.scene.background = new THREE.Color(0x1b1410);
@@ -156,6 +160,7 @@ export class RaidRenderer {
 
     this.hero = createHero(sim.hero.classId);
     this.scene.add(this.hero.root);
+    this.party = new PartyViews(this.scene, sim, names);
 
     for (const m of sim.monsters) this.monsters.push(this.createMonsterView(m));
     for (const t of sim.traps) {
@@ -239,12 +244,18 @@ export class RaidRenderer {
     const sim = this.sim;
     this.prevHero.x = sim.hero.x;
     this.prevHero.y = sim.hero.y;
+    this.party.beforeStep();
     sim.monsters.forEach((m, i) => {
       this.prevMonsters[i * 2] = m.x;
       this.prevMonsters[i * 2 + 1] = m.y;
     });
     this.prevProjectiles.clear();
     for (const p of sim.projectiles) this.prevProjectiles.set(p.id, { x: p.x, y: p.y });
+  }
+
+  /** Events made by the other heroes in the group. */
+  handlePartyEvents(events: SimEvent[]): void {
+    for (const e of events) this.party.handle(e, this.time);
   }
 
   handleEvents(events: SimEvent[]): void {
@@ -515,6 +526,7 @@ export class RaidRenderer {
       if (h.invulnerableTicks > 4 && h.dashTicks === 0) hm.root.visible = Math.floor(t * 14) % 2 === 0;
     }
 
+    this.party.render(alpha, dt, t, this.camera);
     sim.monsters.forEach((m, i) => this.renderMonster(m, this.monsters[i] as MonsterView, i, alpha, dt));
     sim.traps.forEach((tr, i) => this.renderTrap(tr, this.traps[i] as TrapView, dt));
     this.renderProjectiles(alpha);

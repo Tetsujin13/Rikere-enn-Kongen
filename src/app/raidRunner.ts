@@ -5,8 +5,9 @@ import { CLASS_IDS } from '../core/types';
 import type * as THREE from 'three';
 import { Bot } from '../core/bot';
 import { TICK_SECONDS } from '../core/rules';
-import type { TickInput } from '../core/sim/input';
-import { RaidSim, type RaidOptions, type RaidOutcome } from '../core/sim/raidSim';
+import { NO_INPUT, type TickInput } from '../core/sim/input';
+import type { LeaderSync, MemberSync } from '../core/net/lockstep';
+import { RaidSim, splitEvents, type RaidOptions, type RaidOutcome, type SimEvent } from '../core/sim/raidSim';
 import type { Castle } from '../core/types';
 import { Controls } from '../game/controls';
 import { Hud } from '../game/hud';
@@ -18,13 +19,25 @@ export interface RaidResult {
   sim: RaidSim;
   /** Every input, so the raid can be replayed or checked by the server. */
   inputs: TickInput[];
+  /** In a group: every hero's inputs, tick by tick per hero (index 0 = leader). */
+  partyInputs?: TickInput[][];
 }
+
+/** Online group play: this screen leads (and relays) or follows the leader. */
+export type RaidNet = { role: 'leader'; sync: LeaderSync } | { role: 'member'; sync: MemberSync };
 
 export interface RaidStart extends RaidOptions {
   castle: Castle;
   /** Let the autopilot play (demo mode). */
   bot?: boolean;
+  /** Group members played by bots on this screen (offline companions): hero indexes. */
+  botHeroes?: number[];
+  /** Names over the heroes' heads and in the group frames. */
+  names?: string[];
+  net?: RaidNet;
   onEnd: (result: RaidResult) => void;
+  /** A group member: the leader gave up the raid. */
+  onAbandon?: () => void;
 }
 
 export class RaidRunner {
@@ -35,6 +48,11 @@ export class RaidRunner {
   private hud: Hud;
   private bot: Bot | null;
   private inputs: TickInput[] = [];
+  private partyInputs: TickInput[][] = [];
+  private companions: { index: number; bot: Bot }[] = [];
+  private lastAsk = 0;
+  /** The leader waits (up to a few seconds) until everyone's screen is listening. */
+  private waitUntil = 0;
 
   constructor(
     private gl: THREE.WebGLRenderer,
@@ -42,10 +60,12 @@ export class RaidRunner {
     private start: RaidStart,
   ) {
     this.sim = new RaidSim(start.castle, start);
-    this.view = new RaidRenderer(gl, this.sim);
+    this.view = new RaidRenderer(gl, this.sim, start.names ?? []);
     this.controls = new Controls(canvas, this.view);
-    this.hud = new Hud(this.sim, this.view);
-    this.bot = start.bot ? new Bot(this.sim) : null;
+    this.hud = new Hud(this.sim, this.view, start.names ?? []);
+    this.bot = start.bot ? new Bot(this.sim, this.sim.localHero) : null;
+    this.companions = (start.botHeroes ?? []).filter((i) => i > 0 && i < this.sim.heroes.length).map((index) => ({ index, bot: new Bot(this.sim, index, 0) }));
+    this.partyInputs = this.sim.heroes.map(() => []);
     const camBtn = document.getElementById('btn-camera');
     const toggle = () => this.view.rig.toggle();
     camBtn?.addEventListener('click', toggle);
@@ -57,6 +77,7 @@ export class RaidRunner {
 
   private loop(): void {
     let last = performance.now();
+    this.waitUntil = last + 8000;
     let acc = 0;
     let endedAt = -1;
     const frame = (now: number) => {
@@ -64,16 +85,29 @@ export class RaidRunner {
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
       acc += dt;
+      const leaderWaits = this.start.net?.role === 'leader' && !this.start.net.sync.allPresent() && now < this.waitUntil;
+      if (leaderWaits) acc = 0;
       while (acc >= TICK_SECONDS) {
         acc -= TICK_SECONDS;
         if (this.sim.status !== 'running') break;
-        const input = this.bot ? this.bot.input() : this.controls.sample(this.sim);
-        this.inputs.push(input);
-        this.view.beforeStep();
-        const events = this.sim.step(input);
-        this.view.handleEvents(events);
-        this.hud.handleEvents(events);
-        sfx.handle(events);
+        this.tick();
+      }
+      // A member waiting for the leader: catch up if frames pile up, so the delay stays short.
+      const net = this.start.net;
+      if (net?.role === 'member' && this.sim.status === 'running') {
+        while (net.sync.buffered > 6) this.playFrame(net.sync);
+        // Waiting with nothing to play: ask again now and then (a lost start or end).
+        if (net.sync.buffered === 0 && now - this.lastAsk > 1000) {
+          this.lastAsk = now;
+          net.sync.hello();
+          net.sync.askFromStart();
+          if (net.sync.ended) net.sync.askForTail();
+        }
+        if (net.sync.ended === 'abandoned') {
+          this.stop();
+          this.start.onAbandon?.();
+          return;
+        }
       }
       this.view.render(this.sim.status === 'running' ? acc / TICK_SECONDS : 1, dt);
       this.hud.update();
@@ -81,7 +115,13 @@ export class RaidRunner {
         if (endedAt < 0) endedAt = now;
         // Let the victory or defeat land for a moment before the result.
         if (now - endedAt > 900) {
-          const result = { outcome: this.sim.outcome(), sim: this.sim, inputs: this.inputs };
+          const net = this.start.net;
+          if (net?.role === 'leader') {
+            net.sync.flush(this.sim.tick);
+            net.sync.end('finished');
+          }
+          const partyInputs = net?.role === 'leader' ? net.sync.recording : this.sim.heroes.length > 1 ? this.partyInputs : undefined;
+          const result: RaidResult = { outcome: this.sim.outcome(), sim: this.sim, inputs: this.inputs, ...(partyInputs ? { partyInputs } : {}) };
           this.stop();
           this.start.onEnd(result);
           return;
@@ -92,6 +132,50 @@ export class RaidRunner {
     requestAnimationFrame(frame);
   }
 
+  /** One fixed step: gather every hero's input (here, from bots or over the network) and step. */
+  private tick(): void {
+    const local = this.bot ? this.bot.input() : this.controls.sample(this.sim);
+    this.inputs.push(local);
+    const net = this.start.net;
+    if (net?.role === 'member') {
+      net.sync.pushLocal(local);
+      this.playFrame(net.sync);
+      return;
+    }
+    let inputs: TickInput[];
+    if (net?.role === 'leader') inputs = net.sync.gather(local);
+    else {
+      inputs = this.sim.heroes.map(() => NO_INPUT);
+      inputs[this.sim.localHero] = local;
+      for (const c of this.companions) inputs[c.index] = c.bot.input();
+    }
+    this.apply(inputs);
+    if (net?.role === 'leader') net.sync.stepped(this.sim.tick, inputs, () => this.sim.stateHash());
+  }
+
+  /** A member plays the leader's next frame, if it has come. */
+  private playFrame(sync: MemberSync): void {
+    const f = sync.take();
+    if (!f) return;
+    this.apply(f);
+    sync.check(this.sim.tick, () => this.sim.stateHash());
+  }
+
+  private apply(inputs: TickInput[]): void {
+    inputs.forEach((x, i) => this.partyInputs[i]?.push(x));
+    this.view.beforeStep();
+    const events = this.sim.step(inputs.length === 1 ? (inputs[0] as TickInput) : inputs);
+    this.dispatch(events);
+  }
+
+  private dispatch(events: SimEvent[]): void {
+    const { mine, others } = splitEvents(events, this.sim.localHero);
+    this.view.handleEvents(mine);
+    if (others.length > 0) this.view.handlePartyEvents(others);
+    this.hud.handleEvents(mine);
+    sfx.handle(mine);
+  }
+
   resize(): void {
     this.view.resize();
   }
@@ -100,6 +184,9 @@ export class RaidRunner {
   stop(): void {
     if (this.stopped) return;
     this.stopped = true;
+    const net = this.start.net;
+    if (net?.role === 'leader' && this.sim.status === 'running') net.sync.end('abandoned');
+    if (net?.role === 'member') net.sync.leave();
     this.unbind();
     this.controls.dispose();
     this.hud.hide();

@@ -13,7 +13,9 @@ const PROJECTILE_RADIUS = 0.12;
 export function stepProjectiles(sim: RaidSim, events: SimEvent[]): void {
   const keep: Projectile[] = [];
   for (const p of sim.projectiles) {
-    if (fly(sim, p, events)) keep.push(p);
+    // Hero shots act for the hero who fired them (threat, crits, lifesteal).
+    const alive = p.fromHero ? sim.withHero(p.owner, () => fly(sim, p, events)) : fly(sim, p, events);
+    if (alive) keep.push(p);
   }
   sim.projectiles = keep;
 }
@@ -21,7 +23,6 @@ export function stepProjectiles(sim: RaidSim, events: SimEvent[]): void {
 /** Moves one projectile; returns false when it is used up. */
 function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
   if (p.homing) return home(sim, p, events);
-  const h = sim.hero;
   const sx = p.vx * TICK_SECONDS;
   const sy = p.vy * TICK_SECONDS;
   const len = Math.sqrt(sx * sx + sy * sy);
@@ -52,10 +53,13 @@ function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
     }
 
     if (!p.fromHero) {
-      if (p.kind !== 'fireball' && !h.dead && h.dashTicks === 0) {
+      if (p.kind !== 'fireball') {
         const r = HERO_RADIUS + PROJECTILE_RADIUS;
-        if ((h.x - p.x) ** 2 + (h.y - p.y) ** 2 <= r * r) {
-          if (sim.damageHero(p.damage, p.kind === 'trap_arrow' ? 'trap' : 'monster', events) && p.slowTicks > 0) h.slowTicks = Math.max(h.slowTicks, p.slowTicks);
+        const h = sim.heroes.find((x) => !x.dead && x.dashTicks === 0 && (x.x - p.x) ** 2 + (x.y - p.y) ** 2 <= r * r);
+        if (h) {
+          sim.withHero(h.id, () => {
+            if (sim.damageHero(p.damage, p.kind === 'trap_arrow' ? 'trap' : 'monster', events) && p.slowTicks > 0) h.slowTicks = Math.max(h.slowTicks, p.slowTicks);
+          }, events);
           return false;
         }
       }

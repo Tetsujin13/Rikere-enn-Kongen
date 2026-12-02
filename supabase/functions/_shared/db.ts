@@ -32,6 +32,7 @@ const raid = (r: Row) => ({
   status: r.status,
   startedAt: Date.parse(r.started_at),
   loadouts: r.loadouts ?? null,
+  party: r.party ?? null,
 });
 
 const eco = (r: Row) => ({
@@ -46,8 +47,56 @@ const eco = (r: Row) => ({
   dualSpec: !!r.dual_spec,
 });
 
+const partyRow = (r: Row) => ({ id: r.id, leaderId: r.leader_id, status: r.status, createdAt: Date.parse(r.created_at) });
+const memberRow = (r: Row) => ({ partyId: r.party_id, playerId: r.player_id, status: r.status, slot: r.slot, hero: r.hero ?? null });
+
 export class SupabaseRaidDb {
   constructor(private sb: SupabaseClient) {}
+
+  // ---------------------------------------------------------- groups
+
+  async party(id: string) {
+    const { data } = await this.sb.from('parties').select('*').eq('id', id).maybeSingle();
+    return data ? partyRow(data) : null;
+  }
+
+  async partyOf(playerId: string) {
+    const { data } = await this.sb.from('party_members').select('party:parties!inner(*)').eq('player_id', playerId).eq('status', 'joined').eq('party.status', 'open').limit(1);
+    const p = data?.[0]?.party as Row | undefined;
+    return p ? partyRow(p) : null;
+  }
+
+  async members(partyId: string) {
+    const { data } = await this.sb.from('party_members').select('*').eq('party_id', partyId);
+    return (data ?? []).map(memberRow);
+  }
+
+  async invitesFor(playerId: string) {
+    const { data } = await this.sb.from('party_members').select('party:parties!inner(*)').eq('player_id', playerId).eq('status', 'invited').eq('party.status', 'open');
+    return (data ?? []).map((r: Row) => partyRow(r.party));
+  }
+
+  async createParty(leaderId: string) {
+    const { data, error } = await this.sb.from('parties').insert({ leader_id: leaderId }).select('*').single();
+    if (error) throw error;
+    return partyRow(data);
+  }
+
+  async closeParty(id: string) {
+    await this.sb.from('party_members').delete().eq('party_id', id);
+    const { error } = await this.sb.from('parties').update({ status: 'closed' }).eq('id', id);
+    if (error) throw error;
+  }
+
+  async putMember(row: Row) {
+    const { error } = await this.sb.from('party_members').upsert({ party_id: row.partyId, player_id: row.playerId, status: row.status, slot: row.slot, hero: row.hero ?? null });
+    if (error) throw error;
+  }
+
+  async removeMember(partyId: string, playerId: string) {
+    const { error } = await this.sb.from('party_members').delete().eq('party_id', partyId).eq('player_id', playerId);
+    if (error) throw error;
+  }
 
   async player(id: string) {
     const { data } = await this.sb.from('players').select('*').eq('id', id).maybeSingle();
@@ -79,6 +128,7 @@ export class SupabaseRaidDb {
         profile_type: row.profileType,
         class_id: row.classId,
         loadouts: row.loadouts ?? null,
+        party: row.party ?? null,
       })
       .select('*')
       .single();
