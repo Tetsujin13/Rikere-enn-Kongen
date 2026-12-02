@@ -1,16 +1,37 @@
-// Level geometry shared by the raid view and the castle editor:
-// floor slabs, walls, pillars, tables and a warm torch light per room cell.
+// Level geometry shared by the raid view and the castle editor. With the
+// KayKit models loaded it builds a real dungeon (levelKit.ts); before that,
+// or without them, simple blocks. Torches are lit by a small pool of
+// flickering lights that follows the camera (TorchLights), so the number of
+// lights never changes and stays cheap on tablets.
 
 import * as THREE from 'three';
 import { Tile, type CastleMap } from '../core/castleMap';
 import { CELL_TILES } from '../core/rooms';
 import { createRng } from '../core/rng';
+import { assets } from './assets';
+import { buildKitLevel } from './levelKit';
 import { mat } from './models';
 
 export const WALL_HEIGHT = 1.25;
 
+/** A torch the light pool can light: where the light sits, and its flame (if any) to flicker. */
+export interface Torch {
+  pos: THREE.Vector3;
+  flame: THREE.Object3D | null;
+}
+
+export function levelTorches(level: THREE.Object3D): Torch[] {
+  return (level.userData.torches as Torch[] | undefined) ?? [];
+}
+
 export function buildLevel(map: CastleMap): THREE.Group {
-const group = new THREE.Group();
+  return assets.ready ? buildKitLevel(map) : buildBasicLevel(map);
+}
+
+function buildBasicLevel(map: CastleMap): THREE.Group {
+  const group = new THREE.Group();
+  const torches: Torch[] = [];
+  group.userData.torches = torches;
   const rng = createRng(1234);
   const floors: [number, number][] = [];
   const walls: [number, number][] = [];
@@ -106,7 +127,7 @@ const group = new THREE.Group();
     }
   }
 
-  // Warm torch light in the middle of each room cell, without shadows to stay cheap on tablets.
+  // A torch light in the middle of each room cell.
   const seen = new Set<string>();
   for (const [x, y] of floors) {
     const cx = Math.floor(x / CELL_TILES);
@@ -114,9 +135,62 @@ const group = new THREE.Group();
     const key = `${cx},${cy}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const light = new THREE.PointLight(0xff9a4a, 3.2, 9, 1.8);
-    light.position.set(cx * CELL_TILES + 6.5, 2.2, cy * CELL_TILES + 6.5);
-    group.add(light);
+    torches.push({ pos: new THREE.Vector3(cx * CELL_TILES + 6.5, 2.2, cy * CELL_TILES + 6.5), flame: null });
   }
   return group;
+}
+
+/**
+ * A fixed pool of warm point lights placed at the torches nearest the camera,
+ * flickering. Same light count always, so materials never recompile.
+ */
+export class TorchLights {
+  private pool: THREE.PointLight[] = [];
+  private torches: Torch[] = [];
+  private lit: (Torch | null)[] = [];
+  private nextPick = 0;
+  private flicker = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  constructor(
+    scene: THREE.Scene,
+    count = 8,
+    private intensity = 3.4,
+    private range = 9,
+  ) {
+    for (let i = 0; i < count; i++) {
+      const l = new THREE.PointLight(0xff9440, 0, range, 1.6);
+      scene.add(l);
+      this.pool.push(l);
+      this.lit.push(null);
+    }
+  }
+
+  setLevel(level: THREE.Object3D): void {
+    this.torches = levelTorches(level);
+    this.nextPick = 0;
+  }
+
+  update(target: THREE.Vector3, t: number): void {
+    if (t >= this.nextPick) {
+      this.nextPick = t + 0.3;
+      const near = [...this.torches].sort((a, b) => a.pos.distanceToSquared(target) - b.pos.distanceToSquared(target)).slice(0, this.pool.length);
+      this.pool.forEach((l, i) => {
+        const torch = near[i] ?? null;
+        this.lit[i] = torch;
+        if (torch) l.position.copy(torch.pos);
+      });
+    }
+    this.pool.forEach((l, i) => {
+      const torch = this.lit[i];
+      if (!torch) {
+        l.intensity = 0;
+        return;
+      }
+      // Two sines at odd rates make a lively, never-repeating flicker.
+      const k = 0.82 + 0.1 * Math.sin(t * 9.3 + i * 1.7) + 0.08 * Math.sin(t * 23.1 + i * 4.1);
+      this.flicker[i] = k;
+      l.intensity = this.intensity * k;
+      if (torch.flame) torch.flame.scale.setScalar(0.85 + (k - 0.82) * 1.6);
+    });
+  }
 }

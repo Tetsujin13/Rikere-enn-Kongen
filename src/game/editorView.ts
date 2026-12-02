@@ -7,8 +7,11 @@ import { buildCastleMap, CASTLE_CELLS, MAP_TILES, SIDE_STEP, Tile, type CastleMa
 import { ELITE } from '../core/content';
 import { CELL_TILES } from '../core/rooms';
 import type { Castle, MonsterId, RoomInstance, TilePos, TrapId } from '../core/types';
-import { buildLevel } from './level';
-import { createEliteRing, createMonster, createTextSprite, createTrap, createVault, isSharedGeometry } from './models';
+import { assets } from './assets';
+import { PostFX } from './post';
+import { buildLevel, TorchLights } from './level';
+import { disposeTree } from './dispose';
+import { createEliteRing, createMonster, createTextSprite, createTrap, createVault } from './models';
 
 /** What is being dragged, where, and whether it may go there. */
 export type EditorGhost =
@@ -20,19 +23,6 @@ export type EditorGhost =
 const VIEW_DIR = new THREE.Vector3(0, 12.5, 9).normalize();
 const MIN_DIST = 9;
 const MAX_DIST = 95;
-
-function disposeTree(root: THREE.Object3D): void {
-  root.traverse((o) => {
-    if (o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.LineSegments) {
-      if (!(o instanceof THREE.Sprite) && !isSharedGeometry(o.geometry)) o.geometry.dispose();
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        (m as THREE.MeshBasicMaterial).map?.dispose();
-        m.dispose();
-      }
-    }
-  });
-}
 
 /** Makes every material of a model see-through and tinted (for ghosts). */
 function ghostify(root: THREE.Object3D, valid: boolean): void {
@@ -80,6 +70,10 @@ export class EditorView {
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private running = false;
   private time = 0;
+  private torchLights: TorchLights;
+  private post: PostFX;
+  private lastCastle: Castle | null = null;
+  private offReady: () => void;
 
   constructor(private gl: THREE.WebGLRenderer) {
     this.scene.background = new THREE.Color(0x15100c);
@@ -110,6 +104,12 @@ export class EditorView {
     this.selectRing.position.y = 0.05;
     this.selectRing.visible = false;
     this.scene.add(this.things, this.marks, this.selectRing);
+    this.torchLights = new TorchLights(this.scene, 12, 3, 10);
+    this.post = new PostFX(gl, this.scene, this.camera);
+    // When the models arrive, draw the castle again with them.
+    this.offReady = assets.onReady(() => {
+      if (this.lastCastle) this.setCastle(this.lastCastle);
+    });
     this.resize();
   }
 
@@ -117,6 +117,7 @@ export class EditorView {
 
   /** Rebuilds the whole view for a castle. Cheap enough to call after every change. */
   setCastle(castle: Castle): void {
+    this.lastCastle = castle;
     const map = buildCastleMap(castle);
     this.map = map;
     if (this.level) {
@@ -125,6 +126,7 @@ export class EditorView {
     }
     this.level = buildLevel(map);
     this.scene.add(this.level);
+    this.torchLights.setLevel(this.level);
 
     for (const g of [this.things, this.marks]) {
       for (const c of [...g.children]) {
@@ -434,6 +436,7 @@ export class EditorView {
     // Shift the picture so the castle sits in the free area left of the palette and below the bar.
     this.camera.setViewOffset(w, h, this.inset.right / 2, -this.inset.top / 2, w, h);
     this.camera.updateProjectionMatrix();
+    this.post?.setSize(w, h);
     this.place();
   }
 
@@ -453,7 +456,8 @@ export class EditorView {
       const pulse = 0.6 + Math.sin(this.time * 4) * 0.3;
       for (const m of this.marks.children) if (m.userData.door) ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = pulse;
       this.selectRing.rotation.z = this.time;
-      this.gl.render(this.scene, this.camera);
+      this.torchLights.update(this.target, this.time);
+      this.post.render();
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -465,6 +469,8 @@ export class EditorView {
 
   dispose(): void {
     this.stop();
+    this.offReady();
+    this.post.dispose();
     this.camera.clearViewOffset();
     disposeTree(this.scene);
     this.scene.clear();

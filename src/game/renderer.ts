@@ -7,7 +7,10 @@ import { SCHOOL_COLORS, type School } from '../core/combat/types';
 import { targetSpot } from '../core/sim/combat';
 import { ticks } from '../core/rules';
 import type { MonsterState, RaidSim, SimEvent, TrapState } from '../core/sim/raidSim';
-import { buildLevel } from './level';
+import { assets } from './assets';
+import { disposeTree } from './dispose';
+import { Dust, PostFX } from './post';
+import { buildLevel, TorchLights } from './level';
 import {
   createCoin,
   createEliteRing,
@@ -20,7 +23,6 @@ import {
   createTextSprite,
   createTrap,
   createVault,
-  isSharedGeometry,
   mat,
   type HeroModel,
   type MonsterModel,
@@ -88,6 +90,10 @@ export class RaidRenderer {
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private time = 0;
   private flashUntil = 0;
+  private torchLights: TorchLights;
+  private heroLight: THREE.PointLight;
+  private dust = new Dust();
+  private post: PostFX;
 
   /** One WebGL context for the whole app; a new RaidRenderer per raid. */
   static createGL(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
@@ -106,10 +112,11 @@ export class RaidRenderer {
   ) {
     this.renderer = gl;
     this.scene.background = new THREE.Color(0x1b1410);
-    this.scene.fog = new THREE.Fog(0x1b1410, 18, 34);
+    this.scene.fog = new THREE.Fog(0x0d0a08, 16, 32);
 
-    this.scene.add(new THREE.HemisphereLight(0xffe7c2, 0x2e2118, 1.1));
-    this.sun = new THREE.DirectionalLight(0xffd9a0, 2.2);
+    // Dim, cool fill: the torches and the hero's light do the warm work.
+    this.scene.add(new THREE.HemisphereLight(0xa9b4d6, 0x2a1d14, assets.ready ? 0.55 : 1.1));
+    this.sun = new THREE.DirectionalLight(0xffe2c0, assets.ready ? 1.1 : 2.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
@@ -125,7 +132,15 @@ export class RaidRenderer {
     this.flash = new THREE.PointLight(0xffa040, 0, 8, 1.5);
     this.scene.add(this.flash);
 
-    this.scene.add(buildLevel(sim.map));
+    const level = buildLevel(sim.map);
+    this.scene.add(level);
+    this.torchLights = new TorchLights(this.scene, 8, 5.5, 9);
+    this.torchLights.setLevel(level);
+    // Torchlight's trick: a warm light that walks with the hero.
+    this.heroLight = new THREE.PointLight(0xffd6a8, 3.4, 9.5, 1.25);
+    this.scene.add(this.heroLight);
+    this.scene.add(this.dust.points);
+    this.post = new PostFX(gl, this.scene, this.camera);
 
     this.hero = createHero(sim.hero.classId);
     this.scene.add(this.hero.root);
@@ -443,10 +458,13 @@ export class RaidRenderer {
     this.cameraTarget.lerp(new THREE.Vector3(hx, 0, hy), Math.min(1, dt * 6));
     this.camera.position.copy(this.cameraTarget).add(CAMERA_OFFSET);
     this.camera.lookAt(this.cameraTarget.x, 0.6, this.cameraTarget.z);
+    this.torchLights.update(this.cameraTarget, t);
+    this.dust.update(this.cameraTarget, t);
+    this.heroLight.position.set(hx, 2.8, hy + 0.6);
     this.sun.position.set(this.cameraTarget.x - 6, 14, this.cameraTarget.z - 4);
     this.sun.target.position.copy(this.cameraTarget);
 
-    this.renderer.render(this.scene, this.camera);
+    this.post.render();
   }
 
   private renderMonster(m: MonsterState, v: MonsterView, i: number, alpha: number, dt: number): void {
@@ -916,21 +934,13 @@ export class RaidRenderer {
     // Pull the camera back a little on narrow (portrait) screens.
     this.camera.fov = w < h ? 58 : 42;
     this.camera.updateProjectionMatrix();
+    this.post?.setSize(w, h);
   }
 
   /** Frees GPU memory for this raid's scene (the WebGL context and shared geometries are kept). */
   dispose(): void {
-    this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh || o instanceof THREE.Sprite) {
-        // Sprites share one built-in geometry, so only meshes free theirs.
-        if (o instanceof THREE.Mesh && !isSharedGeometry(o.geometry)) o.geometry.dispose();
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) {
-          (m as THREE.MeshBasicMaterial).map?.dispose();
-          m.dispose();
-        }
-      }
-    });
+    this.post.dispose();
+    disposeTree(this.scene);
     this.scene.clear();
   }
 }

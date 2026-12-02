@@ -13,6 +13,7 @@ import { BOSS_IDS, type BossId, type Castle } from '../core/types';
 import { formatClock } from '../game/hud';
 import { store, type Profile } from '../meta/store';
 import { sfx } from '../game/sound';
+import { graphics } from '../game/post';
 import { cachedDailyAi, dailyAiCastles, personalityOf, type DailyAi } from '../meta/aiCastles';
 import { online, type FriendTarget } from '../net/online';
 import { isShielded } from '../meta/wallet';
@@ -93,6 +94,7 @@ export function HomeScreen({
     () => online.status,
   );
   const [muted, setMuted] = useState(sfx.muted);
+  const [quality, setQuality] = useState(graphics.quality);
   const badges = useBadges(profile);
   const goHome = () => onTab('raid');
 
@@ -143,6 +145,17 @@ export function HomeScreen({
             }}
           >
             {muted ? '🔇' : '🔊'}
+          </button>
+          <button
+            className="chip"
+            title="Høy: glød, fargetoner og støv i lyset. Lav: raskere på eldre nettbrett."
+            onClick={() => {
+              const q = quality === 'high' ? 'low' : 'high';
+              graphics.setQuality(q);
+              setQuality(q);
+            }}
+          >
+            ✨ {quality === 'high' ? 'Høy' : 'Lav'}
           </button>
           <button className="chip" onClick={onProfiles} title="Bytt spiller">
             {profile.name} ⇄
