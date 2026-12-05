@@ -9,7 +9,8 @@ import * as THREE from 'three';
 
 export type CameraMode = 'iso' | 'third';
 
-const KEY = 'rek.camera';
+// v2: the camera sits closer by default (Torchlight-style), so old saved zooms are dropped.
+const KEY = 'rek.camera.v2';
 interface Saved {
   mode: CameraMode;
   isoZoom: number;
@@ -19,9 +20,9 @@ interface Saved {
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Saved>;
-    return { mode: s.mode === 'third' ? 'third' : 'iso', isoZoom: s.isoZoom ?? 1.45, thirdZoom: s.thirdZoom ?? 7 };
+    return { mode: s.mode === 'third' ? 'third' : 'iso', isoZoom: s.isoZoom ?? 0.72, thirdZoom: s.thirdZoom ?? 6 };
   } catch {
-    return { mode: 'iso', isoZoom: 1.45, thirdZoom: 7 };
+    return { mode: 'iso', isoZoom: 0.72, thirdZoom: 6 };
   }
 }
 
@@ -115,7 +116,7 @@ export class CameraRig {
   }
 
   zoomBy(f: number): void {
-    if (this.mode === 'iso') this.isoZoom = Math.max(0.55, Math.min(2.8, this.isoZoom * f));
+    if (this.mode === 'iso') this.isoZoom = Math.max(0.45, Math.min(2.4, this.isoZoom * f));
     else this.thirdZoom = Math.max(3, Math.min(14, this.thirdZoom * f));
     this.save();
   }

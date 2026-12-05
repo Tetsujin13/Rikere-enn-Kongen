@@ -11,6 +11,10 @@ import { PostFX } from './post';
 
 export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
   await loadAssets();
+  // #galleri-helter:idle:rx,ry,rz tries another weapon grip on everyone.
+  const grip = location.hash.split(':')[2];
+  if (grip) (window as unknown as { __REK_GRIP__?: number[] }).__REK_GRIP__ = grip.split(',').map(Number);
+
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0d0a08);
   scene.add(new THREE.HemisphereLight(0xa9b4d6, 0x2a1d14, 0.7));
@@ -51,6 +55,15 @@ export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
   const vault = createVault();
   vault.root.position.set(12, 0, -1.4);
   scene.add(vault.root);
+  // #galleri-helter[:move]: a close look at the heroes only, optionally holding one move.
+  const focus = location.hash.includes('helter');
+  const fixed = location.hash.split(':')[1];
+  if (focus) {
+    camera.position.set(5.6, 3.0, 10.8);
+    camera.lookAt(5.6, 0.8, 3.2);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    for (const m of monsters) m.root.visible = false;
+  }
   const post = new PostFX(gl, scene, camera);
   gl.setSize(innerWidth, innerHeight, false);
   post.setSize(innerWidth, innerHeight);
@@ -63,7 +76,7 @@ export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
     last = now;
     if (now > next) {
       next = now + 1600;
-      const move = moves[step++ % moves.length]!;
+      const move = (fixed as (typeof moves)[number] | undefined) ?? moves[step++ % moves.length]!;
       for (const a of [...heroes.map((h) => h.actor), ...monsters.map((m) => m.actor)]) {
         if (!a) continue;
         if (move === 'idle' || move === 'run') a.loop(move);

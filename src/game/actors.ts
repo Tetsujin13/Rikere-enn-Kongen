@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { ClassId, MonsterId } from '../core/types';
 import { clip, clonePiece } from './assets';
 import { graphics } from './post';
+import { createHumanHero, createHumanMonster } from './humans';
 
 export type Base = 'Knight' | 'Barbarian' | 'Mage' | 'Rogue' | 'Rogue_Hooded' | 'Skeleton_Warrior' | 'Skeleton_Mage' | 'Skeleton_Rogue' | 'Skeleton_Minion';
 /** How the character fights, which picks its clips. */
@@ -193,6 +194,9 @@ function makeActor(look: Look): Actor | null {
   }
 
   const mixer = new THREE.AnimationMixer(model);
+  // Less of a big-headed toy: KayKit heads are drawn smaller (re-applied after each animation step).
+  const headBone = bones.get('head') ?? bones.get('Head');
+  const headScale = look.base.startsWith('Skeleton') ? 0.74 : 0.8;
   const set = CLIPS[look.style];
   const skeleton = look.base.startsWith('Skeleton');
   const names: Record<string, string> = {
@@ -277,6 +281,7 @@ function makeActor(look: Look): Actor | null {
     update(dt) {
       time += dt;
       mixer.update(dt);
+      headBone?.scale.setScalar(headScale);
     },
     dispose() {
       mixer.stopAllAction();
@@ -288,10 +293,13 @@ function makeActor(look: Look): Actor | null {
 }
 
 export function createHeroActor(classId: ClassId): Actor | null {
-  return makeActor(HERO_LOOKS[classId]);
+  // Grown-up heroes when their models are in; KayKit adventurers otherwise.
+  return createHumanHero(classId) ?? makeActor(HERO_LOOKS[classId]);
 }
 
 export function createMonsterActor(type: MonsterId): Actor | null {
+  const human = createHumanMonster(type);
+  if (human) return human;
   const look = MONSTER_LOOKS[type];
   return look ? makeActor(look) : null;
 }

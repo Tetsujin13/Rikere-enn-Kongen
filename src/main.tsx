@@ -12,5 +12,5 @@ void loadAssets();
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const gl = RaidRenderer.createGL(canvas);
 const root = document.getElementById('ui') as HTMLDivElement;
-if (location.hash === '#galleri') void import('./game/gallery').then((g) => g.runGallery(gl));
+if (location.hash.startsWith('#galleri')) void import('./game/gallery').then((g) => g.runGallery(gl));
 else createRoot(root).render(<App gl={gl} canvas={canvas} />);

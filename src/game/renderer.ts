@@ -114,7 +114,7 @@ export class RaidRenderer {
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
     gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.05;
+    gl.toneMappingExposure = 1.15;
     return gl;
   }
 
@@ -128,8 +128,8 @@ export class RaidRenderer {
     this.scene.fog = assets.ready ? new THREE.Fog(0x6a4a46, 34, 110) : new THREE.Fog(0x0d0a08, 16, 32);
 
     // Dim, cool fill: the torches and the hero's light do the warm work.
-    this.scene.add(new THREE.HemisphereLight(0xa9b4d6, 0x2a1d14, assets.ready ? 0.55 : 1.1));
-    this.sun = new THREE.DirectionalLight(0xffe2c0, assets.ready ? 1.1 : 2.2);
+    this.scene.add(new THREE.HemisphereLight(0x8f9cc4, 0x22170f, assets.ready ? 0.45 : 1.1));
+    this.sun = new THREE.DirectionalLight(0xffd2a8, assets.ready ? 0.75 : 2.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
@@ -153,10 +153,10 @@ export class RaidRenderer {
       this.sky = skyDome();
       this.scene.add(this.environment.group, this.sky);
     }
-    this.torchLights = new TorchLights(this.scene, 8, 5.5, 9);
+    this.torchLights = new TorchLights(this.scene, 10, 8, 10);
     this.torchLights.setLevel(level);
     // Torchlight's trick: a warm light that walks with the hero.
-    this.heroLight = new THREE.PointLight(0xffd6a8, 3.4, 9.5, 1.25);
+    this.heroLight = new THREE.PointLight(0xffd3a0, 5, 11, 1.3);
     this.scene.add(this.heroLight);
     this.scene.add(this.dust.points);
     this.post = new PostFX(gl, this.scene, this.camera);
