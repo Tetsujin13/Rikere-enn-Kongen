@@ -145,6 +145,16 @@ class Sfx {
         case 'bossPattern':
           this.tone('roar', 'sawtooth', 110, 70, 0.4, 0.35, 0.3);
           break;
+        case 'secretOpened':
+          this.noise('gate', 0.9, 0.7, 220);
+          this.tone('bell', 'triangle', 660, 990, 0.35, 0.25);
+          break;
+        case 'heroFell':
+          this.noise('slam', 0.35, 0.8, 260);
+          break;
+        case 'stairs':
+          this.noise('step', 0.25, 0.25, 500);
+          break;
         case 'chestOpened':
         case 'vaultOpened':
           this.fanfare();

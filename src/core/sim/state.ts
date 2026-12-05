@@ -106,6 +106,8 @@ export interface HeroState {
   potionCooldown: number;
   slowTicks: number;
   rootTicks: number;
+  /** Stairs are ignored until this tick (so you don't bounce straight back). */
+  portalLock: number;
 }
 
 /** A pet, totem or summoned helper. */
@@ -324,6 +326,9 @@ export type SimEventBody =
   | { type: 'bossOnly' }
   | { type: 'heroRespawned' }
   | { type: 'roomEntered'; room: number }
+  | { type: 'stairs'; floor: number; down: boolean }
+  | { type: 'heroFell'; floor: number }
+  | { type: 'secretOpened'; index: number }
   | { type: 'won' }
   | { type: 'lost' };
 
@@ -332,6 +337,7 @@ const PERSONAL = new Set<SimEventBody['type']>([
   'swing', 'skill', 'ability', 'heroBlink', 'swapStarted', 'swapped', 'swapInterrupted', 'noKraft', 'crit', 'targetChanged',
   'castStart', 'castDone', 'castInterrupted', 'castPushed', 'avoided', 'blocked', 'glancing', 'outOfRange', 'noTarget', 'notReady',
   'spellHit', 'formChanged', 'absorbed', 'dash', 'potion', 'heroHit', 'heroRooted', 'heroDied', 'heroRespawned', 'roomEntered',
+  'stairs', 'heroFell',
 ]);
 
 /**

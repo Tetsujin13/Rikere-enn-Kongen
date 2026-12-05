@@ -3643,3 +3643,45 @@ button:disabled {
 .forge-fx {
   color: #ffd27a;
 }
+
+/* Stairs and trap doors: a short cut to black between floors. */
+.floor-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Editor: one floor at a time (tower, castle, cellar). */
+.ed-floors {
+  display: flex;
+  gap: 4px;
+  margin-right: 8px;
+}
+.ed-floors button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 42px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.75;
+}
+.ed-floors button.on {
+  opacity: 1;
+  border-color: var(--gold);
+  color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold) inset;
+}
+.ed-floors small {
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(242, 193, 78, 0.2);
+}
+.ed-floor-icon {
+  font-size: 16px;
+}

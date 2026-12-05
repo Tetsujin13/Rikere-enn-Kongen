@@ -336,7 +336,9 @@ export type TrapBehaviour =
   | { kind: 'arrow'; every: number; projectileSpeed: number; range: number }
   | { kind: 'beartrap'; root: number; rearm: number }
   | { kind: 'barrel'; fuse: number; blastRadius: number }
-  | { kind: 'chest'; gold: number; reach: number };
+  | { kind: 'chest'; gold: number; reach: number }
+  /** Falls to the floor below (fraction of max life lost on landing); just a nasty drop if there is nothing below. */
+  | { kind: 'trapdoor'; fallDamage: number; rearm: number };
 
 export interface TrapDef {
   name: string;
@@ -421,6 +423,15 @@ export const TRAPS: Record<TrapId, TrapDef> = {
     buildPoints: 2,
     unlockGold: 200,
     behaviour: { kind: 'barrel', fuse: 0.5, blastRadius: 2.2 },
+  },
+  trapdoor: {
+    name: 'Fanghull',
+    description: 'En lumsk luke i gulvet. Den som tråkker på den, faller ned til etasjen under (eller ned i et hull).',
+    damage: 6,
+    blocks: false,
+    buildPoints: 2,
+    unlockGold: 250,
+    behaviour: { kind: 'trapdoor', fallDamage: 0.12, rearm: 5 },
   },
   bonus_chest: {
     name: 'Bonuskiste',

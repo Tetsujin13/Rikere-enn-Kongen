@@ -271,6 +271,18 @@ export class Hud {
           if (m) this.float(m.x, m.y - 1, 'Full helse igjen!', 'boss');
           break;
         }
+        case 'stairs':
+          this.flash(e.floor < 0 ? 'Ned i kjelleren …' : e.floor > 0 ? 'Opp i tårnet!' : e.down ? 'Ned i slottet igjen' : 'Opp i slottet igjen', 1800);
+          break;
+        case 'heroFell':
+          this.flash(e.floor < 0 ? 'Au! Du falt gjennom et fanghull og ned i kjelleren!' : 'Au! Du falt gjennom et fanghull!', 2600);
+          break;
+        case 'secretOpened': {
+          const d = sim.map.secretDoors[e.index];
+          const p = d?.tiles[0];
+          if (p) this.float(p.x + 0.5, p.y, 'En hemmelig dør!', 'gold');
+          break;
+        }
         case 'merchantMet':
           if (sim.merchant) this.float(sim.merchant.x, sim.merchant.y - 0.8, 'Gubben Gnom: «Psst! Kom innom etter raidet.»', 'gold');
           break;

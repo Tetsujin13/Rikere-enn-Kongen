@@ -24,7 +24,17 @@ export type RoomTemplateId =
   | 'lava_court'
   | 'great_hall'
   | 'pit_arena'
-  | 'cathedral';
+  | 'cathedral'
+  // Floors: stairs to the cellar and the tower, and hidden rooms.
+  | 'spiral_down'
+  | 'spiral_up'
+  | 'cellar_stairs'
+  | 'secret_room';
+
+/** Floors of a castle: the cellar, the castle floor and the tower. */
+export const FLOORS = [-1, 0, 1] as const;
+export type FloorId = (typeof FLOORS)[number];
+export const FLOOR_NAMES: Record<FloorId, string> = { [-1]: 'Kjelleren', 0: 'Slottet', 1: 'Tårnet' };
 
 export type MonsterId =
   | 'snotling'
@@ -53,6 +63,8 @@ export type TrapId =
   | 'arrow_trap'
   | 'bear_trap'
   | 'powder_barrel'
+  /** Hidden hatch: whoever steps on it falls to the floor below. */
+  | 'trapdoor'
   /** Bonus chest: sealed while an elite monster in the same room is alive. */
   | 'bonus_chest';
 
@@ -90,6 +102,8 @@ export interface RoomInstance {
   /** Top-left cell of the room's footprint on the macro grid, after rotation. */
   cell: TilePos;
   rotation: Rotation;
+  /** Which floor the room is on (stairs also fill the same cell one floor up or down). Default 0. */
+  floor?: number;
   /** Tile coordinates are local to the template, before rotation. */
   placements: Placement[];
 }

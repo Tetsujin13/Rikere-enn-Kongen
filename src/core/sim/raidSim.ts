@@ -120,6 +120,9 @@ export class RaidSim {
   nextAllyId = 1;
   /** The wandering merchant, if he's visiting this castle. */
   merchant: { x: number; y: number; met: boolean } | null = null;
+  /** Stair mouths by tile, and the secret doors (with how long someone has pushed on each). */
+  private readonly portalAt = new Map<number, CastleMap['portals'][number]>();
+  readonly secrets: { tiles: number[]; open: boolean; push: number }[] = [];
   /** Every hero in the raid; index 0 leads the group. */
   heroes: HeroState[] = [];
   /**
@@ -259,6 +262,8 @@ export class RaidSim {
       this.merchant = { x: at.x, y: at.y, met: false };
     }
 
+    for (const p of this.map.portals) this.portalAt.set(p.tile, p);
+    for (const d of this.map.secretDoors) this.secrets.push({ tiles: d.tiles.map((p) => p.y * width + p.x), open: false, push: 0 });
     this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
     for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
     this.flows = this.heroes.map(() => new Int32Array(width * height).fill(-1));
@@ -284,6 +289,8 @@ export class RaidSim {
     const inputs: readonly TickInput[] = Array.isArray(input) ? input : [input as TickInput];
     this.tick++;
     for (let i = 0; i < this.heroes.length; i++) this.withHero(i, () => stepHero(this, inputs[i] ?? NO_INPUT, events), events);
+    this.takeStairs(events);
+    this.pushSecrets(events);
     stepAllies(this, events);
     stepDots(this, events);
     this.refreshFlow();
@@ -351,6 +358,7 @@ export class RaidSim {
       potionCooldown: 0,
       slowTicks: 0,
       rootTicks: 0,
+      portalLock: 0,
     };
   }
 
@@ -586,6 +594,64 @@ export class RaidSim {
 
   roomAt(x: number, y: number): number {
     return this.map.roomOf[Math.floor(y) * this.map.width + Math.floor(x)] ?? -1;
+  }
+
+  // ---------------------------------------------------------- floors
+
+  /** Heroes standing on a stair mouth come out on the other floor. */
+  private takeStairs(events: SimEvent[]): void {
+    if (this.portalAt.size === 0) return;
+    const w = this.map.width;
+    for (const h of this.heroes) {
+      if (h.dead || h.dashTicks !== 0 || this.tick < h.portalLock) continue;
+      const p = this.portalAt.get(Math.floor(h.y) * w + Math.floor(h.x));
+      if (!p) continue;
+      this.withHero(h.id, () => {
+        this.moveHeroTo(h, p.to.x, p.to.y);
+        events.push({ type: 'stairs', floor: p.toFloor, down: p.toFloor < p.from });
+      }, events);
+    }
+  }
+
+  /**
+   * Moves a hero to another floor (stairs, trap doors): its pets come along,
+   * a cast is lost, and stairs wait a moment before working again.
+   */
+  moveHeroTo(h: HeroState, x: number, y: number): void {
+    const dx = x - h.x;
+    const dy = y - h.y;
+    h.x = x;
+    h.y = y;
+    h.cast = null;
+    h.charge = null;
+    h.portalLock = this.tick + ticks(0.6);
+    for (const a of this.allies) {
+      if (a.owner !== h.id) continue;
+      a.x += dx;
+      a.y += dy;
+      if (circleHitsWall(this.grid, a.x, a.y, 0.2)) {
+        a.x = x;
+        a.y = y;
+      }
+    }
+  }
+
+  /** A hero leaning on a cracked wall for half a second finds the secret door behind it. */
+  private pushSecrets(events: SimEvent[]): void {
+    const w = this.map.width;
+    this.secrets.forEach((d, index) => {
+      if (d.open) return;
+      const near = this.heroes.some((h) => !h.dead && d.tiles.some((i) => (h.x - (i % w) - 0.5) ** 2 + (h.y - Math.floor(i / w) - 0.5) ** 2 < 1.25 * 1.25));
+      d.push = near ? d.push + 1 : 0;
+      if (d.push < ticks(0.5)) return;
+      d.open = true;
+      for (const i of d.tiles) {
+        this.baseWalk[i] = 1;
+        this.grid.walk[i] = 1;
+        this.grid.sight[i] = 1;
+      }
+      events.push({ type: 'secretOpened', index });
+    });
   }
 
   // ---------------------------------------------------------- damage & helpers

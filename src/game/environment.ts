@@ -5,12 +5,15 @@
 
 import * as THREE from 'three';
 import { addGrime } from './surface';
-import { Tile, type CastleMap } from '../core/castleMap';
+import { floorAt, Tile, type CastleMap } from '../core/castleMap';
 import { CELL_TILES } from '../core/rooms';
 import { pieceParts } from './assets';
 
 const ROCK = new THREE.MeshStandardMaterial({ color: 0x6a5a4c, roughness: 0.95, flatShading: true });
 const EARTH = new THREE.MeshStandardMaterial({ color: 0x46502a, roughness: 1 });
+/** The cellar is cut into wet bedrock; the tower stands on slate roofs. */
+const BEDROCK = new THREE.MeshStandardMaterial({ color: 0x1d1814, roughness: 1, flatShading: true });
+const SLATE = new THREE.MeshStandardMaterial({ color: 0x3b3a44, roughness: 0.8 });
 addGrime(ROCK, { grime: 0.5, bump: 1.1, tone: 0.8, damp: 0.2 });
 addGrime(EARTH, { grime: 0.7, bump: 0.9, tone: 0.85, damp: 0.1 });
 
@@ -105,9 +108,13 @@ export function buildEnvironment(map: CastleMap): Environment {
     cells.add(`${Math.floor(x / CELL_TILES)},${Math.floor(y / CELL_TILES)}`);
   }
 
-  // Rock under every cell.
+  const floorOf = (x: number) => floorAt(map, x).floor;
+  // Cells with a stair well going down: no rock there, or it would fill the well.
+  const wells = new Set(map.stairs.filter((s) => s.descends).map((s) => `${Math.floor(s.mouth.x / CELL_TILES)},${Math.floor(s.mouth.y / CELL_TILES)}`));
+  // Rock under every cell of the castle floor (the cellar is inside it, the tower above it).
   for (const key of cells) {
     const [cx, cy] = key.split(',').map(Number) as [number, number];
+    if (floorOf(cx * CELL_TILES) !== 0 || wells.has(key)) continue;
     const depth = 10 + hash(cx, cy) * 8;
     const rock = new THREE.Mesh(rockGeometry(cx * 7 + cy, CELL_TILES * 0.74, depth), ROCK);
     rock.position.set(cx * CELL_TILES + CELL_TILES / 2, -0.62 - depth / 2, cy * CELL_TILES + CELL_TILES / 2);
@@ -117,12 +124,17 @@ export function buildEnvironment(map: CastleMap): Environment {
   }
   // Grassy ground level with the floor wherever there is no room, and darkness down the pits.
   const ground: number[] = [];
+  const bedrock: number[] = [];
+  const slate: number[] = [];
   const holes: number[] = [];
   for (let i = 0; i < map.tiles.length; i++) {
     const x = i % map.width;
     const y = Math.floor(i / map.width);
     if (!cells.has(`${Math.floor(x / CELL_TILES)},${Math.floor(y / CELL_TILES)}`)) continue;
-    if (map.tiles[i] === Tile.Wall) ground.push(i);
+    if (map.tiles[i] === Tile.Wall) {
+      const f = floorOf(x);
+      (f < 0 ? bedrock : f > 0 ? slate : ground).push(i);
+    }
     if (map.tiles[i] === Tile.Pit) holes.push(i);
   }
   const m4 = new THREE.Matrix4();
@@ -135,6 +147,16 @@ export function buildEnvironment(map: CastleMap): Environment {
     });
     earth.receiveShadow = true;
     group.add(earth);
+  }
+  for (const [list, mat, top] of [
+    [bedrock, BEDROCK, 0.35],
+    [slate, SLATE, -0.15],
+  ] as const) {
+    if (!list.length) continue;
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.6, 1), mat, list.length);
+    list.forEach((i, k) => mesh.setMatrixAt(k, m4.makeTranslation((i % map.width) + 0.5, top - 0.3 - hash(i, 5) * 0.08, Math.floor(i / map.width) + 0.5)));
+    mesh.receiveShadow = true;
+    group.add(mesh);
   }
   if (holes.length) {
     const dark = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x050307 }), holes.length);
@@ -163,7 +185,7 @@ export function buildEnvironment(map: CastleMap): Environment {
   for (let y = 1; y < map.height - 1; y += 3) {
     for (let x = 1; x < map.width - 1; x += 3) {
       const cell = `${Math.floor(x / CELL_TILES)},${Math.floor(y / CELL_TILES)}`;
-      if (!cells.has(cell) || map.tiles[y * map.width + x] !== Tile.Wall || floorNear(x, y, 2)) continue;
+      if (!cells.has(cell) || map.tiles[y * map.width + x] !== Tile.Wall || floorNear(x, y, 2) || floorOf(x) !== 0) continue;
       const h = hash(x, y, 11);
       const jx = x + 0.5 + (hash(x, y, 12) - 0.5) * 1.6;
       const jy = y + 0.5 + (hash(x, y, 13) - 0.5) * 1.6;

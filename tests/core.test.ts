@@ -66,9 +66,9 @@ describe('castle map', () => {
     const map = buildCastleMap(DEMO_CASTLE);
     expect(map.errors).toEqual([]);
     expect(map.monsters.length).toBeGreaterThanOrEqual(30);
-    expect(map.monsters.filter((m) => m.elite)).toHaveLength(2);
+    expect(map.monsters.filter((m) => m.elite)).toHaveLength(3);
     expect(map.traps.length).toBeGreaterThanOrEqual(20);
-    expect(map.links.length).toBe(14);
+    expect(map.links.length).toBe(22);
   });
 
   it('uses every room template, monster and trap in the demo castle', () => {
@@ -80,8 +80,9 @@ describe('castle map', () => {
     expect(new Set(map.traps.map((t) => t.type)).size).toBe(Object.keys(TRAPS).length);
   });
 
-  it('has 19 room templates (7 boss rooms) with valid sizes and doors on their edges', () => {
-    expect(ROOM_TEMPLATE_LIST).toHaveLength(19);
+  it('has 23 room templates (7 boss rooms, 3 stairs, a secret room) with valid sizes and doors on their edges', () => {
+    expect(ROOM_TEMPLATE_LIST).toHaveLength(23);
+    expect(ROOM_TEMPLATE_LIST.filter((t) => t.stairs)).toHaveLength(3);
     expect(ROOM_TEMPLATE_LIST.filter((t) => t.boss)).toHaveLength(7);
     for (const t of ROOM_TEMPLATE_LIST) {
       expect(t.rows).toHaveLength(t.cellsH * CELL_TILES);

@@ -4,6 +4,10 @@
 // elite troll guarding a bonus chest), the Pillar hall, and an eastern loop
 // through Dining hall, Corner, Maze and a second Hall (an elite archer
 // guarding another bonus chest) into the Longhall.
+// Below the hall a spiral stair leads to the cellar: a corridor, a crypt-like
+// pillar hall and a secret room behind a cracked wall (with a trap door from
+// the pillar hall above dropping right into it). Off the longhall a tower
+// stair climbs to an arena with an elite troll and a chest.
 // Placement tiles are local to each room template (before rotation).
 
 import type { BossId, Castle, MonsterId, Placement, Rotation, TrapId } from '../types';
@@ -23,7 +27,7 @@ const trap = (type: TrapId, x: number, y: number, rotation: Rotation = 0): Place
 const sleepy = [mon('snotling', 3, 2), mon('snotling', 9, 10), mon('snotling', 6, 6)];
 
 // Drawn on the 13-tile design grid, then moved to the game grid.
-export const DEMO_CASTLE: Castle = migrateCastle({
+const BASE: Castle = migrateCastle({
   schemaVersion: 1,
   id: 'demo-proveborgen',
   ownerId: null,
@@ -152,6 +156,20 @@ export const DEMO_CASTLE: Castle = migrateCastle({
     schema: 3,
   },
 });
+
+/** The cellar and the tower (drawn on the game grid). */
+const FLOOR_ROOMS: Castle['rooms'] = [
+  { id: 'vindeltrapp', template: 'spiral_down', cell: { x: 0, y: 3 }, rotation: 0, placements: [mon('snotling', 6, 8)] },
+  { id: 'kjellergang', template: 'corridor', cell: { x: 0, y: 2 }, rotation: 0, floor: -1, placements: [mon('snotling', 12, 7), mon('snotling', 13, 17), trap('spikes', 12, 12), trap('spikes', 13, 13)] },
+  { id: 'kjellerhall', template: 'pillarhall', cell: { x: 0, y: 4 }, rotation: 0, floor: -1, placements: [mon('shield_guard', 8, 10), mon('bomb_beetle', 16, 14), mon('skeleton_archer', 18, 7), trap('slime', 10, 13)] },
+  { id: 'hemmelig', template: 'secret_room', cell: { x: 0, y: 1 }, rotation: 0, floor: -1, placements: [trap('bonus_chest', 10, 10), mon('mimic', 15, 15)] },
+  { id: 'kjellertrapp', template: 'cellar_stairs', cell: { x: 1, y: 0 }, rotation: 180, placements: [mon('snotling', 8, 6)] },
+  { id: 'vinkjeller', template: 'corner', cell: { x: 2, y: 0 }, rotation: 90, floor: -1, placements: [mon('snotling', 12, 12), mon('skeleton_archer', 13, 13), trap('bear_trap', 12, 15)] },
+  { id: 'taarntrapp', template: 'spiral_up', cell: { x: 2, y: 2 }, rotation: 0, placements: [] },
+  { id: 'taarnarena', template: 'arena', cell: { x: 3, y: 2 }, rotation: 0, floor: 1, placements: [mon('troll', 12, 9, true), mon('fire_imp', 8, 10), mon('fire_imp', 16, 15), trap('bonus_chest', 16, 8)] },
+];
+
+export const DEMO_CASTLE: Castle = { ...BASE, rooms: [...BASE.rooms.map((r) => (r.id === 'soylesal' ? { ...r, placements: [...r.placements, trap('trapdoor', 8, 12)] } : r)), ...FLOOR_ROOMS] };
 
 /** The demo castle with another final boss in the treasure room. */
 export function demoCastleWithBoss(boss: BossId): Castle {

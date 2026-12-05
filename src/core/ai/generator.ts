@@ -51,7 +51,12 @@ interface Placed {
   entry: DoorDef | null;
   /** On the way to the treasure (false = side branch). */
   main: boolean;
+  /** A hidden room (the bot never finds it). */
+  secret?: boolean;
 }
+
+/** Stairs and secret rooms are laid out on their own, after the main path. */
+const FLOOR_TEMPLATES = new Set<RoomTemplateId>(['spiral_down', 'spiral_up', 'cellar_stairs', 'secret_room']);
 
 export interface AiCastleOptions {
   seed: number;
@@ -141,7 +146,7 @@ function layout(rng: Rng, mainRooms: number, branches: number, personality: Pers
     const boss = ROOM_TEMPLATES[t].boss;
     return boss ? (bossWeights[boss.size] ?? 1) : (personality.roomWeights[t] ?? 1);
   };
-  const middle = (t: RoomTemplateId) => t !== 'entrance' && !isBossRoom(t);
+  const middle = (t: RoomTemplateId) => t !== 'entrance' && !isBossRoom(t) && !FLOOR_TEMPLATES.has(t);
 
   // Entrance on the bottom row, door facing north.
   const entranceShape = SHAPES.find((s) => s.template === 'entrance' && s.rotation === 0) as Shape;
@@ -201,6 +206,102 @@ function layout(rng: Rng, mainRooms: number, branches: number, personality: Pers
   }
   return placed;
 }
+
+// ------------------------------------------------------------ floors
+
+/** Free ports of a placed room on its own floor: (cell beyond, side). */
+function freePorts(p: Placed, taken: Set<string>): Port[] {
+  return p.shape.ports.filter((port) => port.door !== p.entry && inGrid(beyond(p.room.cell, port)) && !taken.has(cellKey(beyond(p.room.cell, port).x, beyond(p.room.cell, port).y)));
+}
+
+/** The far end of a stair: its doors as ports, rotated like the room. */
+function stairPorts(template: RoomTemplateId, rotation: Rotation): Port[] {
+  const t = ROOM_TEMPLATES[template];
+  return (t.stairs?.doors ?? []).map((door) => {
+    const local = door.side === 'N' ? { x: door.seg, y: 0 } : door.side === 'S' ? { x: door.seg, y: t.cellsH - 1 } : door.side === 'W' ? { x: 0, y: door.seg } : { x: t.cellsW - 1, y: door.seg };
+    return { cell: rotateLocal(local, rotation, t.cellsW, t.cellsH), side: rotateSide(door.side, rotation), door };
+  });
+}
+
+/**
+ * Bigger AI castles hide a secret room off a side door, and go down into a
+ * cellar (or up into a tower) by a stair, with a few rooms there.
+ */
+function extendFloors(rng: Rng, placed: Placed[], roomsLeft: number, level: number, weightOf: (t: RoomTemplateId) => number): void {
+  const taken = new Map<number, Set<string>>([[0, new Set(placed.flatMap((p) => shapeCells(p.shape, p.room.cell).map((c) => cellKey(c.x, c.y))))]]);
+  const takenOn = (f: number) => taken.get(f) ?? (taken.set(f, new Set()), taken.get(f)!);
+  const middle = (t: RoomTemplateId) => t !== 'entrance' && !isBossRoom(t) && !FLOOR_TEMPLATES.has(t);
+  const spotsOn = (f: number) =>
+    placed
+      .filter((p) => (p.room.floor ?? 0) === f && !p.secret && p.room.template !== 'entrance' && !isBossRoom(p.room.template) && !ROOM_TEMPLATES[p.room.template].stairs)
+      .flatMap((p) => freePorts(p, takenOn(f)).map((port) => ({ from: p, port })));
+  const add = (p: Placed) => {
+    placed.push(p);
+    const f = p.room.floor ?? 0;
+    for (const c of shapeCells(p.shape, p.room.cell)) takenOn(f).add(cellKey(c.x, c.y));
+    const st = ROOM_TEMPLATES[p.room.template].stairs;
+    if (st) for (const c of shapeCells(p.shape, p.room.cell)) takenOn(f + st.dir).add(cellKey(c.x, c.y));
+    roomsLeft--;
+  };
+
+  // A cellar below (or a tower above) reached by stairs, with a short run of rooms.
+  const goTo = (dir: -1 | 1) => {
+    const stairsIds: RoomTemplateId[] = dir < 0 ? ['spiral_down', 'cellar_stairs'] : ['spiral_up'];
+    const spots = spotsOn(0);
+    for (let tries = 0; tries < 6 && spots.length > 0; tries++) {
+      const spot = spots.splice(Math.floor(rng.next() * spots.length), 1)[0]!;
+      const target = beyond(spot.from.room.cell, spot.port);
+      const options = candidates(target, OPPOSITE[spot.port.side], takenOn(0), (t) => stairsIds.includes(t)).filter((o) => fits(o.shape, o.anchor, takenOn(dir)));
+      const pick = options[Math.floor(rng.next() * options.length)];
+      if (!pick) continue;
+      const stair: Placed = { room: { id: `r${placed.length}`, template: pick.shape.template, cell: pick.anchor, rotation: pick.shape.rotation, placements: [] }, shape: pick.shape, entry: pick.entry.door, main: false };
+      add(stair);
+      // Rooms on the other floor, chained from the stair's far doors.
+      let from = { cell: pick.anchor, ports: stairPorts(pick.shape.template, pick.shape.rotation) };
+      const want = Math.min(roomsLeft, 1 + Math.floor(rng.next() * 3));
+      for (let k = 0; k < want; k++) {
+        const exits = from.ports.filter((port) => inGrid(beyond(from.cell, port)) && !takenOn(dir).has(cellKey(beyond(from.cell, port).x, beyond(from.cell, port).y)));
+        const exit = exits[Math.floor(rng.next() * exits.length)];
+        if (!exit) break;
+        const opts2 = candidates(beyond(from.cell, exit), OPPOSITE[exit.side], takenOn(dir), middle);
+        const room = pickWeighted(rng, opts2, (o) => weightOf(o.shape.template) * (o.shape.w * o.shape.h === 1 ? 1.5 : 0.6));
+        if (!room) break;
+        const pl: Placed = { room: { id: `r${placed.length}`, template: room.shape.template, cell: room.anchor, rotation: room.shape.rotation, placements: [], floor: dir }, shape: room.shape, entry: room.entry.door, main: false };
+        add(pl);
+        from = { cell: room.anchor, ports: room.shape.ports.filter((p) => p !== room.entry) };
+      }
+      return;
+    }
+  };
+
+  // A secret room off a free side door, on any floor.
+  if (level >= 3 && roomsLeft >= 1 && rng.next() < 0.75) {
+    const spots = [...spotsOn(0), ...spotsOn(-1), ...spotsOn(1)];
+    const spot = spots[Math.floor(rng.next() * spots.length)];
+    if (spot) {
+      const f = spot.from.room.floor ?? 0;
+      const target = beyond(spot.from.room.cell, spot.port);
+      const opts = candidates(target, OPPOSITE[spot.port.side], takenOn(f), (t) => t === 'secret_room');
+      const pick = opts[0];
+      if (pick)
+        add({
+          room: { id: `r${placed.length}`, template: 'secret_room', cell: pick.anchor, rotation: pick.shape.rotation, placements: [], ...(f !== 0 ? { floor: f } : {}) },
+          shape: pick.shape,
+          entry: pick.entry.door,
+          main: false,
+          secret: true,
+        });
+    }
+  }
+
+  if (level >= 4 && roomsLeft >= 2 && rng.next() < 0.65) goTo(-1);
+  if (level >= 6 && roomsLeft >= 2 && rng.next() < 0.45) goTo(1);
+}
+
+/** Trap doors in rooms that have a room below them: a shortcut into trouble. */
+const TRAPDOOR: Encounter = { name: 'Fanghull', items: [{ kind: 'trap', type: 'trapdoor', count: 1, where: 'mid', optional: true }] };
+/** The reward behind the cracked wall. */
+const SECRET_LOOT: Encounter = { name: 'Skjult skatt', items: [{ kind: 'trap', type: 'bonus_chest', count: 1, where: 'back', optional: true }] };
 
 // ------------------------------------------------------------ filling
 
@@ -329,12 +430,15 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
   const limits = heartLimits(level);
   const shape = LEVEL_SHAPE[level - 1]!;
   const mainRooms = Math.min(shape.main + 1, limits.maxRooms - 1); // + treasure
-  const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);
+  // Keep a few rooms for a secret room, a cellar or a tower.
+  const reserve = level >= 6 ? 4 : level >= 4 ? 3 : level >= 3 ? 1 : 0;
+  const branches = Math.max(0, Math.min(shape.branches, limits.maxRooms - 1 - mainRooms - reserve));
 
   for (let attempt = 0; attempt < 60; attempt++) {
     const rng = createRng(hashString(`ai-layout:${opts.seed}:${level}:${attemptSeed}:${attempt}`));
     const placed = layout(rng, mainRooms, branches, personality, level);
     if (!placed) continue;
+    extendFloors(rng, placed, limits.maxRooms - placed.length, level, (t) => personality.roomWeights[t] ?? 1);
     let counter = 0;
     const nextId = () => `a${(counter++).toString(36)}`;
 
@@ -348,7 +452,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
     // Elite guards + bonus chests: in side branches if there are any, else main rooms. More of them higher up.
     if (level >= 2) {
       const eliteCount = 1 + Math.floor((level - 2) / 3);
-      const spots = [...placed.filter((p) => !p.main), ...placed.filter((p) => p.main && p.room.template !== 'entrance' && !isBossRoom(p.room.template)).reverse()];
+      const spots = [...placed.filter((p) => !p.main && !p.secret && !ROOM_TEMPLATES[p.room.template].stairs), ...placed.filter((p) => p.main && p.room.template !== 'entrance' && !isBossRoom(p.room.template)).reverse()];
       for (let k = 0; k < eliteCount && k < spots.length; k++) {
         const branch = spots[k]!;
         const elites = personality.elites.filter((e) => spent + encounterCost(e) <= budget * (0.3 + 0.15 * (k + 1)));
@@ -385,6 +489,15 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
         if (isBossRoom(p.room.template)) break;
       }
     });
+    // Secrets hold a chest; rooms above a cellar room may hide a trap door.
+    for (const p of placed) {
+      const extra = p.secret ? SECRET_LOOT : (p.room.floor ?? 0) > -1 && !p.secret && p.room.template !== 'entrance' && !isBossRoom(p.room.template) && !ROOM_TEMPLATES[p.room.template].stairs && placed.some((q) => (q.room.floor ?? 0) === (p.room.floor ?? 0) - 1 && q.room.cell.x === p.room.cell.x && q.room.cell.y === p.room.cell.y && !q.secret) ? TRAPDOOR : null;
+      if (!extra || spent + encounterCost(extra) > limits.buildPoints) continue;
+      const added = placeEncounter(rng, p, extra, nextId);
+      if (!added) continue;
+      p.room.placements.push(...added);
+      spent += added.reduce((sum, pl) => sum + placementCost(pl), 0);
+    }
     // Leftover points: spikes and snotlings where they fit, so no castle feels empty.
     for (const p of [1, 2, 3].flatMap(() => placed.filter((x) => x.room.template !== 'entrance'))) {
       if (spent >= budget - 1) break;

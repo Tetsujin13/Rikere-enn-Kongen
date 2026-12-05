@@ -12,7 +12,9 @@ import { CameraRig } from './cameraRig';
 import { disposeTree } from './dispose';
 import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
-import { buildLevel, TorchLights } from './level';
+import { buildLevel, levelSecretDoors, TorchLights } from './level';
+import { floorAt } from '../core/castleMap';
+import type { SecretDoorView } from './stairs';
 import { PartyViews } from './partyViews';
 import { applyWeaponGlow } from './weaponGlow';
 import {
@@ -106,6 +108,13 @@ export class RaidRenderer {
   private environment: Environment | null = null;
   private sky: THREE.Mesh | null = null;
   private post: PostFX;
+  /** Floors: which one we're on, the light for each, the black fade between them. */
+  private floor = 0;
+  private hemi: THREE.HemisphereLight;
+  private mood!: { fog: number; near: number; far: number; bg: number; hemi: number; sun: number };
+  private fadeEl: HTMLDivElement | null = null;
+  private secretViews: SecretDoorView[] = [];
+  private secretOpenedAt: number[] = [];
 
   /** One WebGL context for the whole app; a new RaidRenderer per raid. */
   static createGL(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
@@ -128,7 +137,8 @@ export class RaidRenderer {
     this.scene.fog = assets.ready ? new THREE.Fog(0x6a4a46, 34, 110) : new THREE.Fog(0x0d0a08, 16, 32);
 
     // Dim, cool fill: the torches and the hero's light do the warm work.
-    this.scene.add(new THREE.HemisphereLight(0x8f9cc4, 0x22170f, assets.ready ? 0.45 : 1.1));
+    this.hemi = new THREE.HemisphereLight(0x8f9cc4, 0x22170f, assets.ready ? 0.45 : 1.1);
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffd2a8, assets.ready ? 0.75 : 2.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -147,6 +157,8 @@ export class RaidRenderer {
 
     const level = buildLevel(sim.map);
     this.scene.add(level);
+    this.secretViews = levelSecretDoors(level);
+    this.secretOpenedAt = this.secretViews.map(() => -1);
     if (assets.ready) {
       // The castle floats on rocks over the clouds at dusk.
       this.environment = buildEnvironment(sim.map);
@@ -211,7 +223,85 @@ export class RaidRenderer {
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
     this.rig = new CameraRig(this.camera, gl.domElement);
     this.rig.update(sim.hero.x, sim.hero.y, 0, true);
+    const fog = this.scene.fog as THREE.Fog;
+    this.mood = { fog: fog.color.getHex(), near: fog.near, far: fog.far, bg: (this.scene.background as THREE.Color).getHex(), hemi: this.hemi.intensity, sun: this.sun.intensity };
+    this.floor = floorAt(sim.map, sim.hero.x).floor;
+    this.applyMood(this.floor);
     this.resize();
+  }
+
+  // ------------------------------------------------------------- floors
+
+  /** The cellar is dark and close, the tower airy; the castle floor is dusk. */
+  private applyMood(floor: number): void {
+    const m = this.mood;
+    const fog = this.scene.fog as THREE.Fog;
+    const bg = this.scene.background as THREE.Color;
+    if (floor < 0) {
+      fog.color.setHex(0x0b0807);
+      fog.near = 6;
+      fog.far = 38;
+      bg.setHex(0x050404);
+      this.hemi.intensity = m.hemi * 0.4;
+      this.sun.intensity = m.sun * 0.12;
+      this.heroLight.intensity = 7;
+      this.heroLight.distance = 13;
+    } else {
+      fog.color.setHex(floor > 0 ? 0x7d6070 : m.fog);
+      fog.near = floor > 0 ? m.near + 6 : m.near;
+      fog.far = floor > 0 ? m.far + 20 : m.far;
+      bg.setHex(m.bg);
+      this.hemi.intensity = m.hemi * (floor > 0 ? 1.2 : 1);
+      this.sun.intensity = m.sun * (floor > 0 ? 1.25 : 1);
+      this.heroLight.intensity = 5;
+      this.heroLight.distance = 11;
+    }
+    if (this.sky) this.sky.visible = floor >= 0;
+  }
+
+  /** Stairs or a trap door: cut to black, jump the camera, fade back in. */
+  private changeFloor(floor: number): void {
+    const h = this.sim.hero;
+    this.floor = floor;
+    this.prevHero.x = h.x;
+    this.prevHero.y = h.y;
+    this.rig.update(h.x, h.y, 0, true);
+    this.applyMood(floor);
+    const parent = this.renderer.domElement.parentElement;
+    if (!parent) return;
+    if (!this.fadeEl) {
+      this.fadeEl = document.createElement('div');
+      this.fadeEl.className = 'floor-fade';
+      parent.appendChild(this.fadeEl);
+    }
+    const el = this.fadeEl;
+    el.style.transition = 'none';
+    el.style.opacity = '1';
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        el.style.transition = 'opacity 0.6s ease-out';
+        el.style.opacity = '0';
+      }),
+    );
+  }
+
+  /** Secret doors sink into the floor when found; until then a glint gives them away up close. */
+  private renderSecrets(t: number, hx: number, hy: number): void {
+    this.secretViews.forEach((v, i) => {
+      const open = this.sim.secrets[i]?.open;
+      if (open) {
+        if (this.secretOpenedAt[i]! < 0) this.secretOpenedAt[i] = t;
+        const k = Math.min(1, (t - this.secretOpenedAt[i]!) / 1.1);
+        v.root.position.y = -k * 1.6;
+        v.root.position.x = v.x + (k < 1 ? Math.sin(t * 70) * 0.03 : 0);
+        v.root.visible = k < 1;
+        return;
+      }
+      const d = Math.hypot(v.x - hx, v.y - hy);
+      const mat = v.glint.material as THREE.SpriteMaterial;
+      mat.opacity = d < 5 ? (1 - d / 5) * (0.35 + 0.35 * Math.sin(t * 2.6 + i)) : 0;
+      v.glint.position.y = 0.9 + Math.sin(t * 1.3 + i) * 0.15;
+    });
   }
 
   // ------------------------------------------------------------- level
@@ -381,6 +471,17 @@ export class RaidRenderer {
           if (tr) this.spawnCoins(tr.tx + 0.5, tr.ty + 0.5, 8);
           break;
         }
+        case 'secretOpened': {
+          const v = this.secretViews[e.index];
+          if (v) {
+            this.spawnDust(v.x, v.y, 1.6);
+            this.spawnRing(v.x, v.y, 0xffd27a, 1.6, 0.6);
+          }
+          break;
+        }
+        case 'heroFell':
+          this.spawnDust(this.sim.hero.x, this.sim.hero.y, 1.4);
+          break;
         case 'vaultOpened': {
           const v = this.sim.map.vault;
           this.spawnRing(v.x, v.y, 0xf2c14e, 2.5, 0.8);
@@ -474,6 +575,10 @@ export class RaidRenderer {
     this.renderAllies(t);
     this.renderTarget(t);
 
+    // Took the stairs (or fell)? Cut to the other floor.
+    const floorNow = floorAt(sim.map, h.x).floor;
+    if (floorNow !== this.floor) this.changeFloor(floorNow);
+
     // Hero.
     const hx = this.prevHero.x + (h.x - this.prevHero.x) * alpha;
     const hy = this.prevHero.y + (h.y - this.prevHero.y) * alpha;
@@ -537,6 +642,7 @@ export class RaidRenderer {
     sim.monsters.forEach((m, i) => this.renderMonster(m, this.monsters[i] as MonsterView, i, alpha, dt));
     sim.traps.forEach((tr, i) => this.renderTrap(tr, this.traps[i] as TrapView, dt));
     this.renderProjectiles(alpha);
+    this.renderSecrets(t, hx, hy);
 
     // Vault glow, and its chains while the final boss lives.
     const sealed = sim.sealed;
@@ -748,6 +854,14 @@ export class RaidRenderer {
           const side = jaw.userData.side as number;
           const target = closed ? -side * 1.3 : 0;
           jaw.rotation.x += (target - jaw.rotation.x) * Math.min(1, dt * (closed ? 40 : 4));
+        }
+        break;
+      }
+      case 'trapdoor': {
+        const open = tr.mode === 'cooldown';
+        for (const leaf of (model.part as THREE.Object3D).children) {
+          const side = leaf.userData.side as number;
+          leaf.rotation.z += ((open ? side * 1.4 : 0) - leaf.rotation.z) * Math.min(1, dt * (open ? 25 : 3));
         }
         break;
       }
@@ -1075,6 +1189,7 @@ export class RaidRenderer {
 
   /** Frees GPU memory for this raid's scene (the WebGL context and shared geometries are kept). */
   dispose(): void {
+    this.fadeEl?.remove();
     this.rig.dispose();
     this.post.dispose();
     disposeTree(this.scene);

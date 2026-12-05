@@ -33,6 +33,7 @@ export const UNLOCKS: Record<UnlockId, UnlockRule> = {
   flamethrower: { heart: 2, gold: 350 },
   hamster_wheel: { heart: 3, gold: 500 },
   bonus_chest: { heart: 2, gold: 200 },
+  trapdoor: { heart: 2, gold: 250 },
   elite: { heart: 2, gold: 300 },
 };
 

@@ -24,7 +24,7 @@ import {
   type NewThing,
 } from '../core/editing';
 import { CELL_TILES, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES, isBossRoom } from '../core/rooms';
-import { BOSS_IDS, isBossId, type Castle, type MonsterId, type RoomInstance, type Rotation, type TilePos, type TrapId } from '../core/types';
+import { BOSS_IDS, FLOOR_NAMES, isBossId, type Castle, type MonsterId, type RoomInstance, type Rotation, type TilePos, type TrapId } from '../core/types';
 import { EditorView, type EditorGhost } from '../game/editorView';
 import { DIRECTIONAL, drawRoom, MONSTER_STYLE, placementLabel, TRAP_STYLE } from './editorDraw';
 import { sfx } from '../game/sound';
@@ -105,6 +105,10 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const castleRef = useRef(castle);
   castleRef.current = castle;
+  /** The floor being edited: the cellar, the castle or the tower. */
+  const [floor, setFloor] = useState(0);
+  const floorRef = useRef(floor);
+  floorRef.current = floor;
 
   const limits = heartLimits(castle.heartLevel, heroLevel);
   const limitsRef = useRef(limits);
@@ -187,8 +191,8 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
   }, [gl]);
 
   useEffect(() => {
-    viewRef.current?.setCastle(castle);
-  }, [castle]);
+    viewRef.current?.setCastle(castle, floor);
+  }, [castle, floor]);
 
   useEffect(() => {
     const room = castle.rooms.find((r) => r.id === sel.roomId) ?? null;
@@ -222,7 +226,7 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
     const tile = view.tileAt(x, y);
     if (!tile) return { result: null, ghost: null };
     const trapDir = (rotation: Rotation, at: TilePos): TilePos => {
-      const room = roomAtTile(c, at)?.room;
+      const room = roomAtTile(c, at, floorRef.current)?.room;
       return SIDE_STEP[rotateSide('E', (((room?.rotation ?? 0) + rotation) % 360) as Rotation)];
     };
     if (d.src === 'new') {
@@ -233,11 +237,11 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
         const w = turned ? tpl.cellsH : tpl.cellsW;
         const h = turned ? tpl.cellsW : tpl.cellsH;
         const cell = roomCellFor(tile, { x: Math.floor((w - 1) / 2), y: Math.floor((h - 1) / 2) });
-        const result = addRoom(c, t.template, t.rotation, cell, lim);
+        const result = addRoom(c, t.template, t.rotation, cell, lim, floorRef.current);
         const room: RoomInstance = { id: 'ghost', template: t.template, cell, rotation: t.rotation, placements: [] };
         return { result, ghost: { kind: 'room', room, valid: result.ok } };
       }
-      const result = addPlacement(c, t, tile, lim);
+      const result = addPlacement(c, t, tile, lim, floorRef.current);
       const ghost: EditorGhost = t.kind === 'monster' ? { kind: 'monster', type: t.type, elite: t.elite, tile, valid: result.ok } : { kind: 'trap', type: t.type, dir: trapDir(t.rotation, tile), tile, valid: result.ok };
       return { result, ghost };
     }
@@ -245,7 +249,7 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
       const found = findPlacement(c, d.id);
       if (!found) return { result: null, ghost: null };
       const p = found.placement;
-      const result = movePlacement(c, d.id, tile);
+      const result = movePlacement(c, d.id, tile, floorRef.current);
       const ghost: EditorGhost = p.kind === 'monster' ? { kind: 'monster', type: p.type, elite: !!p.elite, tile, valid: result.ok } : { kind: 'trap', type: p.type, dir: trapDir(p.rotation ?? 0, tile), tile, valid: result.ok };
       return { result, ghost };
     }
@@ -418,7 +422,7 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
       return;
     }
     const tile = view.tileAt(e.clientX, e.clientY);
-    const at = tile ? roomAtTile(castleRef.current, tile) : null;
+    const at = tile ? roomAtTile(castleRef.current, tile, floorRef.current) : null;
     if (at && tile) {
       const grab = { x: Math.floor(tile.x / CELL_TILES) - at.room.cell.x, y: Math.floor(tile.y / CELL_TILES) - at.room.cell.y };
       beginDrag({ src: 'room', id: at.room.id, grab, rotation: at.room.rotation }, e);
@@ -558,6 +562,29 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
               )}
             </>
           )}
+        </div>
+        <div className="ed-floors" role="tablist" aria-label="Etasjer">
+          {([1, 0, -1] as const).map((f) => {
+            const rooms = castle.rooms.filter((r) => (r.floor ?? 0) === f || ((ROOM_TEMPLATES[r.template].stairs && (r.floor ?? 0) + ROOM_TEMPLATES[r.template].stairs!.dir === f) ?? false)).length;
+            return (
+              <button
+                key={f}
+                role="tab"
+                aria-selected={floor === f}
+                className={floor === f ? 'on' : ''}
+                onClick={() => {
+                  setFloor(f);
+                  setSel({ roomId: null, pid: null });
+                  requestAnimationFrame(() => viewRef.current?.frame(castleRef.current));
+                }}
+                title={f === 0 ? 'Slottet (første etasje)' : f < 0 ? 'Kjelleren: bygg en kjellertrapp eller spiraltrapp ned for å komme hit' : 'Tårnet: bygg en tårntrapp for å komme hit'}
+              >
+                <span className="ed-floor-icon">{f > 0 ? '🗼' : f < 0 ? '🕯️' : '🏰'}</span>
+                {FLOOR_NAMES[f]}
+                {rooms > 0 && <small>{rooms}</small>}
+              </button>
+            );
+          })}
         </div>
         <div className="ed-cam">
           <button onClick={() => viewRef.current?.zoom(1 / 1.25, window.innerWidth / 2, window.innerHeight / 2)} aria-label="Zoom inn">
@@ -742,6 +769,9 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
               </li>
               <li>
                 <b>Kameraet:</b> dra i tomt område, høyreklikk eller to fingre for å flytte. Hjul eller klyp for å zoome.
+              </li>
+              <li>
+                <b>Etasjer:</b> bygg en trapp (spiraltrapp, kjellertrapp eller tårntrapp) og bytt etasje med knappene nede til venstre. Et <b>hemmelig kammer</b> skjules bak en sprukken vegg, og et <b>fanghull</b> sender raideren ned til etasjen under.
               </li>
               <li>
                 <b>Tastatur:</b> R snur, Delete fjerner, F viser hele slottet, Esc avbryter.
