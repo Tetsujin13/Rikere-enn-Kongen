@@ -150,12 +150,47 @@ export const DOOR_MID_INDEX = Math.floor(DOOR_OFFSETS.length / 2);
  * (see validationState), but kept so ids and history survive.
  */
 export function migrateCastle(c: Castle): Castle {
-  if (c.schemaVersion === 2) return c;
-  return {
-    ...c,
-    schemaVersion: 2,
-    rooms: c.rooms.map((r) => ({ ...r, placements: r.placements.map((p) => ({ ...p, tile: { x: p.tile.x * ROOM_SCALE, y: p.tile.y * ROOM_SCALE } })) })),
-  };
+  if (c.schemaVersion === 3) return c;
+  // v1 → v2: rooms doubled in size.
+  const v2: Castle =
+    c.schemaVersion === 2
+      ? c
+      : { ...c, rooms: c.rooms.map((r) => ({ ...r, placements: r.placements.map((p) => ({ ...p, tile: { x: p.tile.x * ROOM_SCALE, y: p.tile.y * ROOM_SCALE } })) })) };
+  // v2 → v3: rooms became compact chambers and corridors; anything now inside
+  // the rock moves to the nearest free floor tile of its room (or goes back in the bag).
+  return { ...v2, schemaVersion: 3, rooms: v2.rooms.map((r) => ({ ...r, placements: settlePlacements(r.template, r.placements) })) };
+}
+
+/** Moves placements off walls onto the nearest free floor tile of the template. */
+function settlePlacements<P extends { tile: TilePos }>(templateId: string, placements: readonly P[]): P[] {
+  const t = ROOM_TEMPLATES[templateId as keyof typeof ROOM_TEMPLATES];
+  if (!t) return [...placements];
+  const floor = (x: number, y: number) => (t.rows[y]?.[x] ?? '#') === '.';
+  const used = new Set<string>();
+  const out: P[] = [];
+  for (const p of placements) {
+    let best: TilePos | null = null;
+    for (let r = 0; r <= 12 && !best; r++) {
+      let bestD = Infinity;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = p.tile.x + dx;
+          const y = p.tile.y + dy;
+          if (!floor(x, y) || used.has(`${x},${y}`)) continue;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < bestD) {
+            bestD = d2;
+            best = { x, y };
+          }
+        }
+      }
+    }
+    if (!best) continue;
+    used.add(`${best.x},${best.y}`);
+    out.push({ ...p, tile: best });
+  }
+  return out;
 }
 
 interface DoorRecord {

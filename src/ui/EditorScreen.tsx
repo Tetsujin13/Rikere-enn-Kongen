@@ -787,7 +787,7 @@ export function EditorScreen({ gl, castle: initial, unlocked, gold = 0, onUnlock
                   onClick={() => {
                     try {
                       const parsed = JSON.parse(jsonText) as Castle;
-                      if ((parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) || !Array.isArray(parsed.rooms)) throw new Error('feil format');
+                      if (![1, 2, 3].includes(parsed.schemaVersion) || !Array.isArray(parsed.rooms)) throw new Error('feil format');
                       setCastle({ ...migrateCastle(parsed), id: castle.id, ownerId: castle.ownerId, heartLevel: castle.heartLevel, validation: null });
                       setDirty(true);
                       setShowJson(null);
@@ -849,7 +849,7 @@ function RoomThumb({ template, rotation }: { template: RoomInstance['template'];
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const room: RoomInstance = { id: 'thumb', template, cell: { x: 0, y: 0 }, rotation, placements: [] };
-    const castle: Castle = { schemaVersion: 2, id: 'thumb', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [room] };
+    const castle: Castle = { schemaVersion: 3, id: 'thumb', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [room] };
     const size = roomTiles(room);
     const px = 52;
     canvas.width = px;

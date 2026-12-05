@@ -1,7 +1,8 @@
 // Room templates. A room fills 1 × 1, 1 × 2 or 2 × 2 cells on the macro grid.
 // Templates are drawn on a 13 × 13 design grid per cell and built at twice
-// that size (26 × 26 tiles per cell), so rooms are roomy, as in Mighty Quest.
-// Doors are 6 tiles wide and 2 deep, centred on a cell edge (tiles 10–15).
+// that size (26 × 26 tiles per cell). Rooms are compact chambers joined by
+// narrow corridors; the rock between them is solid.
+// Doors are 2 tiles wide and 2 deep, centred on a cell edge (tiles 12–13).
 //
 // Legend: '#' wall, '.' floor, 'o' pillar, '~' pit (blocks walking, not sight),
 // 't' table (blocks walking, not sight), 'S' hero start, 'T' the vault.
@@ -16,7 +17,7 @@ export const DESIGN_TILES = 13;
 export const ROOM_SCALE = 2;
 export const CELL_TILES = DESIGN_TILES * ROOM_SCALE;
 /** Door tiles along a cell edge, and how deep the doorway goes into the room. */
-export const DOOR_OFFSETS = [10, 11, 12, 13, 14, 15] as const;
+export const DOOR_OFFSETS = [12, 13] as const;
 export const DOOR_MID = 12;
 export const DOOR_DEPTH = 2;
 
@@ -109,37 +110,49 @@ const d = (side: Side, seg = 0): DoorDef => ({ side, seg });
 
 // ------------------------------------------------------------- templates
 
+// Rooms are compact and joined by narrow corridors (2 tiles wide), as in
+// Torchlight and Dungeon Siege: every trap and monster in a corridor matters.
+/** A 1-wide (design) corridor from (x0, y0) to (x1, y1), straight or L-shaped (horizontal first). */
+function path(g: Grid, x0: number, y0: number, x1: number, y1: number): void {
+  fill(g, Math.min(x0, x1), y0, Math.max(x0, x1), y0, '.');
+  fill(g, x1, Math.min(y0, y1), x1, Math.max(y0, y1), '.');
+}
+
 const LIST: RoomTemplate[] = [
-  template('entrance', 'Inngang', 'Her starter raidet.', 1, 1, [d('N')], (g) => {
-    fill(g, 1, 1, 11, 11, '.');
-    put(g, [[3, 3], [9, 3], [3, 9], [9, 9]], 'o');
-    put(g, [[6, 7]], 'S');
+  template('entrance', 'Inngang', 'Her starter raidet: et lite forkammer med en smal gang ut.', 1, 1, [d('N')], (g) => {
+    fill(g, 3, 5, 9, 10, '.');
+    path(g, 6, 1, 6, 5);
+    put(g, [[3, 5], [9, 5]], 'o');
+    put(g, [[6, 8]], 'S');
   }),
   // ----------------------------------------------- final boss rooms (one per castle)
   template(
     'treasure',
     'Skattkammer',
-    'Lite og trangt. Bossen våkner når du er halvveis inne.',
+    'Et lite, trangt kammer. Bossen våkner når du er halvveis inne.',
     1,
     1,
     [d('S')],
     (g) => {
-      fill(g, 1, 1, 11, 11, '.');
-      put(g, [[2, 2], [10, 2], [2, 10], [10, 10]], 'o');
+      // Boss rooms stay roomy enough to dodge in.
+      fill(g, 1, 1, 11, 9, '.');
+      path(g, 6, 9, 6, 11);
+      put(g, [[2, 2], [10, 2]], 'o');
       put(g, [[6, 2]], 'T');
     },
-    { bossAt: { x: 6, y: 4 }, aggroDepth: 4, size: 'liten' },
+    { bossAt: { x: 6, y: 4 }, aggroDepth: 3, size: 'liten' },
   ),
   template(
     'throne',
     'Tronsal',
-    'En lang sal med søyler på rad. Tronen står helt innerst.',
+    'En lang, smal sal med søyler på rad. Tronen står helt innerst.',
     1,
     2,
     [d('S')],
     (g) => {
-      fill(g, 1, 1, 11, 24, '.');
-      for (let y = 4; y <= 22; y += 4) put(g, [[3, y], [9, y]], 'o');
+      fill(g, 2, 1, 10, 19, '.');
+      path(g, 6, 19, 6, 24);
+      for (let y = 4; y <= 16; y += 4) put(g, [[3, y], [9, y]], 'o');
       put(g, [[6, 2]], 'T');
     },
     { bossAt: { x: 6, y: 5 }, aggroDepth: 9, size: 'middels' },
@@ -147,75 +160,79 @@ const LIST: RoomTemplate[] = [
   template(
     'crypt',
     'Krypten',
-    'En smal gang med graver på sidene, og et gravkammer innerst.',
+    'En trang gang med gravnisjer på sidene, og et gravkammer innerst.',
     1,
     2,
     [d('S')],
     (g) => {
-      fill(g, 4, 13, 8, 24, '.');
-      for (let y = 15; y <= 23; y += 4) {
-        fill(g, 2, y, 3, y + 1, '.');
-        fill(g, 9, y, 10, y + 1, '.');
+      path(g, 6, 10, 6, 24);
+      for (let y = 13; y <= 22; y += 3) {
+        put(g, [[5, y], [7, y]], '.');
       }
-      fill(g, 1, 1, 11, 12, '.');
-      put(g, [[3, 4], [9, 4], [3, 9], [9, 9]], 'o');
+      fill(g, 2, 1, 10, 10, '.');
+      put(g, [[3, 3], [9, 3], [3, 8], [9, 8]], 'o');
       put(g, [[6, 2]], 'T');
     },
-    { bossAt: { x: 6, y: 6 }, aggroDepth: 11, size: 'middels' },
+    { bossAt: { x: 6, y: 5 }, aggroDepth: 12, size: 'middels' },
   ),
   template(
     'lava_court',
     'Glødende gård',
-    'Bred gård med lavagroper. Hvelvet står i det fjerneste hjørnet.',
+    'En gård med lavagroper og smale stier mellom dem.',
     2,
     1,
     [d('S', 0)],
     (g) => {
-      fill(g, 1, 1, 24, 11, '.');
-      fill(g, 9, 3, 11, 5, '~');
-      fill(g, 9, 8, 11, 9, '~');
+      fill(g, 2, 2, 23, 9, '.');
+      path(g, 6, 9, 6, 11);
+      fill(g, 9, 2, 11, 5, '~');
+      fill(g, 9, 7, 11, 9, '~');
       fill(g, 15, 2, 16, 4, '~');
-      fill(g, 15, 7, 17, 9, '~');
-      put(g, [[22, 6]], 'T');
+      fill(g, 15, 6, 17, 9, '~');
+      put(g, [[22, 5]], 'T');
     },
-    { bossAt: { x: 19, y: 6 }, aggroDepth: 9, size: 'middels' },
+    { bossAt: { x: 19, y: 5 }, aggroDepth: 9, size: 'middels' },
   ),
   template(
     'great_hall',
     'Stor slottsal',
-    'Enorm sal med en ring av søyler. God plass til å løpe, og til å bli jaget.',
+    'Slottets største sal, med en ring av søyler. Bossen holder hoff her.',
     2,
     2,
     [d('S', 0)],
     (g) => {
-      fill(g, 1, 1, 24, 24, '.');
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        put(g, [[Math.round(13 + Math.cos(a) * 7), Math.round(12 + Math.sin(a) * 7)]], 'o');
+      fill(g, 4, 3, 21, 20, '.');
+      path(g, 6, 20, 6, 24);
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        put(g, [[Math.round(13 + Math.cos(a) * 6), Math.round(12 + Math.sin(a) * 6)]], 'o');
       }
-      fill(g, 2, 2, 3, 3, 't');
-      fill(g, 22, 2, 23, 3, 't');
-      put(g, [[13, 2]], 'T');
+      fill(g, 5, 4, 6, 5, 't');
+      fill(g, 19, 4, 20, 5, 't');
+      put(g, [[13, 4]], 'T');
     },
-    { bossAt: { x: 13, y: 8 }, aggroDepth: 9, size: 'stor' },
+    { bossAt: { x: 13, y: 9 }, aggroDepth: 8, size: 'stor' },
   ),
   template(
     'pit_arena',
     'Kampgropa',
-    'En rund plattform omgitt av et stup, med fire broer inn. Bossen venter i midten.',
+    'En rund plattform omgitt av et stup, med fire smale broer inn. Bossen venter i midten.',
     2,
     2,
     [d('S', 0)],
     (g) => {
-      fill(g, 1, 1, 24, 24, '.');
-      circle(g, 12.5, 12.5, 9.5, '~');
-      circle(g, 12.5, 12.5, 6.5, '.');
-      fill(g, 12, 3, 13, 22, '.');
-      fill(g, 3, 12, 22, 13, '.');
-      put(g, [[2, 2], [23, 2], [2, 23], [23, 23]], 'o');
-      put(g, [[12, 2]], 'T');
+      fill(g, 2, 2, 23, 23, '~');
+      circle(g, 12.5, 12.5, 5.5, '.');
+      fill(g, 12, 2, 13, 23, '.');
+      fill(g, 2, 12, 23, 13, '.');
+      fill(g, 2, 2, 23, 3, '.');
+      fill(g, 2, 22, 23, 23, '.');
+      fill(g, 2, 2, 3, 23, '.');
+      fill(g, 22, 2, 23, 23, '.');
+      path(g, 6, 23, 6, 24);
+      put(g, [[12, 3]], 'T');
     },
-    { bossAt: { x: 12, y: 12 }, aggroDepth: 10, size: 'stor' },
+    { bossAt: { x: 12, y: 12 }, aggroDepth: 9, size: 'stor' },
   ),
   template(
     'cathedral',
@@ -225,70 +242,83 @@ const LIST: RoomTemplate[] = [
     2,
     [d('S', 0)],
     (g) => {
-      fill(g, 4, 1, 21, 24, '.');
-      fill(g, 1, 6, 24, 12, '.');
-      for (let y = 15; y <= 22; y += 3) put(g, [[7, y], [18, y]], 'o');
-      put(g, [[6, 13], [19, 13]], 'o');
-      fill(g, 9, 16, 11, 17, 't');
-      fill(g, 14, 16, 16, 17, 't');
-      fill(g, 9, 20, 11, 21, 't');
-      fill(g, 14, 20, 16, 21, 't');
+      fill(g, 9, 1, 16, 21, '.');
+      fill(g, 4, 6, 21, 10, '.');
+      path(g, 6, 24, 6, 21);
+      fill(g, 6, 21, 9, 21, '.');
+      for (let y = 13; y <= 19; y += 3) put(g, [[10, y], [15, y]], 'o');
+      fill(g, 11, 14, 12, 15, 't');
+      fill(g, 13, 17, 14, 18, 't');
       put(g, [[12, 2]], 'T');
     },
-    { bossAt: { x: 12, y: 6 }, aggroDepth: 12, size: 'stor' },
+    { bossAt: { x: 12, y: 5 }, aggroDepth: 11, size: 'stor' },
   ),
-  template('corridor', 'Korridor', 'Smal inn og ut, litt bredere på midten.', 1, 1, [d('N'), d('S')], (g) => {
-    fill(g, 5, 1, 7, 11, '.');
-    fill(g, 4, 3, 8, 9, '.');
-    fill(g, 3, 4, 9, 8, '.');
+  template('corridor', 'Korridor', 'En lang, smal gang med en liten nisje på midten.', 1, 1, [d('N'), d('S')], (g) => {
+    path(g, 6, 1, 6, 11);
+    fill(g, 5, 5, 7, 7, '.');
   }),
-  template('corner', 'Hjørne', 'En blindsone rundt hjørnet.', 1, 1, [d('S'), d('E')], (g) => {
-    fill(g, 4, 4, 11, 7, '.');
-    fill(g, 4, 8, 8, 8, '.');
-    fill(g, 5, 9, 7, 11, '.');
+  template('corner', 'Hjørne', 'En trang sving: du ser ikke hva som venter.', 1, 1, [d('S'), d('E')], (g) => {
+    path(g, 11, 6, 6, 11);
+    put(g, [[5, 6], [6, 5]], '.');
   }),
-  template('hall', 'Hall', 'Åpent rom med fire søyler og dører på alle kanter.', 1, 1, [d('N'), d('E'), d('S'), d('W')], (g) => {
-    fill(g, 1, 1, 11, 11, '.');
-    put(g, [[3, 3], [9, 3], [3, 9], [9, 9]], 'o');
+  template('hall', 'Hall', 'Et lite rom med fire søyler og ganger ut til alle kanter.', 1, 1, [d('N'), d('E'), d('S'), d('W')], (g) => {
+    fill(g, 3, 3, 9, 9, '.');
+    path(g, 6, 1, 6, 3);
+    path(g, 6, 9, 6, 11);
+    fill(g, 1, 6, 3, 6, '.');
+    fill(g, 9, 6, 11, 6, '.');
+    put(g, [[4, 4], [8, 4], [4, 8], [8, 8]], 'o');
   }),
-  template('tjunction', 'T-kryss', 'Tre veier møtes.', 1, 1, [d('W'), d('E'), d('S')], (g) => {
-    fill(g, 1, 4, 11, 8, '.');
-    fill(g, 4, 4, 8, 11, '.');
+  template('tjunction', 'T-kryss', 'Tre smale ganger møtes.', 1, 1, [d('W'), d('E'), d('S')], (g) => {
+    fill(g, 1, 6, 11, 6, '.');
+    path(g, 6, 6, 6, 11);
+    fill(g, 5, 5, 7, 7, '.');
   }),
   template('cross', 'Kors', 'Fire smale ganger og en liten plass i midten.', 1, 1, [d('N'), d('E'), d('S'), d('W')], (g) => {
-    fill(g, 1, 5, 11, 7, '.');
-    fill(g, 5, 1, 7, 11, '.');
-    fill(g, 4, 4, 8, 8, '.');
+    fill(g, 1, 6, 11, 6, '.');
+    fill(g, 6, 1, 6, 11, '.');
+    fill(g, 5, 5, 7, 7, '.');
   }),
-  template('pillarhall', 'Søylesal', 'Mange søyler å gjemme seg bak.', 1, 1, [d('N'), d('S')], (g) => {
-    fill(g, 1, 1, 11, 11, '.');
-    for (const x of [2, 4, 8, 10]) for (const y of [3, 6, 9]) put(g, [[x, y]], 'o');
+  template('pillarhall', 'Søylesal', 'Et rom fullt av søyler å gjemme seg bak.', 1, 1, [d('N'), d('S')], (g) => {
+    fill(g, 2, 3, 10, 9, '.');
+    path(g, 6, 1, 6, 3);
+    path(g, 6, 9, 6, 11);
+    for (const x of [3, 5, 7, 9]) for (const y of [4, 8]) put(g, [[x, y]], 'o');
   }),
   template('bridge', 'Bro', 'En smal bro over et stup. Ikke bli dyttet.', 1, 1, [d('N'), d('S')], (g) => {
-    fill(g, 1, 1, 11, 11, '~');
-    fill(g, 1, 1, 11, 2, '.');
-    fill(g, 1, 10, 11, 11, '.');
-    fill(g, 5, 1, 7, 11, '.');
-    fill(g, 3, 5, 9, 7, '.');
+    fill(g, 2, 2, 10, 10, '~');
+    path(g, 6, 1, 6, 11);
+    fill(g, 5, 5, 7, 7, '.');
   }),
-  template('maze', 'Irrgang', 'Veien går i sikksakk.', 1, 1, [d('N'), d('S')], (g) => {
-    fill(g, 1, 1, 11, 11, '.');
-    fill(g, 1, 4, 8, 4, '#');
-    fill(g, 4, 8, 11, 8, '#');
+  template('maze', 'Irrgang', 'Den smale gangen går i sikksakk.', 1, 1, [d('N'), d('S')], (g) => {
+    path(g, 6, 1, 6, 3);
+    fill(g, 2, 3, 6, 3, '.');
+    path(g, 2, 3, 2, 6);
+    fill(g, 2, 6, 10, 6, '.');
+    path(g, 10, 6, 10, 9);
+    fill(g, 6, 9, 10, 9, '.');
+    path(g, 6, 9, 6, 11);
   }),
-  template('arena', 'Arena', 'Rundt rom uten steder å gjemme seg.', 1, 1, [d('W'), d('E')], (g) => {
-    for (let y = 1; y <= 11; y++) for (let x = 1; x <= 11; x++) if ((x - 6) ** 2 + (y - 6) ** 2 <= 30.25) put(g, [[x, y]], '.');
+  template('arena', 'Arena', 'Et lite, rundt rom uten steder å gjemme seg.', 1, 1, [d('W'), d('E')], (g) => {
+    circle(g, 6, 6, 3.6, '.');
+    fill(g, 1, 6, 11, 6, '.');
   }),
-  template('dining', 'Spisesal', 'Lange bord, og en midtgang mellom dem.', 1, 1, [d('N'), d('S')], (g) => {
-    fill(g, 1, 1, 11, 11, '.');
-    fill(g, 2, 3, 4, 4, 't');
-    fill(g, 8, 3, 10, 4, 't');
-    fill(g, 2, 8, 4, 9, 't');
-    fill(g, 8, 8, 10, 9, 't');
+  template('dining', 'Spisesal', 'Lange bord, og en trang midtgang mellom dem.', 1, 1, [d('N'), d('S')], (g) => {
+    fill(g, 2, 3, 10, 9, '.');
+    path(g, 6, 1, 6, 3);
+    path(g, 6, 9, 6, 11);
+    fill(g, 3, 4, 4, 5, 't');
+    fill(g, 8, 4, 9, 5, 't');
+    fill(g, 3, 7, 4, 8, 't');
+    fill(g, 8, 7, 9, 8, 't');
   }),
-  template('longhall', 'Langhall', 'Dobbelt så lang. Perfekt for skyttere.', 2, 1, [d('W'), d('E'), d('N', 1), d('S', 0)], (g) => {
-    fill(g, 1, 1, 24, 11, '.');
-    put(g, [[6, 3], [6, 9], [12, 3], [12, 9], [13, 3], [13, 9], [19, 3], [19, 9]], 'o');
+  template('longhall', 'Langhall', 'En lang, smal hall. Perfekt for skyttere.', 2, 1, [d('W'), d('E'), d('N', 1), d('S', 0)], (g) => {
+    fill(g, 3, 4, 22, 8, '.');
+    fill(g, 1, 6, 3, 6, '.');
+    fill(g, 22, 6, 24, 6, '.');
+    path(g, 19, 1, 19, 4);
+    path(g, 6, 8, 6, 11);
+    put(g, [[8, 4], [8, 8], [13, 4], [13, 8], [17, 4], [17, 8]], 'o');
   }),
 ];
 

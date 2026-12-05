@@ -1035,6 +1035,11 @@ export class RaidRenderer {
     return this.rig.toWorld(mx, my);
   }
 
+  /** The camera rig (mode, turn, mouselook) for the controls. */
+  get cameraControl(): CameraRig {
+    return this.rig;
+  }
+
   /** The last press became a camera drag, not a click. */
   wasCameraDrag(): boolean {
     return this.rig.wasDrag();

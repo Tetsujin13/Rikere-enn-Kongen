@@ -56,7 +56,7 @@ describe('building rules', () => {
     const c = starterCastle('p1', 'Testborg');
     const hall = c.rooms.find((r) => r.template === 'hall')!;
     const spots = [
-      [2, 2], [10, 2], [2, 10], [10, 10], [5, 2], [7, 2], [5, 10], [7, 10],
+      [6, 6], [19, 6], [6, 19], [19, 19], [10, 6], [15, 6], [10, 19], [15, 19],
     ];
     hall.placements.push(...spots.map(([x, y], i) => ({ id: `t${i}`, kind: 'monster' as const, type: 'troll' as const, tile: { x: x!, y: y! } })));
     const bp = castleBuildPoints(c);
@@ -150,14 +150,14 @@ describe('building rules', () => {
       ...c,
       rooms: c.rooms.map((r) =>
         r.template === 'corridor'
-          ? { ...r, placements: [10, 11, 12, 13, 14, 15].map((x) => ({ id: `a${x}`, kind: 'trap' as const, type: 'arrow_trap' as const, tile: { x, y: 3 } })) }
+          ? { ...r, placements: [12, 13].map((x) => ({ id: `a${x}`, kind: 'trap' as const, type: 'arrow_trap' as const, tile: { x, y: 8 } })) }
           : r,
       ),
     };
     expect(castleProblems(wall).some((p) => p.includes('sperrer veien'))).toBe(true);
     const barricades: Castle = {
       ...c,
-      rooms: c.rooms.map((r) => (r.template === 'corridor' ? { ...r, placements: [10, 11, 12, 13, 14, 15].map((x) => ({ id: `b${x}`, kind: 'trap' as const, type: 'barricade' as const, tile: { x, y: 3 } })) } : r)),
+      rooms: c.rooms.map((r) => (r.template === 'corridor' ? { ...r, placements: [12, 13].map((x) => ({ id: `b${x}`, kind: 'trap' as const, type: 'barricade' as const, tile: { x, y: 8 } })) } : r)),
     };
     expect(castleProblems(barricades)).toEqual([]);
   });

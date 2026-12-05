@@ -1,10 +1,14 @@
 // Turns keyboard, mouse and touch into one TickInput per simulation tick.
-// WoW-style: pick a target (click it, or Tab through the nearest), start
-// auto-attacking (F, right click, or clicking an enemy), cast with 1–0.
-// WASD/arrows move (and break casts), Space/Shift dash, Q drink, X swap spec,
-// Esc clears the target. Tablet: joystick left; Mål / Angrip / Dash / Drikk
-// and the action bar on the right.
+//
+// Overview camera (Torchlight/Diablo): click or hold the left mouse to walk
+// (around walls), click an enemy to run up to it and attack. WASD also walks.
+// Behind the hero (WoW): W/S forward and back, A/D turn (strafe while the
+// right mouse is held), Q/E strafe, right-drag steers with the mouse.
+// Everywhere: Tab / click picks a target, F or right click attacks, 1–0 cast,
+// Space/Shift dash, R/H drink, X swap spec, Esc clears the target.
+// Tablet: joystick left; Mål / Angrip / Dash / Drikk and the action bar.
 
+import { floodDistances } from '../core/castleMap';
 import { MONSTERS } from '../core/content';
 import { encodeTarget, nearestEnemy, targetableTrap } from '../core/sim/combat';
 import { makeInput, type TickInput } from '../core/sim/input';
@@ -17,7 +21,17 @@ export interface AimSource {
   moveToWorld?(mx: number, my: number): { x: number; y: number };
   /** True if the press that just ended turned the camera. */
   wasCameraDrag?(): boolean;
+  /** The camera, for its mode, turn and mouselook. */
+  cameraControl?: {
+    mode: 'iso' | 'third';
+    yaw: number;
+    rightHeld: boolean;
+    follow(heading: number, moving: boolean, dt: number): void;
+  };
 }
+
+/** WoW turning speed with A/D (radians per tick at 20 Hz: 180° a second). */
+const TURN_PER_TICK = Math.PI / 20;
 
 /** How far Tab looks for targets. */
 const TAB_RANGE = 14;
@@ -36,6 +50,13 @@ export class Controls {
   private clearLatched = false;
   private clickLatched: { x: number; y: number; attack: boolean } | null = null;
   private stick = { active: false, id: -1, cx: 0, cy: 0, x: 0, y: 0 };
+  /** Click-to-move: where we're walking, the left button still held, and the flood towards the goal. */
+  private goal: { x: number; y: number } | null = null;
+  private holding = false;
+  private chase = false;
+  private flow: { tile: number; dist: Int32Array } | null = null;
+  /** WoW mode: which way the hero faces (same convention as the camera's yaw). */
+  heading: number | null = null;
   private touchAttack = false;
   private usingTouch = false;
   private cleanup: (() => void)[] = [];
@@ -54,12 +75,24 @@ export class Controls {
       this.mouse = { x: m.clientX, y: m.clientY };
       this.usingTouch = false;
     });
-    this.listen(canvas, 'mouseup', (e) => {
+    this.listen(canvas, 'mousedown', (e) => {
       const m = e as MouseEvent;
+      // Overview: the left button walks (and attacks what it lands on).
+      if (m.button === 0 && this.overview) {
+        this.holding = true;
+        this.clickLatched = { x: m.clientX, y: m.clientY, attack: true };
+      }
+    });
+    this.listen(window, 'mouseup', (e) => {
+      const m = e as MouseEvent;
+      if (m.button === 0) this.holding = false;
+      if (m.target !== canvas) return;
       if (m.button !== 0 && m.button !== 2) return;
+      if (m.button === 0 && this.overview) return;
       // A drag turned the camera; only a click picks what's under the cursor (and attacks an enemy).
       if (this.aim.wasCameraDrag?.()) return;
-      this.clickLatched = { x: m.clientX, y: m.clientY, attack: true };
+      // Behind the hero, a left click only selects (like WoW); right click attacks.
+      this.clickLatched = { x: m.clientX, y: m.clientY, attack: m.button === 2 || this.overview };
     });
     this.listen(canvas, 'contextmenu', (e) => e.preventDefault());
     this.setupTouch();
@@ -69,24 +102,73 @@ export class Controls {
     return this.usingTouch;
   }
 
+  private get overview(): boolean {
+    return (this.aim.cameraControl?.mode ?? 'iso') === 'iso';
+  }
+
   /** Called once per simulation tick. */
   sample(sim: RaidSim): TickInput {
     let mx = 0;
     let my = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
-    if (this.stick.active) {
-      mx = this.stick.x;
-      my = this.stick.y;
+    const k = (c: string) => this.keys.has(c);
+    const cam = this.aim.cameraControl;
+    const wow = !!cam && cam.mode === 'third' && !this.stick.active;
+    if (wow) {
+      // WoW: W/S along the heading, A/D turn (strafe with the right mouse), Q/E strafe.
+      if (this.heading === null) this.heading = cam.yaw;
+      if (cam.rightHeld) this.heading = cam.yaw;
+      let fwd = 0;
+      let side = 0;
+      if (k('KeyW') || k('ArrowUp')) fwd += 1;
+      if (k('KeyS') || k('ArrowDown')) fwd -= 1;
+      if (k('KeyQ')) side -= 1;
+      if (k('KeyE')) side += 1;
+      const left = k('KeyA') || k('ArrowLeft');
+      const right = k('KeyD') || k('ArrowRight');
+      if (cam.rightHeld) {
+        if (left) side -= 1;
+        if (right) side += 1;
+      } else {
+        if (left) this.heading += TURN_PER_TICK;
+        if (right) this.heading -= TURN_PER_TICK;
+      }
+      // Forward for heading h is (−sin h, −cos h) on the map; right is (cos h, −sin h).
+      const sn = Math.sin(this.heading);
+      const cs = Math.cos(this.heading);
+      mx = -sn * fwd + cs * side;
+      my = -cs * fwd - sn * side;
+      // Walking backwards is slower, as in WoW.
+      if (fwd < 0 && side === 0) {
+        mx *= 0.6;
+        my *= 0.6;
+      }
+      cam.follow(this.heading, fwd !== 0 || side !== 0 || left || right, 1 / 20);
+      if (mx !== 0 || my !== 0) this.goal = null;
+    } else {
+      if (k('KeyW') || k('ArrowUp')) my -= 1;
+      if (k('KeyS') || k('ArrowDown')) my += 1;
+      if (k('KeyA') || k('ArrowLeft')) mx -= 1;
+      if (k('KeyD') || k('ArrowRight')) mx += 1;
+      if (this.stick.active) {
+        mx = this.stick.x;
+        my = this.stick.y;
+      }
+      if (this.aim.moveToWorld && (mx !== 0 || my !== 0)) {
+        const w = this.aim.moveToWorld(mx, my);
+        mx = w.x;
+        my = w.y;
+      }
+      if (mx !== 0 || my !== 0) {
+        this.goal = null;
+        this.chase = false;
+      }
+      this.heading = null;
     }
-    if (this.aim.moveToWorld && (mx !== 0 || my !== 0)) {
-      const w = this.aim.moveToWorld(mx, my);
-      mx = w.x;
-      my = w.y;
+    // Holding the left mouse: keep walking towards the cursor.
+    if (this.holding && this.overview && this.mouse && !this.chase) {
+      const p = this.aim.screenToWorld(this.mouse.x, this.mouse.y);
+      if (p) this.goal = p;
     }
-
     let attack = this.attackLatched || this.touchAttack;
     const dash = this.dashLatched;
     const skill = this.skillLatched;
@@ -106,6 +188,45 @@ export class Controls {
         target = encodeTarget(picked);
         if (this.clickLatched.attack && picked.kind === 'monster') attack = true;
         if (picked.kind === 'trap') attack = true;
+        // Overview: run up to what you clicked.
+        if (this.overview && this.clickLatched.attack) {
+          this.chase = true;
+          this.holding = false;
+        }
+      } else if (this.overview && p && this.clickLatched.attack) {
+        this.goal = p;
+        this.chase = false;
+      }
+    }
+    // Walking to a goal, or up to the target, along the floor (around walls and pillars).
+    if (mx === 0 && my === 0 && !this.stick.active) {
+      const h = sim.hero;
+      let goal = this.goal;
+      let stopAt = 0.25;
+      if (this.chase) {
+        const t = h.target;
+        const m = t?.kind === 'monster' ? sim.monsters[t.id] : undefined;
+        const tr = t?.kind === 'trap' ? sim.traps.find((x) => x.id === t.id) : undefined;
+        if (m && m.mode !== 'dead') {
+          goal = { x: m.x, y: m.y };
+          stopAt = sim.auto.ranged ? Math.min(6, sim.auto.range ?? 6) - 0.5 : MONSTERS[m.type].radius + 0.95;
+        } else if (tr) {
+          goal = { x: tr.tx + 0.5, y: tr.ty + 0.5 };
+          stopAt = 1.1;
+        } else {
+          this.chase = false;
+          goal = null;
+        }
+      }
+      if (goal) {
+        const d = Math.hypot(goal.x - h.x, goal.y - h.y);
+        if (d <= stopAt) {
+          if (!this.chase && !this.holding) this.goal = null;
+        } else {
+          const dir = this.stepTowards(sim, goal);
+          mx = dir.x;
+          my = dir.y;
+        }
       }
     }
     // A spell with nothing selected: take the nearest enemy (like WoW's auto-target).
@@ -133,7 +254,53 @@ export class Controls {
         ay = p.y - h.y;
       }
     }
+    // Behind the hero, the hero looks where it's heading (not at the mouse).
+    if (this.heading !== null) {
+      ax = -Math.sin(this.heading);
+      ay = -Math.cos(this.heading);
+    }
     return makeInput(mx, my, ax, ay, { attack, skill, dash, potion, ability, swap, target });
+  }
+
+  /** The next step towards a point: straight when the way is clear, else down the flood from the goal. */
+  private stepTowards(sim: RaidSim, goal: { x: number; y: number }): { x: number; y: number } {
+    const h = sim.hero;
+    const { width, height } = sim.map;
+    const gx = Math.floor(goal.x);
+    const gy = Math.floor(goal.y);
+    const tile = gy * width + gx;
+    if (!this.flow || this.flow.tile !== tile) this.flow = { tile, dist: floodDistances(sim.grid.walk, width, height, gx, gy) };
+    const dist = this.flow.dist;
+    const cx = Math.floor(h.x);
+    const cy = Math.floor(h.y);
+    const here = dist[cy * width + cx] ?? -1;
+    // Unreachable goal (clicked a wall): just head that way.
+    if (here < 0) return { x: goal.x - h.x, y: goal.y - h.y };
+    if (here <= 1) return { x: goal.x - h.x, y: goal.y - h.y };
+    // Look a few steps down the flood and aim at the furthest tile we can see in a straight line.
+    let bx = cx;
+    let by = cy;
+    for (let i = 0; i < 6; i++) {
+      let best = dist[by * width + bx] ?? -1;
+      let nx = bx;
+      let ny = by;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+        const x = bx + dx;
+        const y = by + dy;
+        const v = dist[y * width + x] ?? -1;
+        // Diagonals only when both sides are open (no cutting corners).
+        if (dx !== 0 && dy !== 0 && ((dist[by * width + x] ?? -1) < 0 || (dist[y * width + bx] ?? -1) < 0)) continue;
+        if (v >= 0 && v < best) {
+          best = v;
+          nx = x;
+          ny = y;
+        }
+      }
+      if (nx === bx && ny === by) break;
+      bx = nx;
+      by = ny;
+    }
+    return { x: bx + 0.5 - h.x, y: by + 0.5 - h.y };
   }
 
   /** Tab: the next enemy by distance (nearest first), skipping the current target. */
@@ -178,7 +345,7 @@ export class Controls {
       e.preventDefault();
     }
     if (down && (e.code === 'KeyF' || e.code === 'KeyJ') && !e.repeat) this.attackLatched = true;
-    if (down && (e.code === 'KeyQ' || e.code === 'KeyR') && !e.repeat) this.potionLatched = true;
+    if (down && (e.code === 'KeyR' || e.code === 'KeyH') && !e.repeat) this.potionLatched = true;
     if (down && /^Digit[0-9]$/.test(e.code)) {
       // Holding a key keeps pressing it (and the engine queues it near the end of the GCD).
       const n = Number(e.code.slice(5));
