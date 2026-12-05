@@ -270,7 +270,7 @@ export class EditorView {
   }
 
   private roomSize(room: RoomInstance): { w: number; h: number } {
-    const one = buildCastleMap({ schemaVersion: 2, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...room, cell: { x: 0, y: 0 }, placements: [] }] });
+    const one = buildCastleMap({ schemaVersion: 3, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...room, cell: { x: 0, y: 0 }, placements: [] }] });
     let w = 0;
     let h = 0;
     for (let i = 0; i < one.roomOf.length; i++) {
@@ -297,7 +297,7 @@ export class EditorView {
       this.ghostKey = key;
       const grp = new THREE.Group();
       if (g.kind === 'room') {
-        const one = buildCastleMap({ schemaVersion: 2, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...g.room, cell: { x: 0, y: 0 }, placements: [] }] });
+        const one = buildCastleMap({ schemaVersion: 3, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...g.room, cell: { x: 0, y: 0 }, placements: [] }] });
         const lvl = buildLevel(one);
         ghostify(lvl, g.valid);
         const { w, h } = this.roomSize(g.room);

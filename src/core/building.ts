@@ -86,7 +86,7 @@ export type ValidationState =
 export function validationState(c: Castle): ValidationState {
   const v = c.validation;
   if (!v) return { kind: 'needs-validation', reason: 'Slottet er ikke validert ennå.' };
-  if ((v.schema ?? 1) < 2) return { kind: 'needs-validation', reason: 'Rommene er blitt større. Valider slottet på nytt.' };
+  if ((v.schema ?? 1) < 3) return { kind: 'needs-validation', reason: 'Rommene er bygget om til trange kamre og ganger. Valider slottet på nytt.' };
   if (v.structureHash !== structureHash(c)) return { kind: 'needs-validation', reason: 'Rom eller dører er endret.' };
   if (castleBuildPoints(c) > v.bpAtValidation * 1.1 + 0.001) return { kind: 'needs-validation', reason: 'Mer enn 10 % flere byggepoeng enn ved validering.' };
   return v.castleVersion === c.version ? { kind: 'live' } : { kind: 'adjusted' };
@@ -104,7 +104,7 @@ export function makeValidation(c: Castle, timeMs: number, killedPlacementIds: Se
       if (p.kind === 'monster' && !isBossId(p.type) && !killedPlacementIds.has(p.id)) sleeping.push(p.id);
     }
   }
-  return { castleVersion: c.version, structureHash: structureHash(c), bpAtValidation: castleBuildPoints(c), targetTimeMs: timeMs, sleepingPlacementIds: sleeping, schema: 2 };
+  return { castleVersion: c.version, structureHash: structureHash(c), bpAtValidation: castleBuildPoints(c), targetTimeMs: timeMs, sleepingPlacementIds: sleeping, schema: 3 };
 }
 
 /**

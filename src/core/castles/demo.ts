@@ -107,8 +107,6 @@ export const DEMO_CASTLE: Castle = migrateCastle({
       rotation: 0,
       placements: [
         mon('troll_chieftain', 6, 5),
-        mon('snotling', 4, 7),
-        mon('snotling', 8, 7),
         trap('flamethrower', 1, 4, 0),
         trap('flamethrower', 11, 8, 180),
         trap('spikes', 5, 10),
@@ -149,9 +147,9 @@ export const DEMO_CASTLE: Castle = migrateCastle({
     castleVersion: 2,
     structureHash: 'demo-v2',
     bpAtValidation: 120,
-    targetTimeMs: 95_000,
+    targetTimeMs: 120_000,
     sleepingPlacementIds: sleepy.map((p) => p.id),
-    schema: 2,
+    schema: 3,
   },
 });
 

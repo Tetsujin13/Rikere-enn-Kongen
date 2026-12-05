@@ -23,14 +23,14 @@ const ok = (r: ReturnType<typeof addRoom>): Castle => {
   return r.castle;
 };
 /** World tile near the corner of the starter hall (cell 2,3), plus local offsets. */
-const hallTile = (dx = 0, dy = 0) => ({ x: 2 * CELL_TILES + 2 + dx, y: 3 * CELL_TILES + 2 + dy });
+const hallTile = (dx = 0, dy = 0) => ({ x: 2 * CELL_TILES + 7 + dx, y: 3 * CELL_TILES + 7 + dy });
 
 describe('drag-and-drop editing', () => {
   it('finds the room and template tile under a world tile', () => {
     const c = starterCastle('p', 'x');
     const at = roomAtTile(c, hallTile())!;
     expect(at.room.template).toBe('hall');
-    expect(at.local).toEqual({ x: 2, y: 2 });
+    expect(at.local).toEqual({ x: 7, y: 7 });
     expect(roomAtTile(c, { x: 0, y: 0 })).toBeNull();
     expect(roomCellFor({ x: 60, y: 30 }, { x: 1, y: 0 })).toEqual({ x: 1, y: 1 });
   });

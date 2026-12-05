@@ -109,7 +109,7 @@ export interface Validation {
 
 export interface Castle {
   /** 1 = placements on the old 13-tile grid (migrated on load), 2 = current. */
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   id: string;
   /** null = AI castle. */
   ownerId: string | null;

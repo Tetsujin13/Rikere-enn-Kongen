@@ -35,6 +35,11 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
     return;
   }
 
+  // Out of combat, like WoW: after 6 seconds without fighting, health comes back quickly.
+  if (h.hp < h.maxHp && sim.tick - Math.max(h.lastCombatTick, h.lastHurtTick) > ticks(6) && !sim.monsters.some((m) => m.aware && m.mode !== 'dead' && m.mode !== 'dormant' && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < 100)) {
+    h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.04 * TICK_SECONDS);
+  }
+
   // Potion.
   if (input.potion && h.potions > 0 && h.potionCooldown === 0 && h.hp < h.maxHp) {
     const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * stats.potionHeal));

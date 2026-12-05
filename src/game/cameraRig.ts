@@ -1,9 +1,11 @@
 // The raid camera. Two modes, switched with V or the camera button:
-//  - "Oversikt": Mighty Quest's isometric view from above. Zoom with the
-//    wheel, + / − or a pinch; turn it by dragging or with two fingers.
-//  - "Bak helten": a WoW-style third-person camera behind the hero. Drag
-//    (left or right mouse, or two fingers) to look around, wheel to zoom.
-// Movement keys follow the camera: W always walks "into the screen".
+//  - "Oversikt" (Torchlight/Diablo): from above at an angle. It glides after
+//    the hero and looks a little ahead of where you're going. Q/E turn it in
+//    45° steps, right-drag turns it freely; wheel, + / − or a pinch zooms.
+//  - "Bak helten" (WoW): behind the hero, following where the hero faces.
+//    Hold the right mouse to steer with the mouse (mouselook); left-drag looks
+//    around without turning the hero; it swings back when you walk.
+// Left mouse in "Oversikt" is for walking and fighting (see controls.ts).
 
 import * as THREE from 'three';
 
@@ -33,6 +35,15 @@ export class CameraRig {
   mode: CameraMode;
   /** Turn around the hero, radians. 0 = looking north, as the map is drawn. */
   yaw = 0;
+  /** Where the yaw is heading (Q/E steps glide there). */
+  private yawGoal: number | null = null;
+  /** Looking a little ahead of the hero (smoothed). */
+  private lead = new THREE.Vector3();
+  private lastHero: { x: number; y: number } | null = null;
+  /** Right mouse held: mouselook in "Bak helten". */
+  rightHeld = false;
+  /** Left-drag in "Bak helten": free look; the camera swings back when you move. */
+  private freeLook = false;
   private pitch = 0.42;
   private isoZoom: number;
   private thirdZoom: number;
@@ -63,6 +74,7 @@ export class CameraRig {
       // Touch on the joystick or buttons never reaches the canvas.
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, button: e.button });
       if (this.pointers.size === 1) this.dragging = false;
+      if (e.button === 2) this.rightHeld = true;
       if (this.pointers.size === 2) this.pinch = this.pinchState();
     });
     on(window, 'pointermove', (e) => {
@@ -82,15 +94,24 @@ export class CameraRig {
         this.dragging = true;
         return;
       }
-      // Mouse drags turn the camera; a single finger is for the joystick and taps.
+      // A single finger is for the joystick and taps.
       if (e.pointerType === 'touch') return;
+      // Overview: the left mouse walks and fights; only right/middle drags turn the camera.
+      // Behind the hero: right-drag steers (mouselook), left-drag looks around.
+      const turns = p.button === 2 || p.button === 1 || this.mode === 'third';
+      if (!turns) return;
       if (!this.dragging && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > DRAG_PX) this.dragging = true;
       if (this.dragging) {
+        this.yawGoal = null;
         this.yaw -= dx * 0.008;
-        if (this.mode === 'third') this.pitch = Math.max(0.12, Math.min(1.2, this.pitch + dy * 0.006));
+        if (this.mode === 'third') {
+          this.pitch = Math.max(0.12, Math.min(1.2, this.pitch + dy * 0.006));
+          if (p.button === 0) this.freeLook = true;
+        }
       }
     });
     const up = (e: PointerEvent) => {
+      if (e.button === 2) this.rightHeld = false;
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) this.pinch = null;
     };
@@ -99,9 +120,32 @@ export class CameraRig {
     on(window, 'keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       if (e.code === 'KeyV') this.toggle();
+      // Overview: Q/E turn the camera a quarter-step (in "Bak helten" they strafe).
+      if (this.mode === 'iso' && !e.repeat && (e.code === 'KeyQ' || e.code === 'KeyE')) this.turnStep(e.code === 'KeyQ' ? 1 : -1);
       if (e.code === 'Equal' || e.code === 'NumpadAdd') this.zoomBy(1 / 1.15);
       if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.zoomBy(1.15);
     });
+  }
+
+  /** Glides the camera 45° around the hero. */
+  turnStep(dir: number): void {
+    const base = this.yawGoal ?? this.yaw;
+    this.yawGoal = Math.round((base + (dir * Math.PI) / 4) / (Math.PI / 4)) * (Math.PI / 4);
+  }
+
+  /** Behind the hero: swing the camera to look the way the hero faces (unless the player is looking around). */
+  follow(heading: number, moving: boolean, dt: number): void {
+    if (this.mode !== 'third') return;
+    if (this.rightHeld) {
+      this.freeLook = false;
+      return;
+    }
+    if (moving) this.freeLook = false;
+    if (this.freeLook) return;
+    let d = heading - this.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    this.yaw += d * Math.min(1, dt * (moving ? 5 : 2.5));
   }
 
   /** True if the last press turned into a camera drag (so it isn't a click). */
@@ -153,9 +197,26 @@ export class CameraRig {
   }
 
   update(heroX: number, heroY: number, dt: number, snap = false): void {
-    const want = new THREE.Vector3(heroX, 0, heroY);
+    // Q/E steps glide.
+    if (this.yawGoal !== null) {
+      const d = this.yawGoal - this.yaw;
+      this.yaw += d * Math.min(1, dt * 8);
+      if (Math.abs(d) < 0.002) {
+        this.yaw = this.yawGoal;
+        this.yawGoal = null;
+      }
+    }
+    // Overview: look a little ahead of where the hero is going.
+    if (this.lastHero && dt > 0) {
+      const vx = (heroX - this.lastHero.x) / dt;
+      const vy = (heroY - this.lastHero.y) / dt;
+      const ahead = this.mode === 'iso' ? 0.45 : 0;
+      this.lead.lerp(new THREE.Vector3(vx * ahead, 0, vy * ahead), Math.min(1, dt * 2.5));
+    }
+    this.lastHero = { x: heroX, y: heroY };
+    const want = new THREE.Vector3(heroX + this.lead.x, 0, heroY + this.lead.z);
     if (snap) this.focus.copy(want);
-    else this.focus.lerp(want, Math.min(1, dt * (this.mode === 'third' ? 12 : 6)));
+    else this.focus.lerp(want, Math.min(1, dt * (this.mode === 'third' ? 14 : 7)));
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
     if (this.mode === 'iso') {
       const off = ISO_OFFSET.clone().multiplyScalar(this.isoZoom).applyQuaternion(q);

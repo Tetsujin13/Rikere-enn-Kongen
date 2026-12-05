@@ -401,7 +401,7 @@ export function generateLayout(opts: AiCastleOptions, attemptSeed = 0): AiCastle
     const owner = personality.owners[Math.floor(rng.next() * personality.owners.length)] as string;
     const castleName = personality.castleNames[Math.floor(rng.next() * personality.castleNames.length)] as string;
     const castle: Castle = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       id: `ai-${opts.seed}-${level}`,
       ownerId: null,
       name: castleName,

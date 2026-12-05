@@ -69,6 +69,12 @@ export class Bot {
       if (this.sim.monsters.every((m) => m.mode === 'dead' || !m.aware)) return NO_INPUT;
     }
     this.dodging = false;
+    // Rest up between fights (health comes back out of combat), like any sensible player.
+    const me = this.sim.hero;
+    const nearGate = !this.sim.bossPulled && this.sim.map.bossGate.some((g) => (g.x + 0.5 - me.x) ** 2 + (g.y + 0.5 - me.y) ** 2 < 10 * 10);
+    const restTo = nearGate ? 0.97 : 0.7;
+    // (Not where something keeps hurting us: a trap's reach is no place to rest.)
+    if (!me.dead && me.hp < me.maxHp * restTo && !this.inFight() && this.sim.tick - me.lastHurtTick > 40 && this.sim.tick - Math.max(me.lastCombatTick, me.lastHurtTick) < 20 * 25) return NO_INPUT;
     const raw = this.decide();
     const sim = this.sim;
     const h = sim.hero;
@@ -235,6 +241,24 @@ export class Bot {
       const tooClose = ranged && !pushing && !h.cast && (hunterClass ? target.dist < 2.5 : !!target.boss && target.dist < 2.4);
       let mx = tooClose ? -ax : inReach ? 0 : ax;
       let my = tooClose ? -ay : inReach ? 0 : ay;
+      // Kiting in a tight room: circle around its middle instead of backing into a corner.
+      if (tooClose) {
+        const d = Math.hypot(ax, ay) || 1;
+        const awayX = -ax / d;
+        const awayY = -ay / d;
+        const c = this.roomCentre(h.room);
+        const cx = c.x - h.x;
+        const cy = c.y - h.y;
+        let tx = -awayY;
+        let ty = awayX;
+        if (tx * cx + ty * cy < 0) {
+          tx = -tx;
+          ty = -ty;
+        }
+        const cl = Math.hypot(cx, cy) || 1;
+        mx = awayX * 0.6 + tx * 0.9 + (cx / cl) * 0.35;
+        my = awayY * 0.6 + ty * 0.9 + (cy / cl) * 0.35;
+      }
       // Pillar or wall in the way: walk around it along the floor instead.
       if (!tooClose && !inReach && !hasClearPath(sim.grid, h.x, h.y, target.x, target.y, HERO_RADIUS)) {
         const step = this.stepTowards(target.x, target.y);

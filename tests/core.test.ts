@@ -5,7 +5,7 @@ import { buildCastleMap, rotateLocal, rotateSide, Tile } from '../src/core/castl
 import { DEMO_CASTLE, demoCastleWithBoss } from '../src/core/castles/demo';
 import { ELITE, MONSTERS, POTIONS, TRAPS } from '../src/core/content';
 import { createRng } from '../src/core/rng';
-import { CELL_TILES, ROOM_SCALE, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../src/core/rooms';
+import { CELL_TILES, DOOR_DEPTH, DOOR_OFFSETS, ROOM_SCALE, ROOM_TEMPLATE_LIST, ROOM_TEMPLATES } from '../src/core/rooms';
 import { computeStars, timeLimitSeconds } from '../src/core/rules';
 import { makeInput, NO_INPUT, type TickInput } from '../src/core/sim/input';
 import { RaidSim, type SimEvent } from '../src/core/sim/raidSim';
@@ -263,6 +263,7 @@ describe('raid simulation', () => {
   it('potions heal 40 % and run out', () => {
     const sim = new RaidSim(testCastle([]), { seed: 1, profile: 'standard' });
     sim.hero.hp = 10;
+    sim.hero.lastHurtTick = sim.tick; // in combat: no resting regen
     sim.step(makeInput(0, 0, 0, 0, { potion: true }));
     expect(sim.hero.hp).toBe(10 + Math.round(sim.hero.maxHp * POTIONS.heal));
     expect(sim.hero.potions).toBe(POTIONS.perRaid - 1);
@@ -402,7 +403,7 @@ describe('boss rooms', () => {
       if (map.errors.length > 0) continue; // the test castle has no room for the big ones
       const sim = new RaidSim(castle, { seed: 1, profile: 'standard', classId: 'hunter' });
       const boss = sim.monsters.find((m) => m.boss)!;
-      expect(sim.map.bossGate).toHaveLength(3);
+      expect(sim.map.bossGate).toHaveLength(DOOR_OFFSETS.length * DOOR_DEPTH);
       // In the doorway: nothing happens, and the boss shrugs off damage.
       const g = sim.map.bossGate[1]!;
       const step = { x: Math.sign(boss.x - (g.x + 0.5)), y: Math.sign(boss.y - (g.y + 0.5)) };
