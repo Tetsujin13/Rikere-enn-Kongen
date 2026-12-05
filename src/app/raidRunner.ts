@@ -60,6 +60,8 @@ export class RaidRunner {
     private start: RaidStart,
   ) {
     this.sim = new RaidSim(start.castle, start);
+    // Test hook (#debug in the address): lets automated checks move the hero around.
+    if (typeof location !== 'undefined' && location.hash.includes('debug')) (window as unknown as { __REK_SIM__?: RaidSim }).__REK_SIM__ = this.sim;
     this.view = new RaidRenderer(gl, this.sim, start.names ?? []);
     this.controls = new Controls(canvas, this.view);
     this.hud = new Hud(this.sim, this.view, start.names ?? []);

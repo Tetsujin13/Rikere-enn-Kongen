@@ -3,9 +3,10 @@
 // under the pointer?"; the editor screen owns the castle and the rules.
 
 import * as THREE from 'three';
-import { buildCastleMap, CASTLE_CELLS, DOOR_MID_INDEX, MAP_TILES, SIDE_STEP, Tile, type CastleMap } from '../core/castleMap';
+import { buildCastleMap, CASTLE_CELLS, DOOR_MID_INDEX, floorOrigin, MAP_TILES, SIDE_STEP, Tile, type CastleMap } from '../core/castleMap';
+import { FLOORS } from '../core/types';
 import { ELITE } from '../core/content';
-import { CELL_TILES } from '../core/rooms';
+import { CELL_TILES, ROOM_TEMPLATES } from '../core/rooms';
 import type { Castle, MonsterId, RoomInstance, TilePos, TrapId } from '../core/types';
 import type { Actor } from './actors';
 import { assets } from './assets';
@@ -119,16 +120,25 @@ export class EditorView {
 
   // ------------------------------------------------------------- content
 
-  /** Rebuilds the whole view for a castle. Cheap enough to call after every change. */
-  setCastle(castle: Castle): void {
+  /** Which floor the editor shows, and where it starts in the map (everything is shifted so it sits at 0). */
+  private floor = 0;
+  private floorX0 = 0;
+
+  /** Rebuilds the whole view for a castle (one floor of it). Cheap enough to call after every change. */
+  setCastle(castle: Castle, floor = this.floor): void {
     this.lastCastle = castle;
-    const map = buildCastleMap(castle);
+    this.floor = floor;
+    const map = buildCastleMap(castle, { floors: FLOORS });
     this.map = map;
+    this.floorX0 = floorOrigin(map, floor) ?? 0;
     if (this.level) {
       this.scene.remove(this.level);
       disposeTree(this.level);
     }
     this.level = buildLevel(map);
+    this.level.position.x = -this.floorX0;
+    this.things.position.x = -this.floorX0;
+    this.marks.position.x = -this.floorX0;
     this.scene.add(this.level);
     if (this.env) {
       this.scene.remove(this.env.group);
@@ -137,6 +147,7 @@ export class EditorView {
     }
     if (assets.ready) {
       this.env = buildEnvironment(map);
+      this.env.group.position.x = -this.floorX0;
       this.scene.add(this.env.group);
     }
     this.torchLights.setLevel(this.level);
@@ -228,7 +239,7 @@ export class EditorView {
       const step = SIDE_STEP[d.side];
       const ax = mid.x + 0.5 + step.x * 1.1;
       const ay = mid.y + 0.5 + step.y * 1.1;
-      if (ax < 0 || ay < 0 || ax > MAP_TILES || ay > MAP_TILES) continue;
+      if (ax < this.floorX0 || ay < 0 || ax > this.floorX0 + MAP_TILES || ay > MAP_TILES) continue;
       const arrow = new THREE.Mesh(arrowGeo, arrowMat);
       arrow.rotation.x = -Math.PI / 2;
       // Shape points +y; on the ground that is -z (north). Turn to the door's side.
@@ -266,16 +277,24 @@ export class EditorView {
     }
     const root = placementId ? this.pidRoots.get(placementId) : undefined;
     this.selectRing.visible = !!root;
-    if (root) this.selectRing.position.set(root.position.x, 0.05, root.position.z);
+    if (root) this.selectRing.position.set(root.position.x - this.floorX0, 0.05, root.position.z);
+  }
+
+  /** A map of just this room at the corner of floor 0 (stairs also fill the next floor), and where floor 0 starts. */
+  private soloMap(room: RoomInstance): { map: CastleMap; x0: number } {
+    const map = buildCastleMap({ schemaVersion: 3, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...room, floor: 0, cell: { x: 0, y: 0 }, placements: [] }] });
+    return { map, x0: floorOrigin(map, 0) ?? 0 };
   }
 
   private roomSize(room: RoomInstance): { w: number; h: number } {
-    const one = buildCastleMap({ schemaVersion: 3, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...room, cell: { x: 0, y: 0 }, placements: [] }] });
+    const { map: one, x0 } = this.soloMap(room);
     let w = 0;
     let h = 0;
     for (let i = 0; i < one.roomOf.length; i++) {
       if (one.roomOf[i] !== 0) continue;
-      w = Math.max(w, (i % one.width) + 1);
+      const x = i % one.width;
+      if (x < x0 || x >= x0 + MAP_TILES) continue;
+      w = Math.max(w, x - x0 + 1);
       h = Math.max(h, Math.floor(i / one.width) + 1);
     }
     return { w, h };
@@ -297,8 +316,9 @@ export class EditorView {
       this.ghostKey = key;
       const grp = new THREE.Group();
       if (g.kind === 'room') {
-        const one = buildCastleMap({ schemaVersion: 3, id: 'g', ownerId: null, name: '', version: 1, heartLevel: 1, validation: null, rooms: [{ ...g.room, cell: { x: 0, y: 0 }, placements: [] }] });
+        const { map: one, x0 } = this.soloMap(g.room);
         const lvl = buildLevel(one);
+        lvl.position.x = -x0;
         ghostify(lvl, g.valid);
         const { w, h } = this.roomSize(g.room);
         const foot = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: g.valid ? 0x3cff7a : 0xff3b2f, transparent: true, opacity: 0.22, depthWrite: false }));
@@ -403,6 +423,9 @@ export class EditorView {
     let x1 = -Infinity;
     let y1 = -Infinity;
     for (const r of castle.rooms) {
+      const f = r.floor ?? 0;
+      const st = ROOM_TEMPLATES[r.template]?.stairs;
+      if (f !== this.floor && !(st && f + st.dir === this.floor)) continue;
       const { w, h } = this.roomSize(r);
       x0 = Math.min(x0, r.cell.x * CELL_TILES);
       y0 = Math.min(y0, r.cell.y * CELL_TILES);

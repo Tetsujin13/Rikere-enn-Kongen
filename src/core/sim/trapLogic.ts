@@ -1,6 +1,6 @@
 // Trap behaviour. Traps hurt monsters too: placing them is a choice.
 
-import type { TrapSpawn } from '../castleMap';
+import { floorAt, floorOrigin, type TrapSpawn } from '../castleMap';
 import { HERO_RADIUS, MONSTERS, TRAPS } from '../content';
 import { TICK_SECONDS, ticks } from '../rules';
 import { transparent, walkable } from './geometry';
@@ -207,6 +207,34 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         break;
       }
 
+      case 'trapdoor': {
+        if (t.mode === 'cooldown') {
+          if (--t.timer <= 0) t.mode = 'armed';
+          break;
+        }
+        const h = sim.heroes.find((x) => !x.dead && x.dashTicks === 0 && insideTile(x.x, x.y, t.tx, t.ty, 0.2));
+        if (!h) break;
+        t.mode = 'cooldown';
+        t.timer = ticks(b.rearm);
+        events.push({ type: 'trapTriggered', id: t.id });
+        const landing = landingBelow(sim, t.tx, t.ty);
+        sim.withHero(h.id, () => {
+          if (landing) {
+            sim.moveHeroTo(h, landing.x, landing.y);
+            events.push({ type: 'heroFell', floor: landing.floor });
+            // A hard landing: a share of your life, and a moment to get up.
+            sim.damageHero(Math.max(def.damage, (h.maxHp * b.fallDamage) / sim.dangerScale), 'trap', events);
+            h.rootTicks = ticks(0.7);
+          } else {
+            // Nothing below: just a nasty drop into a shallow hole.
+            sim.damageHero(def.damage * 2, 'trap', events);
+            h.rootTicks = ticks(1);
+            events.push({ type: 'heroRooted' });
+          }
+        }, events);
+        break;
+      }
+
       case 'barrel': {
         if (t.mode !== 'fuse') break;
         if (--t.timer <= 0) {
@@ -230,6 +258,30 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         break;
     }
   }
+}
+
+/** The nearest floor tile one floor below (tx, ty), if there is a room there. */
+function landingBelow(sim: RaidSim, tx: number, ty: number): { x: number; y: number; floor: number } | null {
+  const here = floorAt(sim.map, tx);
+  const below = floorOrigin(sim.map, here.floor - 1);
+  if (below === null) return null;
+  const lx = tx - here.x0 + below;
+  for (let r = 0; r <= 5; r++) {
+    let best: { x: number; y: number } | null = null;
+    let bestD = Infinity;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !walkable(sim.grid, lx + dx, ty + dy)) continue;
+        const d = dx * dx + dy * dy;
+        if (d < bestD) {
+          bestD = d;
+          best = { x: lx + dx + 0.5, y: ty + dy + 0.5 };
+        }
+      }
+    }
+    if (best) return { ...best, floor: here.floor - 1 };
+  }
+  return null;
 }
 
 /** Runs trap code for each living hero (as that hero), with its slot in TrapState.lastHit. */

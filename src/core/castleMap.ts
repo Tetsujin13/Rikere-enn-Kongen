@@ -2,10 +2,16 @@
 // can walk on, and checks that the castle is playable.
 
 import { CELL_TILES, DOOR_DEPTH, DOOR_OFFSETS, ROOM_SCALE, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
-import { isBossId, type Castle, type MonsterId, type Rotation, type TilePos, type TrapId } from './types';
+import { FLOORS, isBossId, type Castle, type MonsterId, type Rotation, type TilePos, type TrapId } from './types';
 
 export const CASTLE_CELLS = 6;
 export const MAP_TILES = CASTLE_CELLS * CELL_TILES;
+/**
+ * Floors are laid side by side in the simulation, far enough apart that you
+ * never see one from another (the renderer shows one floor at a time).
+ */
+export const FLOOR_STRIDE_CELLS = CASTLE_CELLS + 5;
+export const FLOOR_STRIDE = FLOOR_STRIDE_CELLS * CELL_TILES;
 
 export const enum Tile {
   Floor = 0,
@@ -14,6 +20,10 @@ export const enum Tile {
   Vault = 3,
   Pit = 4,
   Table = 5,
+  /** Stair steps: you can't walk on them (take the top step), but you can see over them. */
+  Stair = 6,
+  /** A secret door: looks like a cracked wall until someone pushes on it. */
+  Secret = 7,
 }
 
 /** Tiles you can walk on. */
@@ -23,7 +33,7 @@ export function tileWalkable(t: number | undefined): boolean {
 
 /** Tiles you can see and shoot across. */
 export function tileTransparent(t: number | undefined): boolean {
-  return t === Tile.Floor || t === Tile.Pit || t === Tile.Table;
+  return t === Tile.Floor || t === Tile.Pit || t === Tile.Table || t === Tile.Stair;
 }
 
 export interface MonsterSpawn {
@@ -62,7 +72,30 @@ export interface CastleMap {
   bossAggroDepth: number;
   /** Every door of every room; `open` when it meets a door of the next room. For the editor. */
   doors: { room: number; side: Side; tiles: TilePos[]; open: boolean }[];
+  /** The floors in this map and where each starts (tile x). */
+  floors: { floor: number; x0: number }[];
+  /** Stair mouths: walking onto `tile` takes you to `to` on the other floor. */
+  portals: { tile: number; to: { x: number; y: number }; from: number; toFloor: number }[];
+  /** For path finding: tile → tiles one step away through the stairs, and back. */
+  jumps: Map<number, number[]>;
+  jumpsBack: Map<number, number[]>;
+  /** Stairs to draw: the steps, the mouth and which way they go. */
+  stairs: { room: number; floor: number; kind: 'spiral' | 'straight'; descends: boolean; mouth: { x: number; y: number }; steps: TilePos[] }[];
+  /** Secret doors (closed at the start of a raid). */
+  secretDoors: { tiles: TilePos[]; rooms: [number, number]; alongX: boolean }[];
   errors: string[];
+}
+
+/** The floor a tile x lies on (or the nearest one). */
+export function floorAt(map: Pick<CastleMap, 'floors'>, x: number): { floor: number; x0: number } {
+  let best = map.floors[0] ?? { floor: 0, x0: 0 };
+  for (const f of map.floors) if (x >= f.x0) best = f;
+  return best;
+}
+
+/** Where a floor starts in the map (tile x), or null if the map has no such floor. */
+export function floorOrigin(map: Pick<CastleMap, 'floors'>, floor: number): number | null {
+  return map.floors.find((f) => f.floor === floor)?.x0 ?? null;
 }
 
 const SIDE_ORDER: Side[] = ['N', 'E', 'S', 'W'];
@@ -109,6 +142,8 @@ function charToTile(ch: string): Tile {
       return Tile.Pit;
     case 't':
       return Tile.Table;
+    case '=':
+      return Tile.Stair;
     default:
       return Tile.Floor;
   }
@@ -204,16 +239,32 @@ function roomLabel(template: string): string {
   return ROOM_TEMPLATES[template as keyof typeof ROOM_TEMPLATES]?.name ?? 'Et rom';
 }
 
-export function buildCastleMap(input: Castle): CastleMap {
+export function buildCastleMap(input: Castle, opts: { floors?: readonly number[] } = {}): CastleMap {
   const castle = migrateCastle(input);
-  const width = MAP_TILES;
+  const errors: string[] = [];
+  const floorOfRoom = (r: { floor?: number }) => r.floor ?? 0;
+
+  // Which floors the castle uses (stairs reach one floor further).
+  const used = new Set<number>([0, ...(opts.floors ?? [])]);
+  for (const room of castle.rooms) {
+    const t = ROOM_TEMPLATES[room.template];
+    used.add(floorOfRoom(room));
+    if (t?.stairs) used.add(floorOfRoom(room) + t.stairs.dir);
+  }
+  const floorList = [...used].filter((f) => (FLOORS as readonly number[]).includes(f)).sort((a, b) => a - b);
+  const minFloor = floorList[0] as number;
+  const floors = floorList.map((f) => ({ floor: f, x0: (f - minFloor) * FLOOR_STRIDE }));
+  const origin = (f: number) => (f - minFloor) * FLOOR_STRIDE;
+  const width = (floorList[floorList.length - 1]! - minFloor) * FLOOR_STRIDE + MAP_TILES;
   const height = MAP_TILES;
   const tiles = new Uint8Array(width * height).fill(Tile.Wall);
   const roomOf = new Int16Array(width * height).fill(-1);
-  const errors: string[] = [];
   const monsters: MonsterSpawn[] = [];
   const traps: TrapSpawn[] = [];
   const links: [number, number][] = [];
+  const portals: CastleMap['portals'] = [];
+  const stairs: CastleMap['stairs'] = [];
+  const secretDoors: CastleMap['secretDoors'] = [];
   let heroStart: { x: number; y: number } | null = null;
   let vault: { x: number; y: number } | null = null;
 
@@ -223,38 +274,20 @@ export function buildCastleMap(input: Castle): CastleMap {
   const doors: DoorRecord[] = [];
   const doorAt = new Map<string, number>();
   const bossGate: TilePos[] = [];
+  /** Per stair room: its two parts' mouths and arrival tiles. */
+  const stairParts = new Map<number, { floor: number; mouth: TilePos[]; arrive: TilePos | null }[]>();
 
-  // 1. Stamp each rotated room into the map.
-  castle.rooms.forEach((room, r) => {
-    const t = ROOM_TEMPLATES[room.template];
-    if (!t) {
-      errors.push(`Rom ${room.id} har en ukjent mal.`);
-      validRoom.push(false);
-      return;
-    }
-    const size = rotatedCells(t, room.rotation);
-    const cells: string[] = [];
-    for (let cy = room.cell.y; cy < room.cell.y + size.h; cy++) for (let cx = room.cell.x; cx < room.cell.x + size.w; cx++) cells.push(`${cx},${cy}`);
-    const outside = room.cell.x < 0 || room.cell.y < 0 || room.cell.x + size.w > CASTLE_CELLS || room.cell.y + size.h > CASTLE_CELLS;
-    if (outside) {
-      errors.push(`${roomLabel(room.template)} ligger utenfor rutenettet.`);
-      validRoom.push(false);
-      return;
-    }
-    if (cells.some((c) => occupied.has(c))) {
-      errors.push(`${roomLabel(room.template)} overlapper et annet rom.`);
-      validRoom.push(false);
-      return;
-    }
-    for (const c of cells) occupied.set(c, r);
-    validRoom.push(true);
-
+  /** Stamps one floor's part of a room: tiles, doors, stair mouths. */
+  const stamp = (r: number, room: Castle['rooms'][number], t: RoomTemplate, rows: readonly string[], doorDefs: readonly DoorDef[], floor: number, main: boolean) => {
     const tw = t.cellsW * CELL_TILES;
     const th = t.cellsH * CELL_TILES;
-    const ox = room.cell.x * CELL_TILES;
+    const ox = origin(floor) + room.cell.x * CELL_TILES;
     const oy = room.cell.y * CELL_TILES;
+    const mouth: TilePos[] = [];
+    const steps: TilePos[] = [];
+    let arrive: TilePos | null = null;
     for (let ly = 0; ly < th; ly++) {
-      const row = t.rows[ly] ?? '';
+      const row = rows[ly] ?? '';
       for (let lx = 0; lx < tw; lx++) {
         const ch = row[lx] ?? '#';
         const p = rotateLocal({ x: lx, y: ly }, room.rotation, tw, th);
@@ -270,10 +303,12 @@ export function buildCastleMap(input: Castle): CastleMap {
           if (vault) errors.push('Slottet har mer enn ett skattkammer.');
           vault = { x: wx + 0.5, y: wy + 0.5 };
         }
+        if (ch === 'P') mouth.push({ x: wx, y: wy });
+        if (ch === 'A') arrive = { x: wx, y: wy };
+        if (ch === '=') steps.push({ x: wx, y: wy });
       }
     }
-
-    for (const door of t.doors) {
+    for (const door of doorDefs) {
       const world = doorTiles(t, door).map((p) => {
         const q = rotateLocal(p, room.rotation, tw, th);
         return { x: ox + q.x, y: oy + q.y };
@@ -282,9 +317,75 @@ export function buildCastleMap(input: Castle): CastleMap {
       const i = doors.push(rec) - 1;
       for (const p of world) doorAt.set(`${p.x},${p.y}`, i);
     }
+    if (t.stairs && mouth.length > 0) {
+      const list = stairParts.get(r) ?? [];
+      list.push({ floor, mouth, arrive });
+      stairParts.set(r, list);
+      const mx = mouth.reduce((a, p) => a + p.x + 0.5, 0) / mouth.length;
+      const my = mouth.reduce((a, p) => a + p.y + 0.5, 0) / mouth.length;
+      // The main part of a down stair (and the far part of an up stair) goes down.
+      stairs.push({ room: r, floor, kind: t.stairs.kind, descends: main === (t.stairs.dir < 0), mouth: { x: mx, y: my }, steps });
+    }
+  };
+
+  // 1. Stamp each rotated room into the map (stairs on two floors).
+  castle.rooms.forEach((room, r) => {
+    const t = ROOM_TEMPLATES[room.template];
+    if (!t) {
+      errors.push(`Rom ${room.id} har en ukjent mal.`);
+      validRoom.push(false);
+      return;
+    }
+    const floor = floorOfRoom(room);
+    const other = t.stairs ? floor + t.stairs.dir : null;
+    if (!(FLOORS as readonly number[]).includes(floor) || (other !== null && !(FLOORS as readonly number[]).includes(other))) {
+      errors.push(other !== null ? `${roomLabel(room.template)} fører ut av slottet: det finnes ingen etasje der.` : `${roomLabel(room.template)} ligger på en etasje som ikke finnes.`);
+      validRoom.push(false);
+      return;
+    }
+    const size = rotatedCells(t, room.rotation);
+    const cells: string[] = [];
+    for (const f of other === null ? [floor] : [floor, other])
+      for (let cy = room.cell.y; cy < room.cell.y + size.h; cy++) for (let cx = room.cell.x; cx < room.cell.x + size.w; cx++) cells.push(`${f}:${cx},${cy}`);
+    const outside = room.cell.x < 0 || room.cell.y < 0 || room.cell.x + size.w > CASTLE_CELLS || room.cell.y + size.h > CASTLE_CELLS;
+    if (outside) {
+      errors.push(`${roomLabel(room.template)} ligger utenfor rutenettet.`);
+      validRoom.push(false);
+      return;
+    }
+    if (cells.some((c) => occupied.has(c))) {
+      errors.push(`${roomLabel(room.template)} overlapper et annet rom${other !== null ? ' (trapper tar samme rute i etasjen ' + (other < floor ? 'under' : 'over') + ')' : ''}.`);
+      validRoom.push(false);
+      return;
+    }
+    for (const c of cells) occupied.set(c, r);
+    validRoom.push(true);
+    stamp(r, room, t, t.rows, t.doors, floor, true);
+    if (t.stairs && other !== null) stamp(r, room, t, t.stairs.rows, t.stairs.doors, other, false);
   });
 
+  // Stair mouths lead to the arrival tile on the other part.
+  for (const parts of stairParts.values()) {
+    if (parts.length !== 2) continue;
+    for (const [a, b] of [
+      [parts[0]!, parts[1]!],
+      [parts[1]!, parts[0]!],
+    ] as const) {
+      if (!b.arrive) continue;
+      for (const m of a.mouth) portals.push({ tile: idx(m.x, m.y), to: { x: b.arrive.x + 0.5, y: b.arrive.y + 0.5 }, from: a.floor, toFloor: b.floor });
+    }
+  }
+  const jumps = new Map<number, number[]>();
+  const jumpsBack = new Map<number, number[]>();
+  for (const p of portals) {
+    const to = idx(Math.floor(p.to.x), Math.floor(p.to.y));
+    jumps.set(p.tile, [...(jumps.get(p.tile) ?? []), to]);
+    jumpsBack.set(to, [...(jumpsBack.get(to) ?? []), p.tile]);
+  }
+
   // 2. Open doors where two rooms both have a door facing each other.
+  //    A secret room's doors stay shut as a cracked wall (the edge rows) until pushed open.
+  const isSecret = (r: number) => !!ROOM_TEMPLATES[castle.rooms[r]!.template]?.secret;
   for (const door of doors) {
     const step = SIDE_STEP[door.side];
     const mid = door.tiles[DOOR_MID_INDEX] as TilePos;
@@ -293,8 +394,12 @@ export function buildCastleMap(input: Castle): CastleMap {
     const other = doors[otherIndex] as DoorRecord;
     if (other.room === door.room || other.side !== OPPOSITE[door.side]) continue;
     door.open = true;
-    if (door.room < other.room) links.push([door.room, other.room]);
-    for (const p of door.tiles) tiles[idx(p.x, p.y)] = Tile.Floor;
+    const secret = isSecret(door.room) || isSecret(other.room);
+    if (door.room < other.room) {
+      links.push([door.room, other.room]);
+      if (secret) secretDoors.push({ tiles: [...door.tiles.slice(0, DOOR_OFFSETS.length), ...other.tiles.slice(0, DOOR_OFFSETS.length)], rooms: [door.room, other.room], alongX: door.side === 'N' || door.side === 'S' });
+    }
+    door.tiles.forEach((p, k) => (tiles[idx(p.x, p.y)] = secret && k < DOOR_OFFSETS.length ? Tile.Secret : Tile.Floor));
     if (ROOM_TEMPLATES[castle.rooms[door.room]!.template]?.boss) bossGate.push(...door.tiles);
   }
 
@@ -306,7 +411,7 @@ export function buildCastleMap(input: Castle): CastleMap {
     const th = t.cellsH * CELL_TILES;
     for (const pl of room.placements) {
       const p = rotateLocal(pl.tile, room.rotation, tw, th);
-      const wx = room.cell.x * CELL_TILES + p.x;
+      const wx = origin(floorOfRoom(room)) + room.cell.x * CELL_TILES + p.x;
       const wy = room.cell.y * CELL_TILES + p.y;
       if (tiles[idx(wx, wy)] !== Tile.Floor) {
         errors.push(`Noe står ikke på gulvet i ${roomLabel(room.template).toLowerCase()}.`);
@@ -356,7 +461,7 @@ export function buildCastleMap(input: Castle): CastleMap {
   const goal = vault as { x: number; y: number } | null;
   if (start && goal) {
     const walk = walkMask(tiles);
-    const dist = floodDistances(walk, width, height, Math.floor(start.x), Math.floor(start.y));
+    const dist = floodDistances(walk, width, height, Math.floor(start.x), Math.floor(start.y), jumps);
     const gx = Math.floor(goal.x);
     const gy = Math.floor(goal.y);
     const reachable = [
@@ -365,7 +470,7 @@ export function buildCastleMap(input: Castle): CastleMap {
       [gx, gy + 1],
       [gx, gy - 1],
     ].some(([x, y]) => (dist[idx(x as number, y as number)] ?? -1) >= 0);
-    if (!reachable) errors.push('Det finnes ingen vei fra inngangen til skattkammeret.');
+    if (!reachable) errors.push(secretDoors.length > 0 ? 'Det finnes ingen vei fra inngangen til skattkammeret (hemmelige dører teller ikke).' : 'Det finnes ingen vei fra inngangen til skattkammeret.');
   }
 
   return {
@@ -382,6 +487,12 @@ export function buildCastleMap(input: Castle): CastleMap {
     bossGate,
     bossAggroDepth: ROOM_TEMPLATES[castle.rooms.find((rm) => !!ROOM_TEMPLATES[rm.template]?.boss)?.template ?? 'treasure']?.boss?.aggroDepth ?? 4,
     doors: doors.map((d) => ({ room: d.room, side: d.side, tiles: d.tiles, open: !!d.open })),
+    floors,
+    portals,
+    jumps,
+    jumpsBack,
+    stairs,
+    secretDoors,
     errors,
   };
 }
@@ -402,7 +513,7 @@ export function sightMask(tiles: Uint8Array): Uint8Array {
  * Breadth-first distances (in steps) from a tile to every walkable tile.
  * Unreachable tiles get -1. Used for validity checks, monster chasing and the bot.
  */
-export function floodDistances(walk: Uint8Array, width: number, height: number, sx: number, sy: number): Int32Array {
+export function floodDistances(walk: Uint8Array, width: number, height: number, sx: number, sy: number, jumps?: ReadonlyMap<number, readonly number[]>): Int32Array {
   const dist = new Int32Array(width * height).fill(-1);
   if (sx < 0 || sy < 0 || sx >= width || sy >= height) return dist;
   if (walk[sy * width + sx] !== 1) return dist;
@@ -431,6 +542,15 @@ export function floodDistances(walk: Uint8Array, width: number, height: number, 
     if (cy > 0 && dist[cur - width] === -1 && walk[cur - width] === 1) {
       dist[cur - width] = nd;
       queue[tail++] = cur - width;
+    }
+    // Stairs: one step to the other floor.
+    const via = jumps?.get(cur);
+    if (via) {
+      for (const n of via) {
+        if (dist[n] !== -1 || walk[n] !== 1) continue;
+        dist[n] = nd;
+        queue[tail++] = n;
+      }
     }
   }
   return dist;

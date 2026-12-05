@@ -13,6 +13,7 @@ import { buildDecals } from './decals';
 import { Tile, type CastleMap } from '../core/castleMap';
 import { createRng } from '../core/rng';
 import { pieceParts } from './assets';
+import { isHole } from './stairs';
 import type { Torch } from './level';
 
 const S = 0.5;
@@ -81,8 +82,8 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
       const t = at(x, y);
-      if (t === Tile.Wall || t === Tile.Pit) continue;
-      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx!, y + dy!) === Tile.Pit)) slabs.push([x, y]);
+      if (t === Tile.Wall || isHole(t)) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => isHole(at(x + dx!, y + dy!)))) slabs.push([x, y]);
       const anchor = x % 2 === 0 && y % 2 === 0;
       if (bigDone.has(y * map.width + x)) continue;
       if (anchor && plain(x, y) && plain(x + 1, y) && plain(x, y + 1) && plain(x + 1, y + 1) && hash(x, y, 7) < 0.35) {

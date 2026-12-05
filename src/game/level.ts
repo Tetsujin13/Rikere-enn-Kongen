@@ -10,6 +10,7 @@ import { CELL_TILES } from '../core/rooms';
 import { createRng } from '../core/rng';
 import { assets } from './assets';
 import { buildKitLevel } from './levelKit';
+import { buildSecretDoors, buildStairs, type SecretDoorView } from './stairs';
 import { mat } from './models';
 
 export const WALL_HEIGHT = 1.25;
@@ -25,7 +26,18 @@ export function levelTorches(level: THREE.Object3D): Torch[] {
 }
 
 export function buildLevel(map: CastleMap): THREE.Group {
-  return assets.ready ? buildKitLevel(map) : buildBasicLevel(map);
+  const group = assets.ready ? buildKitLevel(map) : buildBasicLevel(map);
+  // Stairs and secret doors, for both looks.
+  group.add(buildStairs(map));
+  const secrets = buildSecretDoors(map);
+  for (const s of secrets) group.add(s.root);
+  group.userData.secretDoors = secrets;
+  return group;
+}
+
+/** The secret doors built into a level (the raid sinks them when found). */
+export function levelSecretDoors(level: THREE.Object3D): SecretDoorView[] {
+  return (level.userData.secretDoors as SecretDoorView[] | undefined) ?? [];
 }
 
 function buildBasicLevel(map: CastleMap): THREE.Group {
@@ -49,7 +61,7 @@ function buildBasicLevel(map: CastleMap): THREE.Group {
         if (nearOpen(x, y)) walls.push([x, y]);
         continue;
       }
-      if (t === Tile.Pit) continue;
+      if (t === Tile.Pit || t === Tile.Stair) continue;
       floors.push([x, y]);
       if (t === Tile.Pillar) pillars.push([x, y]);
       if (t === Tile.Table) tables.push([x, y]);

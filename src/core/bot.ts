@@ -44,7 +44,7 @@ export class Bot {
     const vx = Math.floor(map.vault.x);
     const vy = Math.floor(map.vault.y);
     tiles[vy * map.width + vx] = Tile.Floor;
-    this.toVault = floodDistances(walkMask(tiles), map.width, map.height, vx, vy);
+    this.toVault = floodDistances(walkMask(tiles), map.width, map.height, vx, vy, map.jumpsBack);
   }
 
   /**
@@ -148,7 +148,7 @@ export class Bot {
     if (hasClearPath(sim.grid, h.x, h.y, lead.x, lead.y, HERO_RADIUS)) return { ...NO_INPUT, ...this.towards(lead.x - h.x, lead.y - h.y) };
     const { width, height } = sim.map;
     if (!this.toLeader || sim.tick - this.leaderTick >= 10) {
-      this.toLeader = floodDistances(sim.grid.walk, width, height, Math.floor(lead.x), Math.floor(lead.y));
+      this.toLeader = floodDistances(sim.grid.walk, width, height, Math.floor(lead.x), Math.floor(lead.y), sim.map.jumpsBack);
       this.leaderTick = sim.tick;
     }
     const cx = Math.floor(h.x);
@@ -417,7 +417,7 @@ export class Bot {
       const vx = Math.floor(map.vault.x);
       const vy = Math.floor(map.vault.y);
       walk[vy * map.width + vx] = 1;
-      this.live = floodDistances(walk, map.width, map.height, vx, vy);
+      this.live = floodDistances(walk, map.width, map.height, vx, vy, map.jumpsBack);
       this.liveTick = sim.tick;
     }
     return this.live;
@@ -427,7 +427,7 @@ export class Bot {
   private stepTowards(x: number, y: number): { x: number; y: number } | null {
     const sim = this.sim;
     const { width, height } = sim.map;
-    const dist = floodDistances(sim.grid.walk, width, height, Math.floor(x), Math.floor(y));
+    const dist = floodDistances(sim.grid.walk, width, height, Math.floor(x), Math.floor(y), sim.map.jumpsBack);
     const h = sim.hero;
     const cx = Math.floor(h.x);
     const cy = Math.floor(h.y);

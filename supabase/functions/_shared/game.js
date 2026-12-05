@@ -9,7 +9,7 @@ function upscale(g) {
 	g.forEach((row) => {
 		for (let dy = 0; dy < 2; dy++) {
 			let line = "";
-			for (const ch of row) for (let dx = 0; dx < 2; dx++) line += (ch === "S" || ch === "T") && (dx > 0 || dy > 0) ? "." : ch;
+			for (const ch of row) for (let dx = 0; dx < 2; dx++) line += (ch === "S" || ch === "T" || ch === "A") && (dx > 0 || dy > 0) ? "." : ch;
 			out.push(line);
 		}
 	});
@@ -49,6 +49,33 @@ function template(id, name, description, cellsW, cellsH, doors, draw, boss) {
 		doors,
 		...scaledBoss ? { boss: scaledBoss } : {}
 	};
+}
+/** A room that spans two floors: `draw` is this floor, `other` the same cell one floor up or down. */
+function stairTemplate(id, name, description, doors, draw, stairs) {
+	const base = template(id, name, description, 1, 1, doors, draw);
+	const g = blank(1, 1);
+	stairs.draw(g);
+	return {
+		...base,
+		stairs: {
+			dir: stairs.dir,
+			kind: stairs.kind,
+			rows: upscale(g),
+			doors: stairs.doors
+		}
+	};
+}
+/** A round stair tower: the steps wind round a central post; four ways out on both floors. */
+function spiralTower(g) {
+	circle(g, 6, 6, 4.6, ".");
+	path(g, 6, 0, 6, 2);
+	path(g, 6, 10, 6, 12);
+	path(g, 0, 6, 2, 6);
+	path(g, 10, 6, 12, 6);
+	fill(g, 5, 5, 7, 7, "=");
+	put(g, [[6, 6]], "o");
+	put(g, [[6, 7]], "P");
+	put(g, [[6, 9]], "A");
 }
 function circle(g, cx, cy, r, ch) {
 	for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) put(g, [[x, y]], ch);
@@ -286,7 +313,91 @@ var LIST = [
 			[17, 4],
 			[17, 8]
 		], "o");
-	})
+	}),
+	stairTemplate("spiral_down", "Spiraltrapp ned", "En smal vindeltrapp ned i kjelleren. Kommer ut i samme rute én etasje ned.", [
+		d("N"),
+		d("E"),
+		d("S"),
+		d("W")
+	], spiralTower, {
+		dir: -1,
+		kind: "spiral",
+		doors: [
+			d("N"),
+			d("E"),
+			d("S"),
+			d("W")
+		],
+		draw: spiralTower
+	}),
+	stairTemplate("spiral_up", "Tårntrapp", "En vindeltrapp opp i tårnet. Kommer ut i samme rute én etasje opp.", [
+		d("N"),
+		d("E"),
+		d("S"),
+		d("W")
+	], spiralTower, {
+		dir: 1,
+		kind: "spiral",
+		doors: [
+			d("N"),
+			d("E"),
+			d("S"),
+			d("W")
+		],
+		draw: spiralTower
+	}),
+	stairTemplate("cellar_stairs", "Kjellertrapp", "En bratt, smal trapp rett ned i en fuktig kjeller.", [
+		d("N"),
+		d("W"),
+		d("E")
+	], (g) => {
+		fill(g, 3, 2, 9, 4, ".");
+		path(g, 6, 0, 6, 2);
+		path(g, 0, 3, 3, 3);
+		path(g, 9, 3, 12, 3);
+		fill(g, 6, 6, 6, 10, "=");
+		put(g, [[6, 5]], "P");
+		put(g, [[6, 3]], "A");
+	}, {
+		dir: -1,
+		kind: "straight",
+		doors: [
+			d("S"),
+			d("W"),
+			d("E")
+		],
+		draw: (g) => {
+			fill(g, 2, 7, 10, 10, ".");
+			path(g, 6, 10, 6, 12);
+			path(g, 0, 9, 2, 9);
+			path(g, 10, 9, 12, 9);
+			fill(g, 6, 1, 6, 5, "=");
+			put(g, [[6, 6]], "P");
+			put(g, [[6, 8]], "A");
+			put(g, [[2, 7], [10, 7]], "o");
+		}
+	}),
+	{
+		...template("secret_room", "Hemmelig kammer", "Et skjult kammer bak en sprukken vegg. Bare de som leter, finner det. Fint for en bonuskiste.", 1, 1, [
+			d("N"),
+			d("E"),
+			d("S"),
+			d("W")
+		], (g) => {
+			fill(g, 4, 4, 8, 8, ".");
+			path(g, 6, 0, 6, 4);
+			path(g, 6, 8, 6, 12);
+			path(g, 0, 6, 4, 6);
+			path(g, 8, 6, 12, 6);
+			put(g, [
+				[4, 4],
+				[8, 4],
+				[4, 8],
+				[8, 8]
+			], "o");
+		}),
+		secret: true
+	}
 ];
 LIST.filter((t) => t.boss).map((t) => t.id);
 function isBossRoom(id) {
@@ -294,6 +405,12 @@ function isBossRoom(id) {
 }
 var ROOM_TEMPLATES = Object.fromEntries(LIST.map((t) => [t.id, t]));
 // src/core/types.ts
+/** Floors of a castle: the cellar, the castle floor and the tower. */
+var FLOORS = [
+	-1,
+	0,
+	1
+];
 var BOSS_IDS = [
 	"troll_chieftain",
 	"snot_king",
@@ -322,6 +439,7 @@ function toClassId(v) {
 	return CLASS_IDS.includes(s) ? s : LEGACY_CLASSES[s] ?? "warrior";
 }
 var MAP_TILES = 156;
+var FLOOR_STRIDE = 286;
 var Tile = /* @__PURE__ */ function(Tile) {
 	Tile[Tile["Floor"] = 0] = "Floor";
 	Tile[Tile["Wall"] = 1] = "Wall";
@@ -329,6 +447,10 @@ var Tile = /* @__PURE__ */ function(Tile) {
 	Tile[Tile["Vault"] = 3] = "Vault";
 	Tile[Tile["Pit"] = 4] = "Pit";
 	Tile[Tile["Table"] = 5] = "Table";
+	/** Stair steps: you can't walk on them (take the top step), but you can see over them. */
+	Tile[Tile["Stair"] = 6] = "Stair";
+	/** A secret door: looks like a cracked wall until someone pushes on it. */
+	Tile[Tile["Secret"] = 7] = "Secret";
 	return Tile;
 }({});
 /** Tiles you can walk on. */
@@ -337,7 +459,20 @@ function tileWalkable(t) {
 }
 /** Tiles you can see and shoot across. */
 function tileTransparent(t) {
-	return t === 0 || t === 4 || t === 5;
+	return t === 0 || t === 4 || t === 5 || t === 6;
+}
+/** The floor a tile x lies on (or the nearest one). */
+function floorAt(map, x) {
+	let best = map.floors[0] ?? {
+		floor: 0,
+		x0: 0
+	};
+	for (const f of map.floors) if (x >= f.x0) best = f;
+	return best;
+}
+/** Where a floor starts in the map (tile x), or null if the map has no such floor. */
+function floorOrigin(map, floor) {
+	return map.floors.find((f) => f.floor === floor)?.x0 ?? null;
 }
 var SIDE_ORDER = [
 	"N",
@@ -410,6 +545,7 @@ function charToTile(ch) {
 		case "T": return 3;
 		case "~": return 4;
 		case "t": return 5;
+		case "=": return 6;
 		default: return 0;
 	}
 }
@@ -514,16 +650,33 @@ function settlePlacements(templateId, placements) {
 function roomLabel(template) {
 	return ROOM_TEMPLATES[template]?.name ?? "Et rom";
 }
-function buildCastleMap(input) {
+function buildCastleMap(input, opts = {}) {
 	const castle = migrateCastle(input);
-	const width = MAP_TILES;
+	const errors = [];
+	const floorOfRoom = (r) => r.floor ?? 0;
+	const used = /* @__PURE__ */ new Set([0, ...opts.floors ?? []]);
+	for (const room of castle.rooms) {
+		const t = ROOM_TEMPLATES[room.template];
+		used.add(floorOfRoom(room));
+		if (t?.stairs) used.add(floorOfRoom(room) + t.stairs.dir);
+	}
+	const floorList = [...used].filter((f) => FLOORS.includes(f)).sort((a, b) => a - b);
+	const minFloor = floorList[0];
+	const floors = floorList.map((f) => ({
+		floor: f,
+		x0: (f - minFloor) * FLOOR_STRIDE
+	}));
+	const origin = (f) => (f - minFloor) * FLOOR_STRIDE;
+	const width = (floorList[floorList.length - 1] - minFloor) * FLOOR_STRIDE + MAP_TILES;
 	const height = MAP_TILES;
 	const tiles = new Uint8Array(width * height).fill(1);
 	const roomOf = new Int16Array(width * height).fill(-1);
-	const errors = [];
 	const monsters = [];
 	const traps = [];
 	const links = [];
+	const portals = [];
+	const stairs = [];
+	const secretDoors = [];
 	let heroStart = null;
 	let vault = null;
 	const idx = (x, y) => y * width + x;
@@ -532,34 +685,19 @@ function buildCastleMap(input) {
 	const doors = [];
 	const doorAt = /* @__PURE__ */ new Map();
 	const bossGate = [];
-	castle.rooms.forEach((room, r) => {
-		const t = ROOM_TEMPLATES[room.template];
-		if (!t) {
-			errors.push(`Rom ${room.id} har en ukjent mal.`);
-			validRoom.push(false);
-			return;
-		}
-		const size = rotatedCells(t, room.rotation);
-		const cells = [];
-		for (let cy = room.cell.y; cy < room.cell.y + size.h; cy++) for (let cx = room.cell.x; cx < room.cell.x + size.w; cx++) cells.push(`${cx},${cy}`);
-		if (room.cell.x < 0 || room.cell.y < 0 || room.cell.x + size.w > 6 || room.cell.y + size.h > 6) {
-			errors.push(`${roomLabel(room.template)} ligger utenfor rutenettet.`);
-			validRoom.push(false);
-			return;
-		}
-		if (cells.some((c) => occupied.has(c))) {
-			errors.push(`${roomLabel(room.template)} overlapper et annet rom.`);
-			validRoom.push(false);
-			return;
-		}
-		for (const c of cells) occupied.set(c, r);
-		validRoom.push(true);
+	/** Per stair room: its two parts' mouths and arrival tiles. */
+	const stairParts = /* @__PURE__ */ new Map();
+	/** Stamps one floor's part of a room: tiles, doors, stair mouths. */
+	const stamp = (r, room, t, rows, doorDefs, floor, main) => {
 		const tw = t.cellsW * 26;
 		const th = t.cellsH * 26;
-		const ox = room.cell.x * 26;
+		const ox = origin(floor) + room.cell.x * 26;
 		const oy = room.cell.y * 26;
+		const mouth = [];
+		const steps = [];
+		let arrive = null;
 		for (let ly = 0; ly < th; ly++) {
-			const row = t.rows[ly] ?? "";
+			const row = rows[ly] ?? "";
 			for (let lx = 0; lx < tw; lx++) {
 				const ch = row[lx] ?? "#";
 				const p = rotateLocal({
@@ -584,9 +722,21 @@ function buildCastleMap(input) {
 						y: wy + .5
 					};
 				}
+				if (ch === "P") mouth.push({
+					x: wx,
+					y: wy
+				});
+				if (ch === "A") arrive = {
+					x: wx,
+					y: wy
+				};
+				if (ch === "=") steps.push({
+					x: wx,
+					y: wy
+				});
 			}
 		}
-		for (const door of t.doors) {
+		for (const door of doorDefs) {
 			const world = doorTiles(t, door).map((p) => {
 				const q = rotateLocal(p, room.rotation, tw, th);
 				return {
@@ -602,7 +752,84 @@ function buildCastleMap(input) {
 			const i = doors.push(rec) - 1;
 			for (const p of world) doorAt.set(`${p.x},${p.y}`, i);
 		}
+		if (t.stairs && mouth.length > 0) {
+			const list = stairParts.get(r) ?? [];
+			list.push({
+				floor,
+				mouth,
+				arrive
+			});
+			stairParts.set(r, list);
+			const mx = mouth.reduce((a, p) => a + p.x + .5, 0) / mouth.length;
+			const my = mouth.reduce((a, p) => a + p.y + .5, 0) / mouth.length;
+			stairs.push({
+				room: r,
+				floor,
+				kind: t.stairs.kind,
+				descends: main === t.stairs.dir < 0,
+				mouth: {
+					x: mx,
+					y: my
+				},
+				steps
+			});
+		}
+	};
+	castle.rooms.forEach((room, r) => {
+		const t = ROOM_TEMPLATES[room.template];
+		if (!t) {
+			errors.push(`Rom ${room.id} har en ukjent mal.`);
+			validRoom.push(false);
+			return;
+		}
+		const floor = floorOfRoom(room);
+		const other = t.stairs ? floor + t.stairs.dir : null;
+		if (!FLOORS.includes(floor) || other !== null && !FLOORS.includes(other)) {
+			errors.push(other !== null ? `${roomLabel(room.template)} fører ut av slottet: det finnes ingen etasje der.` : `${roomLabel(room.template)} ligger på en etasje som ikke finnes.`);
+			validRoom.push(false);
+			return;
+		}
+		const size = rotatedCells(t, room.rotation);
+		const cells = [];
+		for (const f of other === null ? [floor] : [floor, other]) for (let cy = room.cell.y; cy < room.cell.y + size.h; cy++) for (let cx = room.cell.x; cx < room.cell.x + size.w; cx++) cells.push(`${f}:${cx},${cy}`);
+		if (room.cell.x < 0 || room.cell.y < 0 || room.cell.x + size.w > 6 || room.cell.y + size.h > 6) {
+			errors.push(`${roomLabel(room.template)} ligger utenfor rutenettet.`);
+			validRoom.push(false);
+			return;
+		}
+		if (cells.some((c) => occupied.has(c))) {
+			errors.push(`${roomLabel(room.template)} overlapper et annet rom${other !== null ? " (trapper tar samme rute i etasjen " + (other < floor ? "under" : "over") + ")" : ""}.`);
+			validRoom.push(false);
+			return;
+		}
+		for (const c of cells) occupied.set(c, r);
+		validRoom.push(true);
+		stamp(r, room, t, t.rows, t.doors, floor, true);
+		if (t.stairs && other !== null) stamp(r, room, t, t.stairs.rows, t.stairs.doors, other, false);
 	});
+	for (const parts of stairParts.values()) {
+		if (parts.length !== 2) continue;
+		for (const [a, b] of [[parts[0], parts[1]], [parts[1], parts[0]]]) {
+			if (!b.arrive) continue;
+			for (const m of a.mouth) portals.push({
+				tile: idx(m.x, m.y),
+				to: {
+					x: b.arrive.x + .5,
+					y: b.arrive.y + .5
+				},
+				from: a.floor,
+				toFloor: b.floor
+			});
+		}
+	}
+	const jumps = /* @__PURE__ */ new Map();
+	const jumpsBack = /* @__PURE__ */ new Map();
+	for (const p of portals) {
+		const to = idx(Math.floor(p.to.x), Math.floor(p.to.y));
+		jumps.set(p.tile, [...jumps.get(p.tile) ?? [], to]);
+		jumpsBack.set(to, [...jumpsBack.get(to) ?? [], p.tile]);
+	}
+	const isSecret = (r) => !!ROOM_TEMPLATES[castle.rooms[r].template]?.secret;
 	for (const door of doors) {
 		const step = SIDE_STEP[door.side];
 		const mid = door.tiles[DOOR_MID_INDEX];
@@ -611,8 +838,16 @@ function buildCastleMap(input) {
 		const other = doors[otherIndex];
 		if (other.room === door.room || other.side !== OPPOSITE$1[door.side]) continue;
 		door.open = true;
-		if (door.room < other.room) links.push([door.room, other.room]);
-		for (const p of door.tiles) tiles[idx(p.x, p.y)] = 0;
+		const secret = isSecret(door.room) || isSecret(other.room);
+		if (door.room < other.room) {
+			links.push([door.room, other.room]);
+			if (secret) secretDoors.push({
+				tiles: [...door.tiles.slice(0, DOOR_OFFSETS.length), ...other.tiles.slice(0, DOOR_OFFSETS.length)],
+				rooms: [door.room, other.room],
+				alongX: door.side === "N" || door.side === "S"
+			});
+		}
+		door.tiles.forEach((p, k) => tiles[idx(p.x, p.y)] = secret && k < DOOR_OFFSETS.length ? 7 : 0);
 		if (ROOM_TEMPLATES[castle.rooms[door.room].template]?.boss) bossGate.push(...door.tiles);
 	}
 	castle.rooms.forEach((room, r) => {
@@ -622,7 +857,7 @@ function buildCastleMap(input) {
 		const th = t.cellsH * 26;
 		for (const pl of room.placements) {
 			const p = rotateLocal(pl.tile, room.rotation, tw, th);
-			const wx = room.cell.x * 26 + p.x;
+			const wx = origin(floorOfRoom(room)) + room.cell.x * 26 + p.x;
 			const wy = room.cell.y * 26 + p.y;
 			if (tiles[idx(wx, wy)] !== 0) {
 				errors.push(`Noe står ikke på gulvet i ${roomLabel(room.template).toLowerCase()}.`);
@@ -681,7 +916,7 @@ function buildCastleMap(input) {
 	const start = heroStart;
 	const goal = vault;
 	if (start && goal) {
-		const dist = floodDistances(walkMask(tiles), width, height, Math.floor(start.x), Math.floor(start.y));
+		const dist = floodDistances(walkMask(tiles), width, height, Math.floor(start.x), Math.floor(start.y), jumps);
 		const gx = Math.floor(goal.x);
 		const gy = Math.floor(goal.y);
 		if (![
@@ -689,7 +924,7 @@ function buildCastleMap(input) {
 			[gx - 1, gy],
 			[gx, gy + 1],
 			[gx, gy - 1]
-		].some(([x, y]) => (dist[idx(x, y)] ?? -1) >= 0)) errors.push("Det finnes ingen vei fra inngangen til skattkammeret.");
+		].some(([x, y]) => (dist[idx(x, y)] ?? -1) >= 0)) errors.push(secretDoors.length > 0 ? "Det finnes ingen vei fra inngangen til skattkammeret (hemmelige dører teller ikke)." : "Det finnes ingen vei fra inngangen til skattkammeret.");
 	}
 	return {
 		width,
@@ -716,6 +951,12 @@ function buildCastleMap(input) {
 			tiles: d.tiles,
 			open: !!d.open
 		})),
+		floors,
+		portals,
+		jumps,
+		jumpsBack,
+		stairs,
+		secretDoors,
 		errors
 	};
 }
@@ -733,7 +974,7 @@ function sightMask(tiles) {
 * Breadth-first distances (in steps) from a tile to every walkable tile.
 * Unreachable tiles get -1. Used for validity checks, monster chasing and the bot.
 */
-function floodDistances(walk, width, height, sx, sy) {
+function floodDistances(walk, width, height, sx, sy, jumps) {
 	const dist = new Int32Array(width * height).fill(-1);
 	if (sx < 0 || sy < 0 || sx >= width || sy >= height) return dist;
 	if (walk[sy * width + sx] !== 1) return dist;
@@ -762,6 +1003,12 @@ function floodDistances(walk, width, height, sx, sy) {
 		if (cy > 0 && dist[cur - width] === -1 && walk[cur - width] === 1) {
 			dist[cur - width] = nd;
 			queue[tail++] = cur - width;
+		}
+		const via = jumps?.get(cur);
+		if (via) for (const n of via) {
+			if (dist[n] !== -1 || walk[n] !== 1) continue;
+			dist[n] = nd;
+			queue[tail++] = n;
 		}
 	}
 	return dist;
@@ -1344,6 +1591,19 @@ var TRAPS = {
 			blastRadius: 2.2
 		}
 	},
+	trapdoor: {
+		name: "Fanghull",
+		description: "En lumsk luke i gulvet. Den som tråkker på den, faller ned til etasjen under (eller ned i et hull).",
+		damage: 6,
+		blocks: false,
+		buildPoints: 2,
+		unlockGold: 250,
+		behaviour: {
+			kind: "trapdoor",
+			fallDamage: .12,
+			rearm: 5
+		}
+	},
 	bonus_chest: {
 		name: "Bonuskiste",
 		description: "Ekstra gull. Forseglet så lenge et elitemonster i samme rom lever.",
@@ -1488,7 +1748,7 @@ function castleBuildPoints(c) {
 }
 /** Fingerprint of the rooms and doors. Changing it needs a full re-validation. */
 function structureHash(c) {
-	return hashString([...c.rooms].sort((a, b) => a.cell.y - b.cell.y || a.cell.x - b.cell.x).map((r) => `${r.template}@${r.cell.x},${r.cell.y}/${r.rotation}`).join(";")).toString(36);
+	return hashString([...c.rooms].sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0) || a.cell.y - b.cell.y || a.cell.x - b.cell.x).map((r) => `${r.template}@${r.cell.x},${r.cell.y}/${r.rotation}${r.floor ? `^${r.floor}` : ""}`).join(";")).toString(36);
 }
 /** Soft change = monsters and traps only, and at most 10 % more build points. */
 function validationState(c) {
@@ -1550,7 +1810,7 @@ function trapsBlockVault(map) {
 		const b = TRAPS[t.type];
 		if (b.blocks && b.behaviour.kind !== "barricade" && b.behaviour.kind !== "barrel") walk[t.tile.y * map.width + t.tile.x] = 0;
 	}
-	const dist = floodDistances(walk, map.width, map.height, Math.floor(map.heroStart.x), Math.floor(map.heroStart.y));
+	const dist = floodDistances(walk, map.width, map.height, Math.floor(map.heroStart.x), Math.floor(map.heroStart.y), map.jumps);
 	const gx = Math.floor(map.vault.x);
 	const gy = Math.floor(map.vault.y);
 	return ![
@@ -3033,7 +3293,7 @@ var Bot = class {
 		const vx = Math.floor(map.vault.x);
 		const vy = Math.floor(map.vault.y);
 		tiles[vy * map.width + vx] = Tile.Floor;
-		this.toVault = floodDistances(walkMask(tiles), map.width, map.height, vx, vy);
+		this.toVault = floodDistances(walkMask(tiles), map.width, map.height, vx, vy, map.jumpsBack);
 	}
 	/**
 	* Plays fair in guarded rooms: once inside a boss's or elite's room in a
@@ -3146,7 +3406,7 @@ var Bot = class {
 		};
 		const { width, height } = sim.map;
 		if (!this.toLeader || sim.tick - this.leaderTick >= 10) {
-			this.toLeader = floodDistances(sim.grid.walk, width, height, Math.floor(lead.x), Math.floor(lead.y));
+			this.toLeader = floodDistances(sim.grid.walk, width, height, Math.floor(lead.x), Math.floor(lead.y), sim.map.jumpsBack);
 			this.leaderTick = sim.tick;
 		}
 		const cx = Math.floor(h.x);
@@ -3442,7 +3702,7 @@ var Bot = class {
 			const vx = Math.floor(map.vault.x);
 			const vy = Math.floor(map.vault.y);
 			walk[vy * map.width + vx] = 1;
-			this.live = floodDistances(walk, map.width, map.height, vx, vy);
+			this.live = floodDistances(walk, map.width, map.height, vx, vy, map.jumpsBack);
 			this.liveTick = sim.tick;
 		}
 		return this.live;
@@ -3451,7 +3711,7 @@ var Bot = class {
 	stepTowards(x, y) {
 		const sim = this.sim;
 		const { width, height } = sim.map;
-		const dist = floodDistances(sim.grid.walk, width, height, Math.floor(x), Math.floor(y));
+		const dist = floodDistances(sim.grid.walk, width, height, Math.floor(x), Math.floor(y), sim.map.jumpsBack);
 		const h = sim.hero;
 		const cx = Math.floor(h.x);
 		const cy = Math.floor(h.y);
@@ -18616,6 +18876,37 @@ function stepTraps(sim, events) {
 				}
 				break;
 			}
+			case "trapdoor": {
+				if (t.mode === "cooldown") {
+					if (--t.timer <= 0) t.mode = "armed";
+					break;
+				}
+				const h = sim.heroes.find((x) => !x.dead && x.dashTicks === 0 && insideTile(x.x, x.y, t.tx, t.ty, .2));
+				if (!h) break;
+				t.mode = "cooldown";
+				t.timer = ticks(b.rearm);
+				events.push({
+					type: "trapTriggered",
+					id: t.id
+				});
+				const landing = landingBelow(sim, t.tx, t.ty);
+				sim.withHero(h.id, () => {
+					if (landing) {
+						sim.moveHeroTo(h, landing.x, landing.y);
+						events.push({
+							type: "heroFell",
+							floor: landing.floor
+						});
+						sim.damageHero(Math.max(def.damage, h.maxHp * b.fallDamage / sim.dangerScale), "trap", events);
+						h.rootTicks = ticks(.7);
+					} else {
+						sim.damageHero(def.damage * 2, "trap", events);
+						h.rootTicks = ticks(1);
+						events.push({ type: "heroRooted" });
+					}
+				}, events);
+				break;
+			}
 			case "barrel":
 				if (t.mode !== "fuse") break;
 				if (--t.timer <= 0) {
@@ -18638,6 +18929,33 @@ function stepTraps(sim, events) {
 			}
 		}
 	}
+}
+/** The nearest floor tile one floor below (tx, ty), if there is a room there. */
+function landingBelow(sim, tx, ty) {
+	const here = floorAt(sim.map, tx);
+	const below = floorOrigin(sim.map, here.floor - 1);
+	if (below === null) return null;
+	const lx = tx - here.x0 + below;
+	for (let r = 0; r <= 5; r++) {
+		let best = null;
+		let bestD = 1e400;
+		for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+			if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !walkable(sim.grid, lx + dx, ty + dy)) continue;
+			const d = dx * dx + dy * dy;
+			if (d < bestD) {
+				bestD = d;
+				best = {
+					x: lx + dx + .5,
+					y: ty + dy + .5
+				};
+			}
+		}
+		if (best) return {
+			...best,
+			floor: here.floor - 1
+		};
+	}
+	return null;
 }
 /** Runs trap code for each living hero (as that hero), with its slot in TrapState.lastHit. */
 function eachHero(sim, events, fn) {
@@ -18683,6 +19001,9 @@ var RaidSim = class {
 	nextAllyId = 1;
 	/** The wandering merchant, if he's visiting this castle. */
 	merchant = null;
+	/** Stair mouths by tile, and the secret doors (with how long someone has pushed on each). */
+	portalAt = /* @__PURE__ */ new Map();
+	secrets = [];
 	/** Every hero in the raid; index 0 leads the group. */
 	heroes = [];
 	/**
@@ -18821,6 +19142,12 @@ var RaidSim = class {
 				met: false
 			};
 		}
+		for (const p of this.map.portals) this.portalAt.set(p.tile, p);
+		for (const d of this.map.secretDoors) this.secrets.push({
+			tiles: d.tiles.map((p) => p.y * width + p.x),
+			open: false,
+			push: 0
+		});
 		this.traps = this.map.traps.map((t, i) => initTrap(this, t, i));
 		for (const t of this.traps) if (TRAPS[t.type].blocks) this.setBlocker(t, true);
 		this.flows = this.heroes.map(() => new Int32Array(width * height).fill(-1));
@@ -18843,6 +19170,8 @@ var RaidSim = class {
 		const inputs = Array.isArray(input) ? input : [input];
 		this.tick++;
 		for (let i = 0; i < this.heroes.length; i++) this.withHero(i, () => stepHero(this, inputs[i] ?? NO_INPUT, events), events);
+		this.takeStairs(events);
+		this.pushSecrets(events);
 		stepAllies(this, events);
 		stepDots(this, events);
 		this.refreshFlow();
@@ -18908,7 +19237,8 @@ var RaidSim = class {
 			potions: lo.stats.potions,
 			potionCooldown: 0,
 			slowTicks: 0,
-			rootTicks: 0
+			rootTicks: 0,
+			portalLock: 0
 		};
 	}
 	/** A walkable spot near (x, y), or the fallback. */
@@ -19144,6 +19474,65 @@ var RaidSim = class {
 	}
 	roomAt(x, y) {
 		return this.map.roomOf[Math.floor(y) * this.map.width + Math.floor(x)] ?? -1;
+	}
+	/** Heroes standing on a stair mouth come out on the other floor. */
+	takeStairs(events) {
+		if (this.portalAt.size === 0) return;
+		const w = this.map.width;
+		for (const h of this.heroes) {
+			if (h.dead || h.dashTicks !== 0 || this.tick < h.portalLock) continue;
+			const p = this.portalAt.get(Math.floor(h.y) * w + Math.floor(h.x));
+			if (!p) continue;
+			this.withHero(h.id, () => {
+				this.moveHeroTo(h, p.to.x, p.to.y);
+				events.push({
+					type: "stairs",
+					floor: p.toFloor,
+					down: p.toFloor < p.from
+				});
+			}, events);
+		}
+	}
+	/**
+	* Moves a hero to another floor (stairs, trap doors): its pets come along,
+	* a cast is lost, and stairs wait a moment before working again.
+	*/
+	moveHeroTo(h, x, y) {
+		const dx = x - h.x;
+		const dy = y - h.y;
+		h.x = x;
+		h.y = y;
+		h.cast = null;
+		h.charge = null;
+		h.portalLock = this.tick + ticks(.6);
+		for (const a of this.allies) {
+			if (a.owner !== h.id) continue;
+			a.x += dx;
+			a.y += dy;
+			if (circleHitsWall(this.grid, a.x, a.y, .2)) {
+				a.x = x;
+				a.y = y;
+			}
+		}
+	}
+	/** A hero leaning on a cracked wall for half a second finds the secret door behind it. */
+	pushSecrets(events) {
+		const w = this.map.width;
+		this.secrets.forEach((d, index) => {
+			if (d.open) return;
+			d.push = this.heroes.some((h) => !h.dead && d.tiles.some((i) => (h.x - i % w - .5) ** 2 + (h.y - Math.floor(i / w) - .5) ** 2 < 1.5625)) ? d.push + 1 : 0;
+			if (d.push < ticks(.5)) return;
+			d.open = true;
+			for (const i of d.tiles) {
+				this.baseWalk[i] = 1;
+				this.grid.walk[i] = 1;
+				this.grid.sight[i] = 1;
+			}
+			events.push({
+				type: "secretOpened",
+				index
+			});
+		});
 	}
 	damageHero(amount, source, events) {
 		const h = this.hero;
@@ -20086,6 +20475,13 @@ for (const t of Object.values(ROOM_TEMPLATES)) for (const rotation of ROTATIONS)
 		ports
 	});
 }
+/** Stairs and secret rooms are laid out on their own, after the main path. */
+var FLOOR_TEMPLATES = /* @__PURE__ */ new Set([
+	"spiral_down",
+	"spiral_up",
+	"cellar_stairs",
+	"secret_room"
+]);
 function cellKey(x, y) {
 	return `${x},${y}`;
 }
@@ -20203,7 +20599,7 @@ function layout(rng, mainRooms, branches, personality, level = 3) {
 		const boss = ROOM_TEMPLATES[t].boss;
 		return boss ? bossWeights[boss.size] ?? 1 : personality.roomWeights[t] ?? 1;
 	};
-	const middle = (t) => t !== "entrance" && !isBossRoom(t);
+	const middle = (t) => t !== "entrance" && !isBossRoom(t) && !FLOOR_TEMPLATES.has(t);
 	const entranceShape = SHAPES.find((s) => s.template === "entrance" && s.rotation === 0);
 	const entranceAnchor = {
 		x: 1 + Math.floor(rng.next() * 4),
@@ -20289,6 +20685,158 @@ function layout(rng, mainRooms, branches, personality, level = 3) {
 	}
 	return placed;
 }
+/** Free ports of a placed room on its own floor: (cell beyond, side). */
+function freePorts(p, taken) {
+	return p.shape.ports.filter((port) => port.door !== p.entry && inGrid(beyond(p.room.cell, port)) && !taken.has(cellKey(beyond(p.room.cell, port).x, beyond(p.room.cell, port).y)));
+}
+/** The far end of a stair: its doors as ports, rotated like the room. */
+function stairPorts(template, rotation) {
+	const t = ROOM_TEMPLATES[template];
+	return (t.stairs?.doors ?? []).map((door) => {
+		return {
+			cell: rotateLocal(door.side === "N" ? {
+				x: door.seg,
+				y: 0
+			} : door.side === "S" ? {
+				x: door.seg,
+				y: t.cellsH - 1
+			} : door.side === "W" ? {
+				x: 0,
+				y: door.seg
+			} : {
+				x: t.cellsW - 1,
+				y: door.seg
+			}, rotation, t.cellsW, t.cellsH),
+			side: rotateSide(door.side, rotation),
+			door
+		};
+	});
+}
+/**
+* Bigger AI castles hide a secret room off a side door, and go down into a
+* cellar (or up into a tower) by a stair, with a few rooms there.
+*/
+function extendFloors(rng, placed, roomsLeft, level, weightOf) {
+	const taken = /* @__PURE__ */ new Map([[0, new Set(placed.flatMap((p) => shapeCells(p.shape, p.room.cell).map((c) => cellKey(c.x, c.y))))]]);
+	const takenOn = (f) => taken.get(f) ?? (taken.set(f, /* @__PURE__ */ new Set()), taken.get(f));
+	const middle = (t) => t !== "entrance" && !isBossRoom(t) && !FLOOR_TEMPLATES.has(t);
+	const spotsOn = (f) => placed.filter((p) => (p.room.floor ?? 0) === f && !p.secret && p.room.template !== "entrance" && !isBossRoom(p.room.template) && !ROOM_TEMPLATES[p.room.template].stairs).flatMap((p) => freePorts(p, takenOn(f)).map((port) => ({
+		from: p,
+		port
+	})));
+	const add = (p) => {
+		placed.push(p);
+		const f = p.room.floor ?? 0;
+		for (const c of shapeCells(p.shape, p.room.cell)) takenOn(f).add(cellKey(c.x, c.y));
+		const st = ROOM_TEMPLATES[p.room.template].stairs;
+		if (st) for (const c of shapeCells(p.shape, p.room.cell)) takenOn(f + st.dir).add(cellKey(c.x, c.y));
+		roomsLeft--;
+	};
+	const goTo = (dir) => {
+		const stairsIds = dir < 0 ? ["spiral_down", "cellar_stairs"] : ["spiral_up"];
+		const spots = spotsOn(0);
+		for (let tries = 0; tries < 6 && spots.length > 0; tries++) {
+			const spot = spots.splice(Math.floor(rng.next() * spots.length), 1)[0];
+			const options = candidates(beyond(spot.from.room.cell, spot.port), OPPOSITE[spot.port.side], takenOn(0), (t) => stairsIds.includes(t)).filter((o) => fits(o.shape, o.anchor, takenOn(dir)));
+			const pick = options[Math.floor(rng.next() * options.length)];
+			if (!pick) continue;
+			const stair = {
+				room: {
+					id: `r${placed.length}`,
+					template: pick.shape.template,
+					cell: pick.anchor,
+					rotation: pick.shape.rotation,
+					placements: []
+				},
+				shape: pick.shape,
+				entry: pick.entry.door,
+				main: false
+			};
+			add(stair);
+			let from = {
+				cell: pick.anchor,
+				ports: stairPorts(pick.shape.template, pick.shape.rotation)
+			};
+			const want = Math.min(roomsLeft, 1 + Math.floor(rng.next() * 3));
+			for (let k = 0; k < want; k++) {
+				const exits = from.ports.filter((port) => inGrid(beyond(from.cell, port)) && !takenOn(dir).has(cellKey(beyond(from.cell, port).x, beyond(from.cell, port).y)));
+				const exit = exits[Math.floor(rng.next() * exits.length)];
+				if (!exit) break;
+				const room = pickWeighted(rng, candidates(beyond(from.cell, exit), OPPOSITE[exit.side], takenOn(dir), middle), (o) => weightOf(o.shape.template) * (o.shape.w * o.shape.h === 1 ? 1.5 : .6));
+				if (!room) break;
+				const pl = {
+					room: {
+						id: `r${placed.length}`,
+						template: room.shape.template,
+						cell: room.anchor,
+						rotation: room.shape.rotation,
+						placements: [],
+						floor: dir
+					},
+					shape: room.shape,
+					entry: room.entry.door,
+					main: false
+				};
+				add(pl);
+				from = {
+					cell: room.anchor,
+					ports: room.shape.ports.filter((p) => p !== room.entry)
+				};
+			}
+			return;
+		}
+	};
+	if (level >= 3 && roomsLeft >= 1 && rng.next() < .75) {
+		const spots = [
+			...spotsOn(0),
+			...spotsOn(-1),
+			...spotsOn(1)
+		];
+		const spot = spots[Math.floor(rng.next() * spots.length)];
+		if (spot) {
+			const f = spot.from.room.floor ?? 0;
+			const pick = candidates(beyond(spot.from.room.cell, spot.port), OPPOSITE[spot.port.side], takenOn(f), (t) => t === "secret_room")[0];
+			if (pick) add({
+				room: {
+					id: `r${placed.length}`,
+					template: "secret_room",
+					cell: pick.anchor,
+					rotation: pick.shape.rotation,
+					placements: [],
+					...f !== 0 ? { floor: f } : {}
+				},
+				shape: pick.shape,
+				entry: pick.entry.door,
+				main: false,
+				secret: true
+			});
+		}
+	}
+	if (level >= 4 && roomsLeft >= 2 && rng.next() < .65) goTo(-1);
+	if (level >= 6 && roomsLeft >= 2 && rng.next() < .45) goTo(1);
+}
+/** Trap doors in rooms that have a room below them: a shortcut into trouble. */
+var TRAPDOOR = {
+	name: "Fanghull",
+	items: [{
+		kind: "trap",
+		type: "trapdoor",
+		count: 1,
+		where: "mid",
+		optional: true
+	}]
+};
+/** The reward behind the cracked wall. */
+var SECRET_LOOT = {
+	name: "Skjult skatt",
+	items: [{
+		kind: "trap",
+		type: "bonus_chest",
+		count: 1,
+		where: "back",
+		optional: true
+	}]
+};
 /** Template-space centre of a door. */
 function doorCentre(template, door) {
 	const t = ROOM_TEMPLATES[template];
@@ -20503,11 +21051,13 @@ function generateLayout(opts, attemptSeed = 0) {
 	const limits = heartLimits(level);
 	const shape = LEVEL_SHAPE[level - 1];
 	const mainRooms = Math.min(shape.main + 1, limits.maxRooms - 1);
-	const branches = Math.min(shape.branches, limits.maxRooms - 1 - mainRooms);
+	const reserve = level >= 6 ? 4 : level >= 4 ? 3 : level >= 3 ? 1 : 0;
+	const branches = Math.max(0, Math.min(shape.branches, limits.maxRooms - 1 - mainRooms - reserve));
 	for (let attempt = 0; attempt < 60; attempt++) {
 		const rng = createRng(hashString(`ai-layout:${opts.seed}:${level}:${attemptSeed}:${attempt}`));
 		const placed = layout(rng, mainRooms, branches, personality, level);
 		if (!placed) continue;
+		extendFloors(rng, placed, limits.maxRooms - placed.length, level, (t) => personality.roomWeights[t] ?? 1);
 		let counter = 0;
 		const nextId = () => `a${(counter++).toString(36)}`;
 		const budget = Math.floor(limits.buildPoints * (.82 + rng.next() * .15));
@@ -20517,7 +21067,7 @@ function generateLayout(opts, attemptSeed = 0) {
 		treasure.room.placements.push(placeBoss(treasure, boss, "boss"));
 		if (level >= 2) {
 			const eliteCount = 1 + Math.floor((level - 2) / 3);
-			const spots = [...placed.filter((p) => !p.main), ...placed.filter((p) => p.main && p.room.template !== "entrance" && !isBossRoom(p.room.template)).reverse()];
+			const spots = [...placed.filter((p) => !p.main && !p.secret && !ROOM_TEMPLATES[p.room.template].stairs), ...placed.filter((p) => p.main && p.room.template !== "entrance" && !isBossRoom(p.room.template)).reverse()];
 			for (let k = 0; k < eliteCount && k < spots.length; k++) {
 				const branch = spots[k];
 				const elites = personality.elites.filter((e) => spent + encounterCost(e) <= budget * (.3 + .15 * (k + 1)));
@@ -20549,6 +21099,14 @@ function generateLayout(opts, attemptSeed = 0) {
 				if (isBossRoom(p.room.template)) break;
 			}
 		});
+		for (const p of placed) {
+			const extra = p.secret ? SECRET_LOOT : (p.room.floor ?? 0) > -1 && !p.secret && p.room.template !== "entrance" && !isBossRoom(p.room.template) && !ROOM_TEMPLATES[p.room.template].stairs && placed.some((q) => (q.room.floor ?? 0) === (p.room.floor ?? 0) - 1 && q.room.cell.x === p.room.cell.x && q.room.cell.y === p.room.cell.y && !q.secret) ? TRAPDOOR : null;
+			if (!extra || spent + encounterCost(extra) > limits.buildPoints) continue;
+			const added = placeEncounter(rng, p, extra, nextId);
+			if (!added) continue;
+			p.room.placements.push(...added);
+			spent += added.reduce((sum, pl) => sum + placementCost(pl), 0);
+		}
 		for (const p of [
 			1,
 			2,
@@ -20720,6 +21278,10 @@ var UNLOCKS = {
 	bonus_chest: {
 		heart: 2,
 		gold: 200
+	},
+	trapdoor: {
+		heart: 2,
+		gold: 250
 	},
 	elite: {
 		heart: 2,

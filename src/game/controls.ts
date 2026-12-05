@@ -8,7 +8,7 @@
 // Space/Shift dash, R/H drink, X swap spec, Esc clears the target.
 // Tablet: joystick left; Mål / Angrip / Dash / Drikk and the action bar.
 
-import { floodDistances } from '../core/castleMap';
+import { floorAt, floodDistances } from '../core/castleMap';
 import { MONSTERS } from '../core/content';
 import { encodeTarget, nearestEnemy, targetableTrap } from '../core/sim/combat';
 import { makeInput, type TickInput } from '../core/sim/input';
@@ -57,6 +57,7 @@ export class Controls {
   private flow: { tile: number; dist: Int32Array } | null = null;
   /** WoW mode: which way the hero faces (same convention as the camera's yaw). */
   heading: number | null = null;
+  private lastFloorX = 0;
   private touchAttack = false;
   private usingTouch = false;
   private cleanup: (() => void)[] = [];
@@ -198,6 +199,14 @@ export class Controls {
         this.chase = false;
       }
     }
+    // Stairs or a trap door took the hero to another floor: forget where we were walking.
+    const floorX = floorAt(sim.map, sim.hero.x).x0;
+    if (floorX !== this.lastFloorX) {
+      this.lastFloorX = floorX;
+      this.goal = null;
+      this.chase = false;
+      this.holding = false;
+    }
     // Walking to a goal, or up to the target, along the floor (around walls and pillars).
     if (mx === 0 && my === 0 && !this.stick.active) {
       const h = sim.hero;
@@ -269,7 +278,7 @@ export class Controls {
     const gx = Math.floor(goal.x);
     const gy = Math.floor(goal.y);
     const tile = gy * width + gx;
-    if (!this.flow || this.flow.tile !== tile) this.flow = { tile, dist: floodDistances(sim.grid.walk, width, height, gx, gy) };
+    if (!this.flow || this.flow.tile !== tile) this.flow = { tile, dist: floodDistances(sim.grid.walk, width, height, gx, gy, sim.map.jumpsBack) };
     const dist = this.flow.dist;
     const cx = Math.floor(h.x);
     const cy = Math.floor(h.y);

@@ -5,7 +5,9 @@
 // Doors are 2 tiles wide and 2 deep, centred on a cell edge (tiles 12–13).
 //
 // Legend: '#' wall, '.' floor, 'o' pillar, '~' pit (blocks walking, not sight),
-// 't' table (blocks walking, not sight), 'S' hero start, 'T' the vault.
+// 't' table (blocks walking, not sight), 'S' hero start, 'T' the vault,
+// '=' stair steps (block walking, not sight), 'P' the top or bottom step you
+// walk onto to take the stairs, 'A' where you arrive from the other floor.
 // Door gaps are drawn as wall; the castle builder opens a door only when a
 // neighbouring room has a matching door.
 
@@ -40,6 +42,19 @@ export interface RoomTemplate {
   doors: readonly DoorDef[];
   /** Final boss rooms: hold the vault, the boss, and lock behind you. */
   boss?: BossRoomInfo;
+  /** Stairs: the room also fills the same cell on the floor above or below. */
+  stairs?: StairInfo;
+  /** Every door of a secret room is a secret door: a cracked wall until someone pushes on it. */
+  secret?: boolean;
+}
+
+export interface StairInfo {
+  /** −1: down to the floor below, +1: up to the floor above. */
+  dir: -1 | 1;
+  kind: 'spiral' | 'straight';
+  /** The same cell on the other floor, and its doors. */
+  rows: readonly string[];
+  doors: readonly DoorDef[];
 }
 
 export interface BossRoomInfo {
@@ -64,7 +79,7 @@ function upscale(g: Grid): string[] {
   g.forEach((row) => {
     for (let dy = 0; dy < ROOM_SCALE; dy++) {
       let line = '';
-      for (const ch of row) for (let dx = 0; dx < ROOM_SCALE; dx++) line += (ch === 'S' || ch === 'T') && (dx > 0 || dy > 0) ? '.' : ch;
+      for (const ch of row) for (let dx = 0; dx < ROOM_SCALE; dx++) line += (ch === 'S' || ch === 'T' || ch === 'A') && (dx > 0 || dy > 0) ? '.' : ch;
       out.push(line);
     }
   });
@@ -100,6 +115,34 @@ function template(
   draw(g);
   const scaledBoss = boss ? { ...boss, bossAt: { x: boss.bossAt.x * ROOM_SCALE, y: boss.bossAt.y * ROOM_SCALE }, aggroDepth: boss.aggroDepth * ROOM_SCALE } : undefined;
   return { id, name, description, cellsW, cellsH, rows: upscale(g), doors, ...(scaledBoss ? { boss: scaledBoss } : {}) };
+}
+
+/** A room that spans two floors: `draw` is this floor, `other` the same cell one floor up or down. */
+function stairTemplate(
+  id: RoomTemplateId,
+  name: string,
+  description: string,
+  doors: DoorDef[],
+  draw: (g: Grid) => void,
+  stairs: { dir: -1 | 1; kind: 'spiral' | 'straight'; doors: DoorDef[]; draw: (g: Grid) => void },
+): RoomTemplate {
+  const base = template(id, name, description, 1, 1, doors, draw);
+  const g = blank(1, 1);
+  stairs.draw(g);
+  return { ...base, stairs: { dir: stairs.dir, kind: stairs.kind, rows: upscale(g), doors: stairs.doors } };
+}
+
+/** A round stair tower: the steps wind round a central post; four ways out on both floors. */
+function spiralTower(g: Grid): void {
+  circle(g, 6, 6, 4.6, '.');
+  path(g, 6, 0, 6, 2);
+  path(g, 6, 10, 6, 12);
+  path(g, 0, 6, 2, 6);
+  path(g, 10, 6, 12, 6);
+  fill(g, 5, 5, 7, 7, '=');
+  put(g, [[6, 6]], 'o');
+  put(g, [[6, 7]], 'P');
+  put(g, [[6, 9]], 'A');
 }
 
 function circle(g: Grid, cx: number, cy: number, r: number, ch: string): void {
@@ -320,6 +363,60 @@ const LIST: RoomTemplate[] = [
     path(g, 6, 8, 6, 11);
     put(g, [[8, 4], [8, 8], [13, 4], [13, 8], [17, 4], [17, 8]], 'o');
   }),
+  // ----------------------------------------------- floors and secrets
+  stairTemplate('spiral_down', 'Spiraltrapp ned', 'En smal vindeltrapp ned i kjelleren. Kommer ut i samme rute én etasje ned.', [d('N'), d('E'), d('S'), d('W')], spiralTower, {
+    dir: -1,
+    kind: 'spiral',
+    doors: [d('N'), d('E'), d('S'), d('W')],
+    draw: spiralTower,
+  }),
+  stairTemplate('spiral_up', 'Tårntrapp', 'En vindeltrapp opp i tårnet. Kommer ut i samme rute én etasje opp.', [d('N'), d('E'), d('S'), d('W')], spiralTower, {
+    dir: 1,
+    kind: 'spiral',
+    doors: [d('N'), d('E'), d('S'), d('W')],
+    draw: spiralTower,
+  }),
+  stairTemplate(
+    'cellar_stairs',
+    'Kjellertrapp',
+    'En bratt, smal trapp rett ned i en fuktig kjeller.',
+    [d('N'), d('W'), d('E')],
+    (g) => {
+      fill(g, 3, 2, 9, 4, '.');
+      path(g, 6, 0, 6, 2);
+      path(g, 0, 3, 3, 3);
+      path(g, 9, 3, 12, 3);
+      fill(g, 6, 6, 6, 10, '=');
+      put(g, [[6, 5]], 'P');
+      put(g, [[6, 3]], 'A');
+    },
+    {
+      dir: -1,
+      kind: 'straight',
+      doors: [d('S'), d('W'), d('E')],
+      draw: (g) => {
+        fill(g, 2, 7, 10, 10, '.');
+        path(g, 6, 10, 6, 12);
+        path(g, 0, 9, 2, 9);
+        path(g, 10, 9, 12, 9);
+        fill(g, 6, 1, 6, 5, '=');
+        put(g, [[6, 6]], 'P');
+        put(g, [[6, 8]], 'A');
+        put(g, [[2, 7], [10, 7]], 'o');
+      },
+    },
+  ),
+  {
+    ...template('secret_room', 'Hemmelig kammer', 'Et skjult kammer bak en sprukken vegg. Bare de som leter, finner det. Fint for en bonuskiste.', 1, 1, [d('N'), d('E'), d('S'), d('W')], (g) => {
+      fill(g, 4, 4, 8, 8, '.');
+      path(g, 6, 0, 6, 4);
+      path(g, 6, 8, 6, 12);
+      path(g, 0, 6, 4, 6);
+      path(g, 8, 6, 12, 6);
+      put(g, [[4, 4], [8, 4], [4, 8], [8, 8]], 'o');
+    }),
+    secret: true,
+  },
 ];
 
 /** The final boss rooms, smallest first. */

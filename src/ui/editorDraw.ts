@@ -1,6 +1,6 @@
 // Top-down room plans (the editor's room thumbnails) and the editor's colours and labels.
 
-import { buildCastleMap, Tile, type CastleMap } from '../core/castleMap';
+import { buildCastleMap, floorOrigin, Tile, type CastleMap } from '../core/castleMap';
 import { ELITE, MONSTERS, TRAPS } from '../core/content';
 import { CELL_TILES } from '../core/rooms';
 import { isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type TrapId } from '../core/types';
@@ -13,6 +13,8 @@ export const TILE_COLORS: Record<number, string> = {
   [Tile.Vault]: '#f2c14e',
   [Tile.Pit]: '#07050a',
   [Tile.Table]: '#6b4423',
+  [Tile.Stair]: '#4a3b2e',
+  [Tile.Secret]: '#3d2f24',
 };
 
 export const MONSTER_STYLE: Record<MonsterId, { color: string; label: string }> = {
@@ -39,6 +41,7 @@ export const TRAP_STYLE: Record<TrapId, { color: string; label: string }> = {
   bear_trap: { color: '#9aa0a8', label: 'Bj' },
   powder_barrel: { color: '#d93a2b', label: 'Kt' },
   bonus_chest: { color: '#f2c14e', label: 'Bk' },
+  trapdoor: { color: '#5a3d22', label: 'Fh' },
 };
 
 export const DIRECTIONAL: readonly TrapId[] = ['flamethrower', 'arrow_trap', 'hamster_wheel'];
@@ -104,7 +107,7 @@ function drawMarker(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: nu
 export function drawRoom(ctx: CanvasRenderingContext2D, castle: Castle, room: RoomInstance, view: View, selectedPlacement: string | null): void {
   const map = buildCastleMap(castle);
   const size = roomTiles(room);
-  const x0 = room.cell.x * CELL_TILES;
+  const x0 = (floorOrigin(map, room.floor ?? 0) ?? 0) + room.cell.x * CELL_TILES;
   const y0 = room.cell.y * CELL_TILES;
   ctx.fillStyle = '#140f0c';
   ctx.fillRect(view.ox, view.oy, size.w * view.scale, size.h * view.scale);

@@ -6,7 +6,7 @@ import { buildCastleMap, floodDistances, migrateCastle, rotatedCells, rotateLoca
 import { ELITE, MONSTERS, TRAPS } from './content';
 import { hashString } from './rng';
 import { CELL_TILES, DOOR_DEPTH, DOOR_MID, ROOM_TEMPLATES, isBossRoom } from './rooms';
-import { isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type Rotation, type TilePos, type TrapId, type Validation } from './types';
+import { FLOORS, isBossId, type Castle, type MonsterId, type Placement, type RoomInstance, type Rotation, type TilePos, type TrapId, type Validation } from './types';
 
 /**
  * Slottshjerte levels: limits for building. Gold costs live in economy.ts.
@@ -69,8 +69,8 @@ export function castleBuildPoints(c: Castle): number {
 /** Fingerprint of the rooms and doors. Changing it needs a full re-validation. */
 export function structureHash(c: Castle): string {
   const parts = [...c.rooms]
-    .sort((a, b) => a.cell.y - b.cell.y || a.cell.x - b.cell.x)
-    .map((r) => `${r.template}@${r.cell.x},${r.cell.y}/${r.rotation}`);
+    .sort((a, b) => (a.floor ?? 0) - (b.floor ?? 0) || a.cell.y - b.cell.y || a.cell.x - b.cell.x)
+    .map((r) => `${r.template}@${r.cell.x},${r.cell.y}/${r.rotation}${r.floor ? `^${r.floor}` : ''}`);
   return hashString(parts.join(';')).toString(36);
 }
 
@@ -134,7 +134,7 @@ export function trapsBlockVault(map: CastleMap): boolean {
     const b = TRAPS[t.type];
     if (b.blocks && b.behaviour.kind !== 'barricade' && b.behaviour.kind !== 'barrel') walk[t.tile.y * map.width + t.tile.x] = 0;
   }
-  const dist = floodDistances(walk, map.width, map.height, Math.floor(map.heroStart.x), Math.floor(map.heroStart.y));
+  const dist = floodDistances(walk, map.width, map.height, Math.floor(map.heroStart.x), Math.floor(map.heroStart.y), map.jumps);
   const gx = Math.floor(map.vault.x);
   const gy = Math.floor(map.vault.y);
   return ![
@@ -222,10 +222,20 @@ export function roomCells(room: RoomInstance): TilePos[] {
   return out;
 }
 
+/** The floors a room fills: its own, and for stairs the one they lead to. */
+export function roomFloors(room: RoomInstance): number[] {
+  const f = room.floor ?? 0;
+  const s = ROOM_TEMPLATES[room.template].stairs;
+  return s ? [f, f + s.dir] : [f];
+}
+
 export function roomFits(c: Castle, room: RoomInstance, ignoreId?: string): boolean {
   const taken = new Set<string>();
-  for (const r of c.rooms) if (r.id !== ignoreId) for (const cell of roomCells(r)) taken.add(`${cell.x},${cell.y}`);
-  return roomCells(room).every((cell) => cell.x >= 0 && cell.y >= 0 && cell.x < CASTLE_CELLS && cell.y < CASTLE_CELLS && !taken.has(`${cell.x},${cell.y}`));
+  for (const r of c.rooms) if (r.id !== ignoreId) for (const f of roomFloors(r)) for (const cell of roomCells(r)) taken.add(`${f}:${cell.x},${cell.y}`);
+  if (!roomFloors(room).every((f) => (FLOORS as readonly number[]).includes(f))) return false;
+  return roomFloors(room).every((f) =>
+    roomCells(room).every((cell) => cell.x >= 0 && cell.y >= 0 && cell.x < CASTLE_CELLS && cell.y < CASTLE_CELLS && !taken.has(`${f}:${cell.x},${cell.y}`)),
+  );
 }
 
 let idCounter = 0;

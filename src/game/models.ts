@@ -655,6 +655,24 @@ export function createTrap(type: TrapId): TrapModel {
       root.add(jaws);
       return { root, part: jaws };
     }
+    case 'trapdoor': {
+      // Two plank leaves over a dark hole; they swing down when someone falls through.
+      const wood = mat(0x5a3d22, { roughness: 0.9 });
+      const iron = mat(0x2b2b2b, { metalness: 0.6, roughness: 0.5 });
+      root.add(mesh(box(0.98, 0.02, 0.98), mat(0x020102), 0, 0.005, 0, false));
+      const leaves = new THREE.Group();
+      for (const s of [-1, 1]) {
+        const hinge = new THREE.Group();
+        hinge.position.set(s * 0.47, 0.03, 0);
+        const leaf = mesh(box(0.46, 0.04, 0.92), wood, -s * 0.235, 0, 0, false);
+        for (const z of [-0.3, 0.3]) leaf.add(mesh(box(0.42, 0.015, 0.05), iron, 0, 0.025, z, false));
+        hinge.add(leaf);
+        hinge.userData.side = s;
+        leaves.add(hinge);
+      }
+      root.add(leaves);
+      return { root, part: leaves };
+    }
     case 'powder_barrel': {
       const wood = mat(0x7a4a24, { roughness: 0.8 });
       const barrel = new THREE.Group();
