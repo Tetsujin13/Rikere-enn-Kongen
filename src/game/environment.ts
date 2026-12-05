@@ -4,12 +4,15 @@
 // grave. Purely decoration: nothing here touches the simulation.
 
 import * as THREE from 'three';
+import { addGrime } from './surface';
 import { Tile, type CastleMap } from '../core/castleMap';
 import { CELL_TILES } from '../core/rooms';
 import { pieceParts } from './assets';
 
 const ROCK = new THREE.MeshStandardMaterial({ color: 0x6a5a4c, roughness: 0.95, flatShading: true });
-const EARTH = new THREE.MeshStandardMaterial({ color: 0x55602f, roughness: 1 });
+const EARTH = new THREE.MeshStandardMaterial({ color: 0x46502a, roughness: 1 });
+addGrime(ROCK, { grime: 0.5, bump: 1.1, tone: 0.8, damp: 0.2 });
+addGrime(EARTH, { grime: 0.7, bump: 0.9, tone: 0.85, damp: 0.1 });
 
 function hash(x: number, y: number, k = 0): number {
   let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0;

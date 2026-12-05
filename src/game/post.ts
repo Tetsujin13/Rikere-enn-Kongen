@@ -73,6 +73,10 @@ const GradeShader = {
       // Cool shadows, warm lights: the dungeon-at-night look.
       vec3 tint = mix(shadowTint, lightTint, smoothstep(0.02, 0.45, l));
       c.rgb *= tint;
+      // A little more bite: deeper darks, richer colour (Torchlight's painted look).
+      float l2 = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      c.rgb = mix(vec3(l2), c.rgb, 1.14);
+      c.rgb = c.rgb * (0.85 + 0.15 * smoothstep(0.0, 0.6, l2));
       vec2 d = (vUv - 0.5) * vec2(aspect, 1.0);
       c.rgb *= 1.0 - vignette * smoothstep(0.35, 1.05, length(d));
       gl_FragColor = c;

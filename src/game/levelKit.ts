@@ -9,6 +9,7 @@
 // (south side) are cut low, as in Torchlight and Diablo.
 
 import * as THREE from 'three';
+import { buildDecals } from './decals';
 import { Tile, type CastleMap } from '../core/castleMap';
 import { createRng } from '../core/rng';
 import { pieceParts } from './assets';
@@ -84,7 +85,7 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
       if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx!, y + dy!) === Tile.Pit)) slabs.push([x, y]);
       const anchor = x % 2 === 0 && y % 2 === 0;
       if (bigDone.has(y * map.width + x)) continue;
-      if (anchor && plain(x, y) && plain(x + 1, y) && plain(x, y + 1) && plain(x + 1, y + 1) && hash(x, y, 7) < 0.8) {
+      if (anchor && plain(x, y) && plain(x + 1, y) && plain(x, y + 1) && plain(x + 1, y + 1) && hash(x, y, 7) < 0.35) {
         for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) bigDone.add((y + dy) * map.width + x + dx);
         add('floor_tile_large', place(x + 1, 0, y + 1, Math.floor(hash(x, y, 1) * 4) * (Math.PI / 2), S, S, S));
         continue;
@@ -237,5 +238,6 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
   }
   group.userData.torchCount = torchCount;
   void rng;
+  group.add(buildDecals(map));
   return group;
 }
