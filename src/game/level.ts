@@ -29,10 +29,32 @@ export function buildLevel(map: CastleMap): THREE.Group {
   const group = assets.ready ? buildKitLevel(map) : buildBasicLevel(map);
   // Stairs and secret doors, for both looks.
   group.add(buildStairs(map));
+  group.add(buildCeiling(map));
   const secrets = buildSecretDoors(map);
   for (const s of secrets) group.add(s.root);
   group.userData.secretDoors = secrets;
   return group;
+}
+
+/**
+ * A ceiling over every room and corridor, at the top of the walls. It faces
+ * down only, so it is invisible from above (when the camera is zoomed out
+ * past it) and never casts a shadow into the room.
+ */
+export const CEILING_HEIGHT = 5;
+let ceilingMat: THREE.MeshStandardMaterial | null = null;
+function buildCeiling(map: CastleMap): THREE.Object3D {
+  const open: number[] = [];
+  for (let i = 0; i < map.tiles.length; i++) if (map.tiles[i] !== Tile.Wall) open.push(i);
+  ceilingMat ??= new THREE.MeshStandardMaterial({ color: 0x2c231c, roughness: 1 });
+  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.02, 1.02).rotateX(Math.PI / 2), ceilingMat, Math.max(1, open.length));
+  const m4 = new THREE.Matrix4();
+  open.forEach((i, k) => mesh.setMatrixAt(k, m4.makeTranslation((i % map.width) + 0.5, CEILING_HEIGHT, Math.floor(i / map.width) + 0.5)));
+  mesh.count = open.length;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.name = 'ceiling';
+  return mesh;
 }
 
 /** The secret doors built into a level (the raid sinks them when found). */

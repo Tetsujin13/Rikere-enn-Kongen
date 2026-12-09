@@ -7,6 +7,7 @@ import { castleBuildPoints, heartLimits, validationState } from '../core/buildin
 import { heroLevel, specTalents } from '../core/hero/hero';
 import { pointsAvailable, pointsSpent } from '../core/hero/talents';
 import { demoCastleWithBoss } from '../core/castles/demo';
+import { GYM_CASTLE } from '../core/castles/gym';
 import { mineAmount, mineCapacity } from '../core/economy';
 import { MONSTERS } from '../core/content';
 import { BOSS_IDS, type BossId, type Castle } from '../core/types';
@@ -313,6 +314,16 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
         <div className="raid-cards">
           <div className="raid-card wide">
             <div className="raid-card-head">
+              <b>Testbanen</b>
+              {record('gym') && <Stars n={record('gym')!.stars} />}
+            </div>
+            <small>De nye målene i meter: ganger på 3, 5 og 6 m, rom på 8, 12, 16×20 og 16×18 m, 5 m høye vegger. Prøv WoW-kameraet og styringen.</small>
+            <button className="go" onClick={() => onRaid({ mode: 'raid', castle: GYM_CASTLE, title: 'Testbanen', returnTo: 'home', recordKey: 'gym' })}>
+              Gå inn
+            </button>
+          </div>
+          <div className="raid-card wide">
+            <div className="raid-card-head">
               <b>Prøveborgen</b>
               {record(`demo:${demoBoss}`) && <Stars n={record(`demo:${demoBoss}`)!.stars} />}
             </div>
@@ -336,7 +347,7 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
           </div>
         </div>
       </section>
-      <p className="keys">PC: WASD flytt · Tab/klikk mål · 1–0 trolldom · mellomrom dash · Q drikk · Nettbrett: spak til venstre, knapper til høyre</p>
+      <p className="keys">PC: W/S gå · A/D snu · Q/E sidesteg · høyre mus styr · begge museknapper løp · Tab/klikk mål · 1–4 og ⇧1–4 evner · V dash · R drikk · Nettbrett: spak til venstre, dra for å snu kameraet</p>
     </div>
   );
 }

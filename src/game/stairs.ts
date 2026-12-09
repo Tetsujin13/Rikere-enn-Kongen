@@ -175,7 +175,7 @@ export function buildSecretDoors(map: CastleMap): SecretDoorView[] {
     root.position.set(x, 0, y);
     // Wall runs across the doorway: along x for a north/south door.
     if (!d.alongX) root.rotation.y = Math.PI / 2;
-    const height = 1.45;
+    const height = 5;
     const kit = assets.ready ? clonePiece('wall_cracked') : null;
     if (kit) {
       for (const side of [-1, 1]) {

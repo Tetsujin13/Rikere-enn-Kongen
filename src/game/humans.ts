@@ -67,7 +67,8 @@ const CLIPS: Record<Style, { idle: string; combat: string; run: string; attacks:
 };
 
 /** The rig is in metres (about 1.8 tall); the game's heroes stand about 1.25 tiles tall. */
-const SCALE = 0.8;
+/** Heroes are 1.8 m tall (1 tile = 1 m). */
+const SCALE = 1.0;
 
 /**
  * Dyes cloth: takes the brightness of the texture and colours it, so a green

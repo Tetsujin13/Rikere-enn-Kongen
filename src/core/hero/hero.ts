@@ -303,7 +303,8 @@ export function heroProblems(h: HeroData, level: number): string[] {
   for (const spec of h.specs) {
     for (const [ci, pts] of Object.entries(spec.talents ?? {})) out.push(...talentProblems(ci as ClassId, level, pts ?? {}));
     for (const [ci, bar] of Object.entries(spec.bars ?? {})) {
-      if (!Array.isArray(bar) || bar.length > BAR_SIZE) out.push('Ugyldig handlingslinje.');
+      // Older saves had ten slots; only the first eight are used.
+      if (!Array.isArray(bar) || bar.length > 10) out.push('Ugyldig handlingslinje.');
       else if (bar.some((id) => id !== null && SPELLS[id]?.classId !== ci)) out.push('Ukjent trolldom på handlingslinjen.');
     }
     for (const slot of EQUIP_SLOTS) {

@@ -18,7 +18,8 @@ import type { Torch } from './level';
 
 const S = 0.5;
 /** Wall height factor (of KayKit's 4 units, after S) by the side the room is on. */
-const WALL_Y = { N: 0.42, E: 0.36, W: 0.36, S: 0.12 } as const;
+/** Full-height walls on every side (5 m) for the third-person camera. */
+const WALL_Y = { N: 1.25, E: 1.25, W: 1.25, S: 1.25 } as const;
 type Dir = keyof typeof WALL_Y;
 /** Where the wall tile is, seen from the floor tile. */
 const STEP: Record<Dir, [number, number]> = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
@@ -94,8 +95,8 @@ export function buildKitLevel(map: CastleMap): THREE.Group {
       add(pickFloor(hash(x, y)), place(x + 0.5, 0, y + 0.5, Math.floor(hash(x, y, 1) * 4) * (Math.PI / 2), S, S, S));
       // Pillars and tables fill 2 × 2 blocks: one big piece per block.
       if (!anchor) continue;
-      if (t === Tile.Pillar && at(x + 1, y + 1) === Tile.Pillar) add(hash(x, y, 2) < 0.3 ? 'pillar_decorated' : 'pillar', place(x + 1, 0, y + 1, 0, 0.8, 0.5, 0.8));
-      else if (t === Tile.Pillar) add('pillar', place(x + 0.5, 0, y + 0.5, 0, 0.42, 0.42, 0.42));
+      if (t === Tile.Pillar && at(x + 1, y + 1) === Tile.Pillar) add(hash(x, y, 2) < 0.3 ? 'pillar_decorated' : 'pillar', place(x + 1, 0, y + 1, 0, 0.8, 1.25, 0.8));
+      else if (t === Tile.Pillar) add('pillar', place(x + 0.5, 0, y + 0.5, 0, 0.42, 1.25, 0.42));
       if (t === Tile.Table && at(x + 1, y + 1) === Tile.Table) {
         const r = hash(x, y, 3);
         add(r < 0.45 ? 'table_medium_decorated_A' : r < 0.6 ? 'table_medium_broken' : 'table_medium', place(x + 1, 0, y + 1, Math.floor(hash(x, y, 4) * 2) * (Math.PI / 2), 1, 0.9, 1));

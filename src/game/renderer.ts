@@ -13,7 +13,7 @@ import { disposeTree } from './dispose';
 import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
 import { buildLevel, levelSecretDoors, TorchLights } from './level';
-import { floorAt } from '../core/castleMap';
+import { floorAt, Tile } from '../core/castleMap';
 import type { SecretDoorView } from './stairs';
 import { PartyViews } from './partyViews';
 import { applyWeaponGlow } from './weaponGlow';
@@ -222,6 +222,7 @@ export class RaidRenderer {
     this.beforeStep();
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
     this.rig = new CameraRig(this.camera, gl.domElement);
+    this.rig.collider = (from, to) => cameraClearance(sim, from, to);
     this.rig.update(sim.hero.x, sim.hero.y, 0, true);
     const fog = this.scene.fog as THREE.Fog;
     this.mood = { fog: fog.color.getHex(), near: fog.near, far: fog.far, bg: (this.scene.background as THREE.Color).getHex(), hemi: this.hemi.intensity, sun: this.sun.intensity };
@@ -583,7 +584,9 @@ export class RaidRenderer {
     const hx = this.prevHero.x + (h.x - this.prevHero.x) * alpha;
     const hy = this.prevHero.y + (h.y - this.prevHero.y) * alpha;
     const hm = this.hero;
-    hm.root.position.set(hx, 0, hy);
+    // Space: a little hop, just for show.
+    const jt = t - this.jumpAt;
+    hm.root.position.set(hx, jt < 0.5 ? Math.sin((jt / 0.5) * Math.PI) * 0.55 : 0, hy);
     const moving = Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
     const actor = hm.actor;
     if (actor) {
@@ -1149,6 +1152,13 @@ export class RaidRenderer {
     return this.rig.toWorld(mx, my);
   }
 
+  private jumpAt = -9;
+
+  /** Space: the hero hops (only the picture; the simulation has no jumping). */
+  jump(): void {
+    if (this.time - this.jumpAt > 0.55 && !this.sim.hero.dead) this.jumpAt = this.time;
+  }
+
   /** The camera rig (mode, turn, mouselook) for the controls. */
   get cameraControl(): CameraRig {
     return this.rig;
@@ -1202,4 +1212,35 @@ function lerpAngle(a: number, b: number, k: number): number {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * k;
+}
+
+/** Walls are this tall, and rooms have a ceiling at this height (metres). */
+export const WALL_HEIGHT = 5;
+
+/**
+ * How far along from→to the camera can go before a wall, a pillar or the
+ * ceiling is in the way (0–1). Marches through the tile grid.
+ */
+function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3): number {
+  const { width, height, tiles } = sim.map;
+  const len = from.distanceTo(to);
+  const steps = Math.max(1, Math.ceil(len / 0.15));
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps;
+    const x = from.x + (to.x - from.x) * f;
+    const y = from.y + (to.y - from.y) * f;
+    const z = from.z + (to.z - from.z) * f;
+    const tx = Math.floor(x);
+    const tz = Math.floor(z);
+    if (tx < 0 || tz < 0 || tx >= width || tz >= height) return (i - 1) / steps;
+    const t = tiles[tz * width + tx];
+    const solid = t === Tile.Wall || t === Tile.Pillar || (t === Tile.Secret && !secretOpenAt(sim, tz * width + tx));
+    if (solid && y < WALL_HEIGHT + 0.2) return (i - 1) / steps;
+    if (!solid && y > WALL_HEIGHT - 0.35) return (i - 1) / steps;
+  }
+  return 1;
+}
+
+function secretOpenAt(sim: RaidSim, tile: number): boolean {
+  return sim.secrets.some((d) => d.open && d.tiles.includes(tile));
 }

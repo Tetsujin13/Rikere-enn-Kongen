@@ -364,6 +364,36 @@ export function buildCastleMap(input: Castle, opts: { floors?: readonly number[]
     if (t.stairs && other !== null) stamp(r, room, t, t.stairs.rows, t.stairs.doors, other, false);
   });
 
+  // A floor plan drawn in metres (the test course): carved straight into the castle floor.
+  if (castle.layout) {
+    const L = castle.layout;
+    const x0 = origin(0);
+    const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_TILES && y < MAP_TILES;
+    for (const a of L.areas)
+      for (let y = a.y; y < a.y + a.h; y++)
+        for (let x = a.x; x < a.x + a.w; x++) {
+          if (!inside(x, y)) continue;
+          tiles[idx(x0 + x, y)] = Tile.Floor;
+          roomOf[idx(x0 + x, y)] = a.room;
+        }
+    for (const p of L.pillars ?? []) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) if (inside(p.x + dx, p.y + dy)) tiles[idx(x0 + p.x + dx, p.y + dy)] = Tile.Pillar;
+    if (heroStart) errors.push('Slottet har mer enn én inngang.');
+    heroStart = { x: x0 + L.start.x + 0.5, y: L.start.y + 0.5 };
+    if (vault) errors.push('Slottet har mer enn ett skattkammer.');
+    vault = { x: x0 + L.vault.x + 0.5, y: L.vault.y + 0.5 };
+    tiles[idx(x0 + L.vault.x, L.vault.y)] = Tile.Vault;
+    for (const pl of L.placements) {
+      const wx = x0 + pl.tile.x;
+      const wy = pl.tile.y;
+      if (tiles[idx(wx, wy)] !== Tile.Floor) {
+        errors.push(`${pl.id} står ikke på gulvet.`);
+        continue;
+      }
+      if (pl.kind === 'monster') monsters.push({ placementId: pl.id, type: pl.type, elite: !!pl.elite && !isBossId(pl.type), room: pl.room, pos: { x: wx + 0.5, y: wy + 0.5 } });
+      else traps.push({ placementId: pl.id, type: pl.type, tile: { x: wx, y: wy }, dir: SIDE_STEP.E });
+    }
+  }
+
   // Stair mouths lead to the arrival tile on the other part.
   for (const parts of stairParts.values()) {
     if (parts.length !== 2) continue;
