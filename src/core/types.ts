@@ -121,6 +121,17 @@ export interface Validation {
   schema?: number;
 }
 
+/** A floor plan drawn in metres (1 tile = 1 m): open areas, pillars and what stands where. */
+export interface CastleLayout {
+  /** Rooms and corridors, carved in order. Areas with the same `room` are one room. */
+  areas: { x: number; y: number; w: number; h: number; room: number }[];
+  /** Top-left corner of each 2 × 2 m pillar. */
+  pillars?: TilePos[];
+  start: TilePos;
+  vault: TilePos;
+  placements: ({ id: string; tile: TilePos; room: number } & ({ kind: 'monster'; type: MonsterId; elite?: boolean } | { kind: 'trap'; type: TrapId }))[];
+}
+
 export interface Castle {
   /** 1 = placements on the old 13-tile grid (migrated on load), 2 = current. */
   schemaVersion: 1 | 2 | 3;
@@ -134,6 +145,8 @@ export interface Castle {
   version: number;
   heartLevel: number;
   rooms: RoomInstance[];
+  /** A hand-drawn floor plan in metres (the test course), stamped beside or instead of rooms. */
+  layout?: CastleLayout;
   /** null = not live yet. */
   validation: Validation | null;
   /**

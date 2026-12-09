@@ -90,7 +90,7 @@ export class Hud {
     this.buildAbilityBar();
   }
 
-  /** The action bar: ten slots (keys 1–0), plus the spec swap with dual spec. */
+  /** The action bar: eight slots (1–4 and Shift+1–4), plus the spec swap with dual spec. */
   private buildAbilityBar(): void {
     const sim = this.sim;
     this.abilityBar.innerHTML = '';
@@ -109,7 +109,7 @@ export class Hud {
       label.textContent = a.name;
       const key = document.createElement('span');
       key.className = 'key';
-      key.textContent = String((i + 1) % 10);
+      key.textContent = i < 4 ? String(i + 1) : `⇧${i - 3}`;
       const cost = document.createElement('span');
       cost.className = 'cost';
       cost.textContent = costText;

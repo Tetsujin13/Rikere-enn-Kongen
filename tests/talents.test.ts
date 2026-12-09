@@ -117,7 +117,7 @@ describe('talent trees', () => {
         const lo = buildLoadout(h);
         const te = talentEffects(c, points);
         expect(te.grants.length).toBeGreaterThanOrEqual(3);
-        expect(lo.bar.length).toBe(10);
+        expect(lo.bar.length).toBe(8);
         const run = () => {
           const sim = new RaidSim(DEMO_CASTLE, { seed: 9, profile: 'standard', loadouts: [lo] });
           const bot = new Bot(sim);

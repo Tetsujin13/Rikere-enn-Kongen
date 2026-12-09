@@ -807,6 +807,60 @@ function buildCastleMap(input, opts = {}) {
 		stamp(r, room, t, t.rows, t.doors, floor, true);
 		if (t.stairs && other !== null) stamp(r, room, t, t.stairs.rows, t.stairs.doors, other, false);
 	});
+	if (castle.layout) {
+		const L = castle.layout;
+		const x0 = origin(0);
+		const inside = (x, y) => x >= 0 && y >= 0 && x < MAP_TILES && y < MAP_TILES;
+		for (const a of L.areas) for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
+			if (!inside(x, y)) continue;
+			tiles[idx(x0 + x, y)] = 0;
+			roomOf[idx(x0 + x, y)] = a.room;
+		}
+		for (const p of L.pillars ?? []) for (const [dx, dy] of [
+			[0, 0],
+			[1, 0],
+			[0, 1],
+			[1, 1]
+		]) if (inside(p.x + dx, p.y + dy)) tiles[idx(x0 + p.x + dx, p.y + dy)] = 2;
+		if (heroStart) errors.push("Slottet har mer enn én inngang.");
+		heroStart = {
+			x: x0 + L.start.x + .5,
+			y: L.start.y + .5
+		};
+		if (vault) errors.push("Slottet har mer enn ett skattkammer.");
+		vault = {
+			x: x0 + L.vault.x + .5,
+			y: L.vault.y + .5
+		};
+		tiles[idx(x0 + L.vault.x, L.vault.y)] = 3;
+		for (const pl of L.placements) {
+			const wx = x0 + pl.tile.x;
+			const wy = pl.tile.y;
+			if (tiles[idx(wx, wy)] !== 0) {
+				errors.push(`${pl.id} står ikke på gulvet.`);
+				continue;
+			}
+			if (pl.kind === "monster") monsters.push({
+				placementId: pl.id,
+				type: pl.type,
+				elite: !!pl.elite && !isBossId(pl.type),
+				room: pl.room,
+				pos: {
+					x: wx + .5,
+					y: wy + .5
+				}
+			});
+			else traps.push({
+				placementId: pl.id,
+				type: pl.type,
+				tile: {
+					x: wx,
+					y: wy
+				},
+				dir: SIDE_STEP.E
+			});
+		}
+	}
 	for (const parts of stairParts.values()) {
 		if (parts.length !== 2) continue;
 		for (const [a, b] of [[parts[0], parts[1]], [parts[1], parts[0]]]) {
@@ -17784,7 +17838,7 @@ function knownSpells(classId, level, points) {
 function defaultBar(classId, level, points) {
 	const known = knownSpells(classId, level, points);
 	const granted = known.filter((s) => s.level === 0);
-	return [...known.filter((s) => s.level > 0).slice(0, 10 - granted.length), ...granted].slice(0, 10).map((s) => s.id);
+	return [...known.filter((s) => s.level > 0).slice(0, 8 - granted.length), ...granted].slice(0, 8).map((s) => s.id);
 }
 /** The bar as the player set it, minus spells no longer known; empty slots are null. */
 function actionBar(h, spec, level = heroLevel(h)) {
@@ -17793,13 +17847,13 @@ function actionBar(h, spec, level = heroLevel(h)) {
 	const saved = spec.bars[classId];
 	if (!saved) return defaultBar(classId, level, points);
 	const known = new Set(knownSpells(classId, level, points).map((s) => s.id));
-	const bar = saved.slice(0, 10).map((id) => id && known.has(id) ? id : null);
+	const bar = saved.slice(0, 8).map((id) => id && known.has(id) ? id : null);
 	const placed = new Set(bar.filter(Boolean));
 	for (const id of defaultBar(classId, level, points)) {
 		if (placed.has(id)) continue;
 		const free = bar.indexOf(null);
 		if (free >= 0) bar[free] = id;
-		else if (bar.length < 10) bar.push(id);
+		else if (bar.length < 8) bar.push(id);
 		placed.add(id);
 	}
 	return bar;

@@ -47,7 +47,8 @@ export interface CombatLoadout {
   shield?: boolean;
 }
 
-export const BAR_SIZE = 10;
+/** The action bar: 1–4 and Shift+1–4. */
+export const BAR_SIZE = 8;
 
 /** Multiplies every amount in a list of effects. */
 /**

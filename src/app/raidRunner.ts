@@ -68,10 +68,6 @@ export class RaidRunner {
     this.bot = start.bot ? new Bot(this.sim, this.sim.localHero) : null;
     this.companions = (start.botHeroes ?? []).filter((i) => i > 0 && i < this.sim.heroes.length).map((index) => ({ index, bot: new Bot(this.sim, index, 0) }));
     this.partyInputs = this.sim.heroes.map(() => []);
-    const camBtn = document.getElementById('btn-camera');
-    const toggle = () => this.view.rig.toggle();
-    camBtn?.addEventListener('click', toggle);
-    this.unbind = () => camBtn?.removeEventListener('click', toggle);
     this.loop();
   }
 
