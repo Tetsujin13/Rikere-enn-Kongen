@@ -10,6 +10,9 @@ import { clip, clonePiece } from './assets';
 import { graphics } from './post';
 import { createHumanHero, createHumanMonster } from './humans';
 import { Overlay, UPPER_OK } from './overlay';
+import { createCastHero, createMob } from './cast/cast';
+import type { FigureLight } from './cast/sculpt';
+import type { MobId } from '../core/mobs';
 
 export type Base = 'Knight' | 'Barbarian' | 'Mage' | 'Rogue' | 'Rogue_Hooded' | 'Skeleton_Warrior' | 'Skeleton_Mage' | 'Skeleton_Rogue' | 'Skeleton_Minion';
 /** How the character fights, which picks its clips. */
@@ -147,6 +150,10 @@ export interface Actor {
   runAt(mps: number, size?: number): void;
   /** Running? Then attacks play on the upper body while the legs keep going. */
   setMoving(on: boolean): void;
+  /** Turns the hips towards the way the feet go (radians) while the chest keeps facing ahead. */
+  turnLegs?(angle: number): void;
+  /** Light of the place on a sculpted figure. */
+  light?: FigureLight;
   update(dt: number): void;
   dispose(): void;
 }
@@ -325,10 +332,12 @@ function makeActor(look: Look): Actor | null {
 
 export function createHeroActor(classId: ClassId): Actor | null {
   // Grown-up heroes when their models are in; KayKit adventurers otherwise.
-  return createHumanHero(classId) ?? makeActor(HERO_LOOKS[classId]);
+  return createCastHero(classId) ?? createHumanHero(classId) ?? makeActor(HERO_LOOKS[classId]);
 }
 
-export function createMonsterActor(type: MonsterId): Actor | null {
+export function createMonsterActor(type: MonsterId, skin?: MobId): Actor | null {
+  const mob = skin ? createMob(skin) : null;
+  if (mob) return mob;
   const human = createHumanMonster(type);
   if (human) return human;
   const look = MONSTER_LOOKS[type];

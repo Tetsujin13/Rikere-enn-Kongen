@@ -15,3 +15,8 @@ Alle 3D-modellene og animasjonene her er lisensiert CC0 (fri bruk, også kommers
 
 Pakket og komprimert med `node scripts/build-models.mjs <mappe>` (KayKit) og
 `node scripts/build-heroes.mjs …` (heltene; se kommentaren øverst i skriptene).
+
+## Våre egne figurer, baner og teksturer
+Figurene i `src/game/cast`, banene i `src/core/dungeon/samples.ts` og teksturene i
+`public/textures` er laget for dette spillet. Teksturene males av `scripts/paint_textures.py`.
+Figurene bruker bare skjelettet og animasjonene fra Quaternius (CC0).

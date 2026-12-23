@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { addGrime } from './surface';
+import { loadTextures } from './textures';
 import { graphics } from './post';
 
 type Pack = 'dungeon' | 'characters' | 'gear' | 'anims' | 'heroes' | 'heroanims';
@@ -79,6 +80,7 @@ export function loadAssets(): Promise<boolean> {
   loader.setMeshoptDecoder(MeshoptDecoder);
   loading = packUrls()
     // The grown-up heroes are optional: without them the KayKit adventurers stand in.
+    .then((urls) => loadTextures().then(() => urls))
     .then((urls) => Promise.all(PACKS.map((pack) => (urls[pack] ? loader.loadAsync(urls[pack]) : Promise.reject(new Error(pack))).catch((e: unknown) => (pack === 'heroes' || pack === 'heroanims' ? null : Promise.reject(e))))))
     .then(
     ([dungeon, characters, gear, anims, heroes, heroanims]) => {

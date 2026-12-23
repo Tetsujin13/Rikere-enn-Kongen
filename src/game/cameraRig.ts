@@ -184,6 +184,8 @@ export class CameraRig {
     return { dist: Math.hypot(a.x - b.x, a.y - b.y), angle: Math.atan2(b.y - a.y, b.x - a.x) };
   }
 
+  private floor = 0;
+
   zoomBy(f: number): void {
     this.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.zoom * f));
     this.save();
@@ -206,11 +208,13 @@ export class CameraRig {
 
   /** Where the camera looks (the hero, smoothed), on the floor. */
   get target(): THREE.Vector3 {
-    return new THREE.Vector3(this.focus.x, 0, this.focus.z);
+    return new THREE.Vector3(this.focus.x, this.floor, this.focus.z);
   }
 
-  update(heroX: number, heroY: number, dt: number, snap = false): void {
-    const want = new THREE.Vector3(heroX, SHOULDER, heroY);
+  update(heroX: number, heroY: number, dt: number, snap = false, floor = 0): void {
+    // Steps are eased, so stairs feel like a slope to the eye.
+    this.floor = snap ? floor : this.floor + (floor - this.floor) * (1 - Math.exp(-dt * 16));
+    const want = new THREE.Vector3(heroX, this.floor + SHOULDER, heroY);
     // Fixed to the hero: any lag here reads as the hero stuttering.
     this.focus.copy(want);
     this.zoomNow = snap ? this.zoom : this.zoomNow + (this.zoom - this.zoomNow) * (1 - Math.exp(-dt * 14));
@@ -222,7 +226,7 @@ export class CameraRig {
     if (snap || allowed < this.dist) this.dist = allowed;
     else this.dist += (allowed - this.dist) * (1 - Math.exp(-dt * 6));
     const pos = this.focus.clone().addScaledVector(dir, this.dist);
-    pos.y = Math.max(0.3, pos.y);
+    pos.y = Math.max(this.floor - 12, pos.y);
     this.camera.position.copy(pos);
     this.camera.lookAt(this.focus.x, this.focus.y + 0.1, this.focus.z);
   }

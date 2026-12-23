@@ -57,6 +57,16 @@ export function bossTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss
     return;
   }
 
+  if (sim.wow && m.restTicks === undefined) m.restTicks = ticks(PACE.first);
+  if (m.restTicks) m.restTicks--;
+
+  if (m.mode === 'windup' && m.pattern < 0) {
+    if (--m.modeTicks > 0) return;
+    basicAttack(sim, m, def, b, dist, events);
+    m.mode = 'recover';
+    m.modeTicks = ticks(0.25);
+    return;
+  }
   if (m.mode === 'windup') {
     if (--m.modeTicks <= 0) {
       const p = b.patterns[m.pattern];
@@ -79,9 +89,17 @@ export function bossTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss
 
   // Pick the first ready pattern whose condition holds.
   const gap = dist - def.radius - HERO_RADIUS;
-  for (let i = 0; i < b.patterns.length; i++) {
+  // At WoW scale one special at a time, with ordinary blows between them; the one
+  // that has waited longest goes first, so the player learns a rhythm.
+  const order = b.patterns.map((_, i) => i);
+  if (sim.wow) order.sort((x, y) => (m.usedAt?.[x] ?? -1) - (m.usedAt?.[y] ?? -1) || x - y);
+  for (const i of sim.wow && m.restTicks ? [] : order) {
     const p = b.patterns[i] as BossPattern;
     if ((m.cooldowns[i] as number) > 0 || !ready(sim, m, p, dist, gap)) continue;
+    if (sim.wow) {
+      m.restTicks = ticks((m.enraged ? PACE.angry : PACE.calm) + ('windup' in p ? p.windup : 0));
+      m.usedAt = b.patterns.map((_, k) => (k === i ? sim.tick : (m.usedAt?.[k] ?? -1)));
+    }
     m.pattern = i;
     m.cooldowns[i] = ticks(p.cooldown * (m.enraged ? b.enrageCooldownFactor : 1));
     m.aimX = h.x;
@@ -102,6 +120,16 @@ export function bossTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss
     return;
   }
 
+  // An ordinary blow (or bolt) every couple of seconds.
+  if (sim.wow && m.attackCooldown === 0 && (b.keepDistance > 0 ? dist <= 28 && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y) : gap <= SWING_REACH)) {
+    m.pattern = -1;
+    m.mode = 'windup';
+    m.modeTicks = ticks(0.45);
+    m.attackCooldown = ticks(PACE.swing);
+    events.push({ type: 'monsterWindup', id: m.id });
+    return;
+  }
+
   // Otherwise move: casters keep their distance, brutes close in.
   if (b.keepDistance > 0) {
     if (dist < b.keepDistance - 0.5) retreat(sim, m, def);
@@ -109,6 +137,24 @@ export function bossTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss
   } else if (gap > 0.5) {
     approach(sim, m, def);
   }
+}
+
+/** Seconds: before the first special, between specials (calm, then below half health), and between ordinary blows. */
+const PACE = { first: 6, calm: 9, angry: 6.5, swing: 2.4 } as const;
+const SWING_REACH = 2;
+
+function basicAttack(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Boss, dist: number, events: SimEvent[]): void {
+  const h = sim.hero;
+  if (h.dead) return;
+  if (b.keepDistance <= 0) {
+    if (dist - def.radius - HERO_RADIUS <= SWING_REACH + 0.6) sim.monsterSwing(m, events, 0.65);
+    return;
+  }
+  const dx = (h.x - m.x) / (dist || 1);
+  const dy = (h.y - m.y) / (dist || 1);
+  const speed = 18;
+  sim.spawnProjectile({ kind: 'bolt', fromHero: false, x: m.x + dx * 0.6, y: m.y + dy * 0.6, vx: dx * speed, vy: dy * speed, damage: sim.monsterDamage(m) * 0.7, ticksLeft: ticks(30 / speed), tx: h.x, ty: h.y, blastRadius: 0 });
+  events.push({ type: 'shot', from: 'monster', id: m.id });
 }
 
 function ready(sim: RaidSim, m: MonsterState, p: BossPattern, dist: number, gap: number): boolean {

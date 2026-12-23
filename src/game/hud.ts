@@ -1,6 +1,8 @@
 // DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
 
 import { CLASS_COLORS } from './classColors';
+import { monsterName } from '../core/mobs';
+import { portrait } from './portraits';
 import { RESOURCE_COLORS, RESOURCE_NAMES } from '../core/combat/types';
 import { SPELLS } from '../core/classes';
 import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
@@ -26,6 +28,9 @@ export function formatClock(ms: number): string {
 const BOSS_TAUNTS: Partial<Record<string, string[]>> = {
   troll_chieftain: ['«Hvem tråkker på teppet mitt?!»', '«Jeg har knust større helter enn deg. Til frokost.»', '«Gullet er mitt! Kongen sa det!»'],
   snot_king: ['«Atsjo! … Unnskyld. ATSJO!»', '«Ingen rører snørret mitt!»', '«Du er klissete nå. Det er mitt rike.»'],
+  abbed: ['«Hvem ringer uten å spørre?»', '«Klokken slår for deg. Én gang holder.»', '«Knel. Eller bli banket flat.»'],
+  storformann: ['«PAUSEN ER OVER!»', '«Du er ikke på vaktlisten. Fjern ham!»', '«Alt som glitrer er mitt. Du glitrer litt.»'],
+  askedronning: ['«Så varm du er. Det går over.»', '«Jeg har ventet i tre hundre år. Du er sen.»', '«Bli hos oss. Alle blir hos oss.»'],
   fire_witch: ['«Regnskapet er IKKE brent med vilje!»', '«Du står i lyset mitt. Og i ilden min.»', '«Revisor? Nei? Da kan du brenne.»'],
 };
 
@@ -75,6 +80,10 @@ export class Hud {
   private bossName = $('.boss-name');
   private bossFill = $('.boss-hp-fill');
   private bossShown = -1;
+  private help = $('.hud-bottom-left-pc');
+  private helpUntil = 14;
+  private faceOf = '';
+  private face = $<HTMLImageElement>('.tf-face');
   private alpha = 0;
   private saidAt = new Map<string, number>();
   private floating: { el: HTMLElement; x: number; y: number; h: number; dx: number; age: number; life: number; big: boolean; id: number }[] = [];
@@ -86,11 +95,17 @@ export class Hud {
   ) {
     this.root.classList.remove('hidden');
     this.buildPartyFrames(names);
-    this.target.textContent = sim.castle.validation ? `Mål ${formatClock(sim.targetTimeMs)} · Grense ${formatClock(sim.timeLimitMs)}` : `Ingen mål ennå · Grense ${formatClock(sim.timeLimitMs)}`;
+    this.target.textContent = sim.castle.validation ? `Mål ${formatClock(sim.targetTimeMs)} · Grense ${formatClock(sim.timeLimitMs)}` : sim.castle.layout?.look ? `Skatten låses om ${formatClock(sim.timeLimitMs)}` : `Ingen mål ennå · Grense ${formatClock(sim.timeLimitMs)}`;
     this.limitTarget.style.left = `${(sim.targetTimeMs / sim.timeLimitMs) * 100}%`;
     this.banner.classList.add('hidden');
     this.floaters.innerHTML = '';
     this.buildAbilityBar();
+    this.root.classList.toggle('painted', !!sim.castle.layout?.look);
+    this.help.classList.remove('gone');
+    this.helpUntil = 14;
+    $<HTMLImageElement>('.me-face').src = portrait('hero', sim.hero.classId) || 'data:,';
+    $('.me-level').textContent = String(sim.loadout.level);
+    this.root.style.setProperty('--mine', CLASS_COLORS[sim.hero.classId] ?? '#c9973c');
   }
 
   /** The action bar: eight slots (1–4 and Shift+1–4), plus the spec swap with dual spec. */
@@ -107,6 +122,16 @@ export class Hud {
       const icon = document.createElement('span');
       icon.className = 'icon';
       icon.textContent = a.icon;
+      const schoolOf = (list: readonly object[]): string | undefined => {
+        for (const f of list) {
+          const q = f as { school?: string; then?: readonly object[] };
+          const found = q.school ?? (q.then ? schoolOf(q.then) : undefined);
+          if (found) return found;
+        }
+        return undefined;
+      };
+      const school = schoolOf(a.effects) ?? 'physical';
+      el.dataset.school = school;
       const label = document.createElement('span');
       label.className = 'label';
       label.textContent = a.name;
@@ -206,7 +231,7 @@ export class Hud {
         }
         case 'vaultSealed': {
           const b = sim.monsters[e.boss];
-          if (b) this.float(h.x, h.y - 0.6, `Forseglet! Beseir ${MONSTERS[b.type].name}`, 'seal');
+          if (b) this.float(h.x, h.y - 0.6, `Forseglet! Beseir ${monsterName(b, MONSTERS)}`, 'seal');
           break;
         }
         case 'vaultOpened':
@@ -269,7 +294,7 @@ export class Hud {
           break;
         case 'monsterAggro': {
           const m = sim.monsters[e.id];
-          const lines = m && m.boss ? BOSS_TAUNTS[m.type] : undefined;
+          const lines = m && m.boss ? BOSS_TAUNTS[m.skin ?? m.type] : undefined;
           if (m && lines) this.float(m.x, m.y - 1, lines[Math.floor(Math.random() * lines.length)]!, 'boss');
           break;
         }
@@ -340,6 +365,7 @@ export class Hud {
   update(alpha = 0, dt = 0): void {
     this.alpha = alpha;
     this.moveFloaters(dt);
+    if (this.helpUntil > 0 && (this.helpUntil -= dt) <= 0) this.help.classList.add('gone');
     const sim = this.sim;
     const h = sim.hero;
     this.updatePartyFrames();
@@ -446,8 +472,12 @@ export class Hud {
     }
     this.targetFrame.classList.remove('hidden');
     if (m) {
-      const name = MONSTERS[m.type].name;
-      this.tfName.textContent = m.elite ? `${ELITE.namePrefix} ${name}` : name;
+      this.tfName.textContent = monsterName(m, MONSTERS, ELITE.namePrefix);
+      if (this.faceOf !== (m.skin ?? '')) {
+        this.faceOf = m.skin ?? '';
+        this.face.src = (m.skin && portrait('mob', m.skin)) || 'data:,';
+        this.targetFrame.classList.toggle('faced', !!m.skin);
+      }
       this.tfFill.style.width = `${(m.hp / m.maxHp) * 100}%`;
       this.tfText.textContent = `${Math.ceil(m.hp)} / ${Math.ceil(m.maxHp)}`;
       const marks: string[] = [];
@@ -523,9 +553,8 @@ export class Hud {
     }
     if (this.bossShown !== target.id) {
       this.bossShown = target.id;
-      const name = MONSTERS[target.type].name;
       this.bossName.innerHTML = '';
-      this.bossName.append(target.elite ? `${ELITE.namePrefix} ${name}` : name);
+      this.bossName.append(monsterName(target, MONSTERS, ELITE.namePrefix));
       const tag = document.createElement('span');
       tag.className = 'tag';
       tag.textContent = target.boss ? 'sluttboss' : 'elite';

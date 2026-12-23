@@ -3,6 +3,9 @@
 // simulation reads one and the database stores one as JSON.
 // core/ must never import from game/, ui/ or any backend code.
 
+import type { DecorId, TilesetId } from './dungeon/tilesets';
+import type { MobId } from './mobs';
+
 export type Rotation = 0 | 90 | 180 | 270;
 
 export type RoomTemplateId =
@@ -122,16 +125,33 @@ export interface Validation {
 }
 
 /** A floor plan drawn in metres (1 tile = 1 m): open areas, pillars and what stands where. */
+/** The way a slope climbs. */
+export type Side4 = 'N' | 'E' | 'S' | 'W';
+
 export interface CastleLayout {
   /** How it looks (default: the plain dungeon kit). */
-  look?: 'monastery';
+  look?: TilesetId;
   /** Rooms and corridors, carved in order. Areas with the same `room` are one room. */
-  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height in metres (default 5). */ ceiling?: number }[];
+  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height above its floor in metres (default 5). */ ceiling?: number; /** Height of the floor (the low end of a slope). */ floor?: number; /** Slopes: metres climbed towards `up`, on steps or as a bare hill. */ rise?: number; up?: Side4; steps?: boolean }[];
   /** Top-left corner of each 2 × 2 m pillar. */
   pillars?: TilePos[];
   start: TilePos;
   vault: TilePos;
-  placements: ({ id: string; tile: TilePos; room: number } & ({ kind: 'monster'; type: MonsterId; elite?: boolean } | { kind: 'trap'; type: TrapId }))[];
+  placements: ({ id: string; tile: TilePos; room: number } & (
+    | {
+        kind: 'monster';
+        type: MonsterId;
+        elite?: boolean;
+        /** Who it is (see mobs.ts); default: the plain monster. */
+        skin?: MobId;
+        /** Metres at which it notices you. */
+        aggro?: number;
+        /** Wakes together with everyone in the same group, and nobody else. */
+        group?: string;
+      }
+    | { kind: 'trap'; type: TrapId; rotation?: Rotation; /** Not drawn until a hero is close. */ hidden?: boolean }
+  ))[];
+  decor?: { piece: DecorId; tile: TilePos; rotation: Rotation }[];
 }
 
 export interface Castle {

@@ -1,6 +1,7 @@
 // Plain state objects for the raid simulation. Numbers only, so the whole
 // state can be hashed, compared and (later) sent to the server.
 
+import type { MobId } from '../mobs';
 import type { ClassId, MonsterId, TrapId } from '../types';
 import type { Loadout } from '../hero/hero';
 import type { AllyDef, Form, Fx } from '../combat/types';
@@ -140,6 +141,14 @@ export interface MonsterState {
   /** The hero it is after right now. */
   targetHero: number;
   placementId: string;
+  /** Who it is, its own noticing range, and the group it wakes with (built dungeons). */
+  skin?: MobId;
+  aggro?: number;
+  group?: string;
+  /** Bosses at WoW scale: ticks until the next special attack may start. */
+  restTicks?: number;
+  /** When each special was last used (tick). */
+  usedAt?: number[];
   type: MonsterId;
   x: number;
   y: number;
@@ -193,6 +202,8 @@ export type TrapMode = 'armed' | 'cooldown' | 'fuse' | 'gone' | 'open';
 
 export interface TrapState {
   id: number;
+  /** Drawn only once a hero is close (or it has sprung). */
+  hidden?: boolean;
   placementId: string;
   type: TrapId;
   tx: number;

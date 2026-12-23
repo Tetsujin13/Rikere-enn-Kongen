@@ -2,6 +2,9 @@
 // can walk on, and checks that the castle is playable.
 
 import { CELL_TILES, DOOR_DEPTH, DOOR_OFFSETS, ROOM_SCALE, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
+import { railingTiles } from './dungeon/height';
+import { DECOR } from './dungeon/tilesets';
+import type { MobId } from './mobs';
 import { FLOORS, isBossId, type Castle, type MonsterId, type Rotation, type TilePos, type TrapId } from './types';
 
 export const CASTLE_CELLS = 6;
@@ -44,6 +47,9 @@ export interface MonsterSpawn {
   room: number;
   /** Centre of the tile, in tile units. */
   pos: { x: number; y: number };
+  skin?: MobId;
+  aggro?: number;
+  group?: string;
 }
 
 export interface TrapSpawn {
@@ -52,6 +58,7 @@ export interface TrapSpawn {
   tile: TilePos;
   /** World direction the trap faces, after room rotation. */
   dir: TilePos;
+  hidden?: boolean;
 }
 
 export interface CastleMap {
@@ -382,6 +389,11 @@ export function buildCastleMap(input: Castle, opts: { floors?: readonly number[]
     if (vault) errors.push('Slottet har mer enn ett skattkammer.');
     vault = { x: x0 + L.vault.x + 0.5, y: L.vault.y + 0.5 };
     tiles[idx(x0 + L.vault.x, L.vault.y)] = Tile.Vault;
+    for (const i of railingTiles(L, MAP_TILES, MAP_TILES)) {
+      const t = idx(x0 + (i % MAP_TILES), Math.floor(i / MAP_TILES));
+      if (tiles[t] === Tile.Floor) tiles[t] = Tile.Table;
+    }
+    for (const p of L.decor ?? []) if (DECOR[p.piece]?.solid && tiles[idx(x0 + p.tile.x, p.tile.y)] === Tile.Floor) tiles[idx(x0 + p.tile.x, p.tile.y)] = Tile.Table;
     for (const pl of L.placements) {
       const wx = x0 + pl.tile.x;
       const wy = pl.tile.y;
@@ -389,8 +401,8 @@ export function buildCastleMap(input: Castle, opts: { floors?: readonly number[]
         errors.push(`${pl.id} står ikke på gulvet.`);
         continue;
       }
-      if (pl.kind === 'monster') monsters.push({ placementId: pl.id, type: pl.type, elite: !!pl.elite && !isBossId(pl.type), room: pl.room, pos: { x: wx + 0.5, y: wy + 0.5 } });
-      else traps.push({ placementId: pl.id, type: pl.type, tile: { x: wx, y: wy }, dir: SIDE_STEP.E });
+      if (pl.kind === 'monster') monsters.push({ placementId: pl.id, type: pl.type, elite: !!pl.elite && !isBossId(pl.type), room: pl.room, pos: { x: wx + 0.5, y: wy + 0.5 }, ...(pl.skin ? { skin: pl.skin } : {}), ...(pl.aggro !== undefined ? { aggro: pl.aggro } : {}), ...(pl.group ? { group: pl.group } : {}) });
+      else traps.push({ placementId: pl.id, type: pl.type, tile: { x: wx, y: wy }, dir: SIDE_STEP[rotateSide('E', pl.rotation ?? 0)], ...(pl.hidden ? { hidden: true } : {}) });
     }
   }
 

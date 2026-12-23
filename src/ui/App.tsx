@@ -27,7 +27,11 @@ import type { MaterialDrops } from '../core/hero/weapons';
 import { recordQuestEvent } from '../meta/quests';
 import type { ActiveQuest } from '../core/quests';
 import { AI_PAID_TRIES } from '../core/economy';
+import type { Dungeon } from '../core/dungeon/dungeon';
+import { DungeonBuilder } from './DungeonBuilder';
 import { EditorScreen } from './EditorScreen';
+import { dungeonPlan } from './PaintedDungeons';
+import { usePortraitRenderer } from '../game/portraits';
 import { HomeScreen, type HomeTab } from './HomeScreen';
 import { ProfileScreen } from './ProfileScreen';
 import { ResultCard, type ServerCheck } from './ResultCard';
@@ -41,7 +45,9 @@ export interface RaidPlan {
   title: string;
   startRoom?: number;
   /** Where "back" goes after the raid. */
-  returnTo: 'home' | 'editor';
+  returnTo: 'home' | 'editor' | 'builder';
+  /** The dungeon being built, to come back to. */
+  building?: Dungeon;
   /** Remember the best result under this key. */
   recordKey?: string;
   /** Practice with a ready-made hero instead of your own (alone, no group). */
@@ -65,6 +71,7 @@ type Screen =
   | { kind: 'profiles' }
   | { kind: 'home' }
   | { kind: 'editor' }
+  | { kind: 'builder'; dungeon: Dungeon | null }
   | { kind: 'starting'; plan: RaidPlan }
   | { kind: 'start-failed'; plan: RaidPlan; message: string }
   | { kind: 'raid'; plan: RaidPlan; seed: number; ticket: Ticket | null; group?: RaidGroup }
@@ -111,6 +118,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   const runner = useRef<RaidRunner | null>(null);
   const preview = useRef<PreviewRunner | null>(null);
 
+  usePortraitRenderer(gl);
   // Connect with saved settings at start.
   useEffect(() => {
     void online.autoConnect();
@@ -302,7 +310,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       runner.current = null;
       // Tell the server the raid was abandoned (an empty replay never finishes).
       if (ticket) online.finishRaid(ticket.raidId, encodeInputs([])).catch(() => undefined);
-      setScreen(plan.returnTo === 'editor' ? { kind: 'editor' } : { kind: 'home' });
+      setScreen(plan.returnTo === 'editor' ? { kind: 'editor' } : plan.returnTo === 'builder' ? { kind: 'builder', dungeon: plan.building ?? null } : { kind: 'home' });
     };
     const btn = document.getElementById('btn-restart');
     btn?.addEventListener('click', giveUp);
@@ -328,7 +336,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     return <ProfileScreen onDone={() => setScreen({ kind: 'home' })} canCancel={!!profile} />;
   }
 
-  const back = (plan: RaidPlan) => setScreen(plan.returnTo === 'editor' ? { kind: 'editor' } : { kind: 'home' });
+  const back = (plan: RaidPlan) => setScreen(plan.returnTo === 'editor' ? { kind: 'editor' } : plan.returnTo === 'builder' ? { kind: 'builder', dungeon: plan.building ?? null } : { kind: 'home' });
 
   switch (screen.kind) {
     case 'home':
@@ -338,8 +346,18 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           tab={tab}
           onTab={setTab}
           onEdit={() => setScreen({ kind: 'editor' })}
+          onBuild={(d) => setScreen({ kind: 'builder', dungeon: d })}
           onRaid={(p) => void startRaid(p)}
           onProfiles={() => setScreen({ kind: 'profiles' })}
+        />
+      );
+    case 'builder':
+      return (
+        <DungeonBuilder
+          initial={screen.dungeon}
+          onSave={(d) => store.update(profile.id, (p) => ({ ...p, dungeons: [...(p.dungeons ?? []).filter((x) => (x as Dungeon).id !== d.id), d] }))}
+          onTest={(d, cls) => void startRaid({ ...dungeonPlan(d, cls, 'builder'), building: d })}
+          onClose={() => setScreen({ kind: 'home' })}
         />
       );
     case 'editor':

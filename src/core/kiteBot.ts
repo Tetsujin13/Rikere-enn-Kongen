@@ -6,7 +6,7 @@ import { floodDistances } from './castleMap';
 import type { BarSpell } from './combat/loadout';
 import { CLASSES, HERO_RADIUS } from './content';
 import { encodeTarget, spellBlocked, spellInRange } from './sim/combat';
-import { circleHitsWall, hasLineOfSight } from './sim/geometry';
+import { circleHitsWall, hasLineOfSight, hasWalkLine } from './sim/geometry';
 import { makeInput, NO_INPUT, type TickInput } from './sim/input';
 import type { MonsterState, RaidSim } from './sim/raidSim';
 
@@ -21,6 +21,7 @@ export class KiteBot {
   private runX = 0;
   private runY = 0;
   private thinkAt = 0;
+  private guard: MonsterState | null = null;
 
   constructor(private sim: RaidSim) {}
 
@@ -46,6 +47,12 @@ export class KiteBot {
     const near = awake.filter((m) => d(m) < 7).length;
     const inReach = d(target) - sim.defs[target.type].radius <= reach && seen.includes(target);
     const warned = this.hazard();
+    // A guard gives up if you leave its room: stay in there with it.
+    const guard = (this.guard = awake.find((m) => m.boss || m.elite) ?? null);
+    if (guard && !warned && h.room !== guard.homeRoom && awake.length === 1) {
+      const step = this.towards(guard.spawnX, guard.spawnY, guard.id);
+      return makeInput(step.x, step.y, step.x, step.y, { potion, attack: true });
+    }
     // Room to finish a cast before anything arrives?
     const pace = chasers.reduce((b, m) => Math.max(b, sim.defs[m.type].speed * (m.slowTicks > 10 ? 0.5 : 1)), 0);
     const time = (nearest - 3) / Math.max(1, pace);
@@ -107,7 +114,8 @@ export class KiteBot {
       let far = 0;
       while (far < reach && !circleHitsWall(grid, h.x + dir.x * (far + 0.5), h.y + dir.y * (far + 0.5), HERO_RADIUS)) far += 0.5;
       if (far < 1) continue;
-      const s = score(h.x + dir.x * far, h.y + dir.y * far) + far * 0.3;
+      const outside = this.guard && this.sim.roomAt(h.x + dir.x * far, h.y + dir.y * far) !== this.guard.homeRoom ? 30 : 0;
+      const s = score(h.x + dir.x * far, h.y + dir.y * far) + far * 0.3 - outside;
       if (s > top) {
         top = s;
         out = dir;
@@ -176,7 +184,9 @@ export class KiteBot {
     const next = left.sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) + (a.boss ? 200 : 0) - Math.hypot(b.x - h.x, b.y - h.y) - (b.boss ? 200 : 0))[0];
     const goal = next ? { x: next.x, y: next.y, id: next.id } : { x: sim.map.vault.x, y: sim.map.vault.y, id: 9999 };
     // Pull with a spell from range.
-    const pull = next && CLASSES[h.classId].ranged && Math.hypot(next.x - h.x, next.y - h.y) < 26 && hasLineOfSight(sim.grid, h.x, h.y, next.x, next.y);
+    // (Bosses and elites keep to their room: go in first.)
+    const inside = !next || !(next.boss || next.elite) || h.room === next.homeRoom;
+    const pull = inside && next && CLASSES[h.classId].ranged && Math.hypot(next.x - h.x, next.y - h.y) < 26 && hasLineOfSight(sim.grid, h.x, h.y, next.x, next.y);
     if (pull) return makeInput(0, 0, goal.x - h.x, goal.y - h.y, { attack: true, ability: h.cast ? 0 : 1, target: encodeTarget({ kind: 'monster', id: next.id }) });
     const step = this.towards(goal.x, goal.y, goal.id);
     return makeInput(step.x, step.y, step.x, step.y);
@@ -186,7 +196,7 @@ export class KiteBot {
     const sim = this.sim;
     const h = sim.hero;
     const w = sim.map.width;
-    if (hasLineOfSight(sim.grid, h.x, h.y, x, y) && sim.grid.walk[Math.floor(y) * w + Math.floor(x)] === 1) return { x: x - h.x, y: y - h.y };
+    if (hasWalkLine(sim.grid, h.x, h.y, x, y) && sim.grid.walk[Math.floor(y) * w + Math.floor(x)] === 1) return { x: x - h.x, y: y - h.y };
     if (!this.field || this.fieldFor !== id || sim.tick - this.fieldTick > 15) {
       const walk = sim.grid.walk.slice();
       walk[Math.floor(y) * w + Math.floor(x)] = 1;
