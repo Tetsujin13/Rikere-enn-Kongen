@@ -125,6 +125,12 @@ def volume(v, nor, f, lo, h, n, band=.05):
     from scipy.ndimage import distance_transform_edt, label
     v, nor, f = (np.ascontiguousarray(a) for a in (v, nor, f)); d = np.empty((n[2], n[1], n[0]), np.float32); forge.L.mesh_volume(len(f), forge.ptr(f), forge.ptr(v), forge.ptr(nor), forge.ptr(lo), ctypes.c_float(h), *map(int, n), ctypes.c_float(band), forge.ptr(d))
     far = d > 1e8; lab, k = label(far); e, ix = distance_transform_edt(far, return_indices=True); near = d[tuple(ix)]; d[far] = (np.sign(near) * (np.abs(near) + e * h))[far]; return np.ascontiguousarray(d)
+def whole(d, h):
+    """Folded skin (an armpit on a heavy body) can leave lumps of "inside" hanging in the air: only the body itself counts."""
+    from scipy.ndimage import label
+    lab, n = label(d < 0)
+    if n < 2: return d
+    c = np.bincount(lab.ravel()); c[0] = 0; bad = (lab > 0) & (lab != c.argmax()); d = d.copy(); d[bad] = np.maximum(-d[bad], h); return d
 class Measured:
     """What the clothes need to know about a body: distances, thickness, weights."""
     def __init__(s, src, mix, pose, thick=1.0, hand=1.0):
@@ -134,8 +140,8 @@ class Measured:
         # Closed for measuring: eye sockets and mouth don't matter below the neck.
         s.nor = normals(b.v, s.f).astype(np.float32); s.tree = cKDTree(b.v[used]); s.used = used
         top = pose('Head')[1] + .06; s.id = []
-        for i, (lo, hi, h) in enumerate((((-.02, -.03, -.26), (pose('hand_l')[0] + .03, top, .27), .0055), ((pose('hand_l')[0] - .05, pose('hand_l')[1] - .13, -.2), (pose('middle_04_leaf_l')[0] + .05, pose('hand_l')[1] + .08, .13), .0032))):
-            n = np.ceil((np.array(hi) - lo) / h).astype(int) + 1; d = volume(s.v, s.nor, s.f, np.array(lo, np.float32), h, n); k = Measured.count; Measured.count += 1; Measured.keep.append(d); forge.L.set_volume(k % 16, forge.ptr(d), int(n[0]), int(n[1]), int(n[2]), forge.ptr(np.array(lo, np.float32)), ctypes.c_float(h)); s.id.append(k % 16)
+        for i, (lo, hi, h) in enumerate((((-.02, -.03, -.26), (pose('hand_l')[0] + .03, top, .27), .0055), ((pose('hand_l')[0] - .05, pose('hand_l')[1] - .13 * max(1, hand), -.2), (pose('middle_04_leaf_l')[0] + .05, pose('hand_l')[1] + .08 * max(1, hand), .13 * max(1, hand)), .0032))):
+            n = np.ceil((np.array(hi) - lo) / h).astype(int) + 1; d = volume(s.v, s.nor, s.f, np.array(lo, np.float32), h, n); d = whole(d, h); k = Measured.count; Measured.count += 1; Measured.keep.append(d); forge.L.set_volume(k % 16, forge.ptr(d), int(n[0]), int(n[1]), int(n[2]), forge.ptr(np.array(lo, np.float32)), ctypes.c_float(h)); s.id.append(k % 16)
             if i == 0: s.vol0 = (d, np.array(lo), h)
         # Front and back of the trunk as pictures.
         v = b.v[used]; t = v[(np.abs(v[:, 0]) < pose('upperarm_l')[0] * 1.02) & (v[:, 1] > pose('thigh_l')[1] - .3) & (v[:, 1] < pose('Head')[1])]; s.trunk = t

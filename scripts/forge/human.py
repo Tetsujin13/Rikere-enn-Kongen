@@ -22,7 +22,7 @@ class Human(Clay):
         s.torsoW = None; s.face = None; s.bareskin = []
         # The body itself is measured, not modelled: clothes are cut to it.
         s.muscle = float(np.clip((bulk - .84) / .34, .3, 1)); s.fat = float(np.clip(belly * 1.15 + max(0, bulk - 1.25) * .8, 0, 1)); s.thick = max(.8, bulk) ** .42 * (s.pose.build['shoulders'] ** .3); s.handk = s.pose.build['hands'] ** .8 * 1.06
-        s.m = flesh.Measured(flesh.source(), flesh.mixed(s.muscle, s.fat, False), s.pose, s.thick, s.handk); s._sl = {}; s.r = flesh.HEAD_R * s.pose.build['neck'] * (head / 1.1); s.c = s.hd + v3(0, flesh.HEAD_C[1], flesh.HEAD_C[2]) * s.pose.build['neck'] * (head / 1.1); s.headk = head / 1.1
+        s.m = flesh.Measured(flesh.source(), flesh.mixed(s.muscle, s.fat, False), s.pose, s.thick, s.handk); s._sl = {}; s.headk = max(s.pose.build['neck'] * (head / 1.1), 1.14 if s.pose.build['shoulders'] > 1.25 and bulk > 1.4 else 1.0 if s.pose.build['neck'] < .95 else 0); s.r = flesh.HEAD_R * s.headk; s.c = s.hd + v3(0, flesh.HEAD_C[1], flesh.HEAD_C[2]) * s.headk # (a giant's head is small, not a pin)
     # ---- weights along the trunk, by height
     def trunk(s, p):
         y = p[:, 1]; ys = [s.pel[1] - .05, s.s1[1], s.s2[1], s.s3[1], s.nk[1] - .01, s.hd[1] + .01]; bs = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'Head']; o = {}
@@ -97,7 +97,7 @@ class Human(Clay):
         s.bare('foot', c); s.group('foot', .01); s.vol(s.m.id[0], s.box_(-9, s.an[1], -1, 9), 0, c, w=s.m.weights, mir=False); return s
     # ---------------------------------------------------------------- faces
     def head(s, skin, eye=0x4a7aa8, brow=0x4a3020, jaw=.5, nose=.5, cheeks=.4, brows=.4, lips=None, ears='person', glow=0, age=0.0, stubble=None, sclera=0xe9e2d6, tusks=0, scar=False, lid=.0, mouth=True, wide=1.0):
-        s.group('head'); s.face = dict(skin=skin, eye=eye, brow=brow, jaw=jaw, nose=nose, cheeks=cheeks, brows=brows, lips=lips, ears=ears, glow=glow, age=age, stubble=stubble, tusks=tusks, wide=wide, female=s.female); return s
+        s.group('head'); s.face = dict(size=round(s.headk, 3), skin=skin, eye=eye, brow=brow, jaw=jaw, nose=nose, cheeks=cheeks, brows=brows, lips=lips, ears=ears, glow=glow, age=age, stubble=stubble, tusks=tusks, wide=wide, female=s.female); return s
         r, c = s.r, s.c; fe = s.female; s.group('head', .3 * r); s.defw = HEADW; B = T(c, None, r); old = s.base; s.base = old @ B; U = r # shapes below in head units
         dark = tone(skin, .8); red = np.clip(rgb(skin) * (F([1.04, .95, .935]) if fe else F([1.05, .92, .9])), 0, 1); K = lambda q: q * r
         s.ell((0, .24, -.14), (.80 * wide, .84, .96), skin); s.ell((0, -.16, .22), ((.555 if fe else .6) * wide, .8, .66), skin, k=K(.25)); s.ell((0, -.56 - .05 * jaw, .32), (((.31 if fe else .37) + .2 * jaw) * wide, .36, .46), (mixc(dark, skin, .5), skin), k=K(.25)); s.ell((0, -.84 - .06 * jaw, .54), (.15 + .1 * jaw, .15, .16), skin, k=K(.2))

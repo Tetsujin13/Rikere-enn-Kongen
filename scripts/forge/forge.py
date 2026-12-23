@@ -131,7 +131,7 @@ class Clay:
         return s._add(LOFT, T() if at is None else at, [shell, folds, a0, a1, rnd, swirl], ((-x, r[0, 0], z0), (x, r[-1, 0], z1)), c, y=(float(r[0, 0]), float(r[-1, 0])), aux=a, naux=len(r), **o)
     def vol(s, id, box, grow=0, c=0x888888, rnd=.004, fold=0, folds=9, y=None, **o):
         """Part of a measured body (see flesh.py), let out by `grow`; box: lo and hi corners."""
-        lo, hi = np.asarray(box[0], float), np.asarray(box[1], float); a = s._aux(np.r_[lo, hi]); lo, hi = np.maximum(lo, (-1.05, -.03, -.3)), np.minimum(hi, (1.05, 1.95, .32)); lo[0] = -hi[0] if lo[0] <= 0 else lo[0]; o.pop('mir', None)
+        lo, hi = np.asarray(box[0], float), np.asarray(box[1], float); a = s._aux(np.r_[lo, hi]); lo, hi = np.maximum(lo, (-1.6, -.03, -.36)), np.minimum(hi, (1.6, 2.1, .4)); lo[0] = -hi[0] if lo[0] <= 0 else lo[0]; o.pop('mir', None)
         return s._add(VOL, T(), [id, grow, rnd, fold, folds], (lo, hi), c, y=y or (lo[1], hi[1]), aux=a, naux=6, mir=False, **o)
     def paint(s, on, fn, *a, soft=.004, **o):
         """Colours the surface of a group wherever a shape touches it: s.paint('head', s.ell, at, r, c)."""

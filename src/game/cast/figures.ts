@@ -12,6 +12,8 @@ import type { Build } from './rig';
 export type Cover = 'ingen' | 'hatt' | 'hette';
 /** What the sculptor noted about a face that is made in the game. */
 export interface FaceNote {
+  /** The head against a person's. */
+  size?: number;
   skin: number;
   eye?: number;
   brow?: number;

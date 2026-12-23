@@ -76,10 +76,16 @@ function fit(f: Figure, look: Look | null, hat: boolean): { geometry: THREE.Buff
 const HAIR_OF: Record<string, string> = { topknot: 'kriger', swept: 'bakover', short: 'kort', long: 'langt', tail: 'hestehale', wild: 'rufsete', bob: 'bob', braids: 'fletter', mohawk: 'hanekam' };
 const BEARD_OF: Record<string, number> = { short: 4, full: 5, long: 6, braid: 7 };
 function lookOf(f: Figure): Look {
-  const n = f.face!, seed = hashString(f.id), race: RaceId = (n.tusks ?? 0) > 1 ? 'troll' : n.ears === 'long' ? ((n.nose ?? 0) > 1.2 ? 'goblin' : 'solalv') : 'menneske';
+  const n = f.face!, seed = hashString(f.id), brute = (f.build.shoulders ?? 1) > 1.25, race: RaceId = (n.tusks ?? 0) > 0.6 ? ((n.nose ?? 0) > 1.6 ? 'troll' : 'ork') : n.ears === 'long' ? ((n.nose ?? 0) > 1.2 ? 'goblin' : 'solalv') : 'menneske';
   const l = randomLook(seed, { race, sex: n.female ? 'k' : 'm', mark: 0, extra: 0, scar: 0 });
   const tune = l.tune.slice();
   tune[9] = Math.min(1, n.age ?? 0);
+  if (f.id.startsWith('mob_')) {
+    // The enemy's own features: a heavy jaw on the heavy ones, and nobody looks pleased.
+    const keep = (v: number) => Math.max(-1, Math.min(1, v));
+    tune[0] = keep((n.nose ?? 0.5) - 0.6); tune[2] = brute ? 1 : keep((n.jaw ?? 0.5) * 1.2 - 0.6); tune[3] = brute ? 0.8 : tune[3]!; tune[8] = -0.5 - (seed % 50) / 100;
+    if (brute) { tune[4] = 0.6; tune[5] = -0.5; }
+  }
   return { ...l, tune, hair: Math.max(0, HAIRS.findIndex((h) => h.id === (n.hair ? HAIR_OF[n.hair] : n.female ? 'langt' : 'snau'))), beard: n.beard ? (BEARD_OF[n.beard] ?? 4) : 0 };
 }
 
@@ -106,7 +112,7 @@ function sculpted(id: string, look: Look | null = null, crowd = false): Actor | 
   if (who && note) {
     const dk = id === 'hero_deathknight', wl = id === 'hero_warlock';
     const h = createHead(who, pose, rig.skeleton, light, {
-      low: crowd, cover: hat ? f.cover : 'ingen', cloth: /mage|priest|warlock|paladin|deathknight|hunter|rogue/.test(id) ? 0.052 : 0.036, size: (race?.head ?? 1) * (crowd && !look ? (build.neck ?? 1) : 1),
+      low: crowd, cover: hat ? f.cover : 'ingen', cloth: /mage|priest|warlock|paladin|deathknight|hunter|rogue/.test(id) ? 0.052 : 0.036, size: (race?.head ?? 1) * (crowd && !look ? (note.size ?? build.neck ?? 1) : 1),
       ...(dk ? { glow: true, eye: 0x6fd4ff } : wl ? { glow: true, eye: 0xa8f43c } : {}),
       ...(!look ? { skin: note.skin, ...(note.eye !== undefined ? { eye: note.eye } : {}), glow: (note.glow ?? 0) > 0.3, ...(note.hairc ?? note.beardc ?? note.brow ? { hair: (note.hairc ?? note.beardc ?? note.brow)! } : {}) } : {}),
     });
