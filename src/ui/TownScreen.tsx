@@ -66,13 +66,15 @@ function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null)
   const [what, setWhat] = useState<'weapon' | 'armour' | 'melt'>('weapon');
   return (
     <>
-      <div className="seg wrap smithy-seg">
-        {([['weapon', 'Våpen og skjold'], ['armour', 'Rustning og smykker'], ['melt', 'Smelteovnen']] as const).map(([id, name]) => (
-          <button key={id} className={what === id ? 'on' : ''} onClick={() => setWhat(id)}>
-            {name}
-          </button>
-        ))}
-      </div>
+      <Panel className="smithy-seg">
+        <div className="seg wrap">
+          {([['weapon', 'Våpen og skjold'], ['armour', 'Rustning og smykker'], ['melt', 'Smelteovnen']] as const).map(([id, name]) => (
+            <button key={id} className={what === id ? 'on' : ''} onClick={() => setWhat(id)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      </Panel>
       {what === 'weapon' ? <WeaponSmithy profile={profile} say={say} /> : what === 'armour' ? <Armoury profile={profile} say={say} /> : <Melting profile={profile} say={say} />}
     </>
   );

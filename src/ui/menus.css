@@ -357,7 +357,7 @@ button.item-box:hover { filter: brightness(1.25); z-index: 30; }
   .gear { min-height: 0; } .doll { grid-row: auto; height: 64vh; } .hero-page { height: auto; }
   .hero-page .page-head { grid-template-columns: 1fr; }
   .shell-logo { display: none; } .shell-top { grid-template-columns: 1fr auto; }
-  .shell-nav { padding: 0; border-width: 7px 9px; } .shell-nav button { width: min(62px, 14.4vw); } .nav-name { font-size: 13px; }
+  .shell-nav { padding: 0; border-width: 7px 9px; } .shell-nav button { width: min(62px, 13.1vw); } .nav-name { font-size: clamp(11px, 3.1vw, 13px); }
   .class-row.big img { width: 100%; height: auto; aspect-ratio: 1; }
   .item-box .tip { display: none !important; }
 }
@@ -401,3 +401,4 @@ button.item-box:hover { filter: brightness(1.25); z-index: 30; }
 #hud.strolling > *:not(#touch-controls) { display: none; }
 #hud.strolling::after { display: none; }
 #hud.strolling #btn-attack, #hud.strolling #btn-target, #hud.strolling #btn-potion { display: none; }
+@media (max-width: 700px) { #hud.strolling #buttons { bottom: 96px; } }

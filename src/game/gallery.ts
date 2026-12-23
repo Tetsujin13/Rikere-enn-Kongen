@@ -8,7 +8,7 @@ import { MONSTERS, TRAPS } from '../core/content';
 import { createHero, createMonster, createTrap, createVault } from './models';
 import { loadAssets, pieceParts } from './assets';
 import { PostFX } from './post';
-import { createCastHero, createFolk, createMob, FOLK_IDS, type FolkId } from './cast/cast';
+import { createCastHero, createFolk, createMob, FOLK_IDS, type FolkId, mobFigure } from './cast/cast';
 import { loadFigures } from './cast/figures';
 import { MOB_IDS, type MobId } from '../core/mobs';
 import type { ClassId } from '../core/types';
@@ -18,7 +18,7 @@ import { MOVES, type MoveId } from './cast/moves';
 async function castGallery(gl: THREE.WebGLRenderer): Promise<void> {
   const [, a, b, move, turned] = location.hash.split(':');
   const ids = [...MOB_IDS.map((id) => ['mob', id] as const), ...CLASS_IDS.map((id) => ['hero', id] as const), ...FOLK_IDS.map((id) => ['folk', id] as const)].slice(Number(a ?? 0), Number(b ?? 6));
-  await loadFigures(ids.map(([k, id]) => `${k}_${id}`));
+  await loadFigures(ids.map(([k, id]) => (k === 'mob' ? mobFigure(id as MobId) : `${k}_${id}`)));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x4a4a58);
   scene.add(new THREE.HemisphereLight(0xc8d0e8, 0x8a7060, 1.3));

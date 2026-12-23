@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { Style } from '../actors';
+import { decode91 } from '../base91';
 import { litFigure, type FigureLight } from './sculpt';
 import type { Build } from './rig';
 
@@ -71,7 +72,7 @@ export function loadFigure(id: string): Promise<Figure | null> {
 export const loadFigures = (ids: Iterable<string>): Promise<unknown> => Promise.all([...new Set(ids)].map(loadFigure));
 
 interface Page {
-  /** Figures carried by the page itself, as base64. */
+  /** Figures carried by the page itself, as text (see base91.ts). */
   __REK_FIGS__?: Record<string, string>;
   /** The page has them beside it as scripts (figs/<id>.js), which also work from a plain folder. */
   __REK_FIGS_BESIDE__?: boolean;
@@ -94,10 +95,7 @@ async function bytes(id: string): Promise<ArrayBuffer> {
   const inline = page.__REK_FIGS__?.[id];
   if (inline) {
     if (page.__REK_FIGS_BESIDE__) delete page.__REK_FIGS__![id];
-    const s = atob(inline);
-    const b = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-    return b.buffer;
+    return decode91(inline).buffer;
   }
   const r = await fetch(new URL(`./figures/${id}.fig`, document.baseURI).href);
   if (!r.ok) throw new Error(String(r.status));

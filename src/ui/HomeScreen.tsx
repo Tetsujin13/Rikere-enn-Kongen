@@ -29,7 +29,7 @@ const TABS: { id: HomeTab; icon: string; name: string }[] = [
   { id: 'raid', icon: 'raid', name: 'Raid' },
   { id: 'hero', icon: 'helt', name: 'Helten' },
   { id: 'town', icon: 'by', name: 'Byen' },
-  { id: 'build', icon: 'bygg', name: 'Bygg' },
+  { id: 'build', icon: '🔨', name: 'Bygg' },
   { id: 'quests', icon: 'oppdrag', name: 'Oppdrag' },
   { id: 'friends', icon: 'venner', name: 'Venner' },
 ];
@@ -149,7 +149,11 @@ export function HomeScreen({
 
       <main className={`shell-main tab-${tab}`}>
         {page}
-        {tab === 'castle' && ready && <p className="stroll-help">W A S D: gå · mellomrom: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk</p>}
+        {tab === 'castle' && ready && (matchMedia('(pointer: coarse)').matches ? (
+          <p className="stroll-help">Venstre tommel: gå (helt ut: sprint) · høyre tommel: se rundt · <b>trykk på folk</b> for å snakke</p>
+        ) : (
+          <p className="stroll-help">W A S D: gå · mellomrom: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk</p>
+        ))}
       </main>
 
       <nav className="shell-nav">

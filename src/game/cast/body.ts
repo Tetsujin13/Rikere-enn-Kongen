@@ -381,8 +381,13 @@ export function createBody(kit: BodyKit): Actor {
     return { js, pts, on, back, drag, wind, ready: false, home: js[0]!.p0.clone().sub(on.p0), rest: [...js.map((c) => c.p0.clone()), end] };
   };
   const chains = [chainOf('cape', spine[2]!, -1, 7, 1), chainOf('tabf', pelvis, 1, 11, 0.5), chainOf('tabb', pelvis, -1, 11, 0.5)];
-  const A0 = new THREE.Vector3(), B0 = new THREE.Vector3(), AB = new THREE.Vector3(), AP = new THREE.Vector3(), hang = new THREE.Vector3(), behind = new THREE.Vector3(), sideways = new THREE.Vector3(), turnQ = new THREE.Quaternion();
+  const A0 = new THREE.Vector3(), B0 = new THREE.Vector3(), AB = new THREE.Vector3(), AP = new THREE.Vector3(), hang = new THREE.Vector3(), behind = new THREE.Vector3(), spineBack = new THREE.Vector3(), seat = new THREE.Vector3(), sideways = new THREE.Vector3(), turnQ = new THREE.Quaternion();
   const limbs = [[legL.th, legL.ca, 0.105], [legR.th, legR.ca, 0.105], [legL.ca, legL.fo, 0.085], [legR.ca, legR.fo, 0.085]] as const;
+  /** Moved aside by the body, not thrown by it: it keeps almost none of the push. */
+  const shove = (p: { at: THREE.Vector3; was: THREE.Vector3 }, by: number, dir: THREE.Vector3): void => {
+    p.at.addScaledVector(dir, by);
+    p.was.addScaledVector(dir, by * 0.92);
+  };
   const swing = (dt: number): void => {
     model.updateWorldMatrix(true, false);
     world.copy(model.matrixWorld);
@@ -401,6 +406,11 @@ export function createBody(kit: BodyKit): Actor {
       }
       pts[0]!.at.copy(hang);
       behind.set(0, 0, c.back).applyQuaternion(turnQ).transformDirection(world);
+      spineBack.copy(behind);
+      // Below the small of the back it hangs straight down, however you bend.
+      behind.y = 0;
+      behind.normalize();
+      seat.copy(pelvis.p).applyMatrix4(world);
       const steps = Math.max(1, Math.min(4, Math.round(dt * 90))), h = dt / steps;
       for (let q = 0; q < steps; q++) {
         for (let i = 1; i < pts.length; i++) {
@@ -408,7 +418,7 @@ export function createBody(kit: BodyKit): Actor {
           tmp.copy(p.at).sub(p.was).multiplyScalar(Math.exp(-h * c.drag));
           p.was.copy(p.at);
           const gust = Math.sin(time * 1.7 + i * 0.7) * 0.5 + Math.sin(time * 2.9 + i) * 0.3;
-          p.at.add(tmp).addScaledVector(Y, -15 * h * h).addScaledVector(behind, (0.9 + gust * 0.8) * c.wind * h * h);
+          p.at.add(tmp).addScaledVector(Y, -19 * h * h).addScaledVector(behind, (0.9 + gust * 0.8) * c.wind * h * h);
         }
         for (let k = 0; k < 3; k++) for (let i = 1; i < pts.length; i++) {
           const p = pts[i]!, u = pts[i - 1]!;
@@ -417,8 +427,13 @@ export function createBody(kit: BodyKit): Actor {
           p.at.addScaledVector(tmp, (p.len * s) / l - 1);
           // Never through the back: stay behind a leaning plate.
           const room = (c.back < 0 ? 0.01 + i * 0.02 : -0.02) * s;
-          const depth = tmp.subVectors(p.at, hang).dot(behind);
-          if (depth < room) p.at.addScaledVector(behind, room - depth);
+          if (c.back > 0 || i < 3) {
+            const depth = tmp.subVectors(p.at, hang).dot(spineBack);
+            if (depth < room) shove(p, room - depth, spineBack);
+          } else {
+            const depth = tmp.subVectors(p.at, seat).dot(behind);
+            if (depth < 0.13 * s) shove(p, 0.13 * s - depth, behind);
+          }
           // …nor through the legs.
           for (const [from0, to0, r] of limbs) {
             A0.copy(from0.p).applyMatrix4(world);
@@ -430,12 +445,12 @@ export function createBody(kit: BodyKit): Actor {
             const out = AP.dot(behind), across = Math.sqrt(Math.max(0, AP.lengthSq() - out * out)), rr = (r + 0.03) * s;
             if (across < rr * 1.5) {
               const need = Math.sqrt(Math.max(0, rr * rr * 2.25 - across * across)) - rr * 0.5;
-              if (out < need && out > -rr * 2.4) p.at.addScaledVector(behind, need - out);
+              if (out < need && out > -rr * 2.4) shove(p, need - out, behind);
             }
           }
           // Heavy cloth: it streams out behind, it does not fly over your head.
-          const roof = hang.y - i * 0.045 * s;
-          if (p.at.y > roof) p.at.y = roof;
+          const roof = hang.y - i * (c.back > 0 ? 0.1 : 0.062) * s;
+          if (p.at.y > roof) p.was.y += roof - p.at.y, (p.at.y = roof);
           if (p.at.y < floor) p.at.y = floor;
         }
       }

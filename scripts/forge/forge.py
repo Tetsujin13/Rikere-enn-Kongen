@@ -277,7 +277,7 @@ def write(path, meshes, im, msk, meta, q=82, keep_order=False, bump=None):
     ok1, c = cv2.imencode('.webp', im[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, q]); mm = cv2.resize((np.clip(msk, 0, 1) * 255).astype(np.uint8), None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA); ok2, k = cv2.imencode('.webp', mm[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, 70])
     nm = b''
     if bump is not None: # the relief: how far the surface leans, along u in the left half and along v in the right
-        b = (np.concatenate([bump[..., 0], bump[..., 1]], 1) * 127.5 + 127.5); b = cv2.resize(b, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA) if bump.shape[0] > 1100 else b; nm = cv2.imencode('.webp', np.repeat(np.clip(b + .5, 0, 255).astype(np.uint8)[..., None], 3, 2), [cv2.IMWRITE_WEBP_QUALITY, 80])[1].tobytes()
+        b = (np.concatenate([bump[..., 0], bump[..., 1]], 1) * 127.5 + 127.5); b = cv2.resize(b, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA) if bump.shape[0] > 1100 else b; nm = cv2.imencode('.webp', np.repeat(np.clip(b + .5, 0, 255).astype(np.uint8)[..., None], 3, 2), [cv2.IMWRITE_WEBP_QUALITY, 58])[1].tobytes()
     cols = [q16.T, uv.T]; geo = b''.join([np.ascontiguousarray(np.diff(a.astype(np.int32), axis=1, prepend=0).astype(np.uint16)).view(np.uint8).reshape(a.shape[0], -1, 2).transpose(0, 2, 1).tobytes() for a in cols]); geo += np.diff(no.astype(np.int32), axis=0, prepend=0).astype(np.int8).T.tobytes()
     meta = dict(meta); meta.update(nv=len(V), nt=len(Fi), lo=[round(float(x), 5) for x in lo], span=round(span, 6))
     if 'si' in meshes[0]:
