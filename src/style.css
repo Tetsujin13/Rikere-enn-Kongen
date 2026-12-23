@@ -532,6 +532,8 @@ body {
 .db-field { display: grid; gap: 4px; }
 .db-check { display: flex; gap: 8px; align-items: center; min-height: 30px; }
 .db-check input { width: 18px; height: 18px; accent-color: #e2ab48; }
+.db-form { display: flex; gap: 10px; align-items: center; min-height: 34px; }
+.db-form select { flex: 1; min-width: 0; height: 32px; padding: 0 8px; border-radius: 7px; border: 1px solid #7a5a34; background: #2a2018; color: #fff3cf; font: inherit; }
 .db-groups { display: grid; gap: 5px; }
 .db-groups button { display: flex; align-items: center; gap: 8px; padding: 9px; border-radius: 8px; border: 1px solid #40384f; background: #231e30; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .db-groups button.on { border-color: #ffe08a; }

@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { MobId } from '../core/mobs';
+import { defaultLook, type Look } from '../core/hero/look';
 import type { ClassId } from '../core/types';
 import { assets } from './assets';
 import { createCastHero, createMob } from './cast/cast';
@@ -18,10 +19,30 @@ export const usePortraitRenderer = (gl: THREE.WebGLRenderer): void => {
   shared = gl;
 };
 
+// ---- the player's own face, painted as soon as the castle stands and again when it is changed
+const own = new Map<string, string>(), told = new Set<() => void>(), named = (id: ClassId, look: Look) => id + JSON.stringify(look);
+let turn = 0;
+export const facesChanged = (fn: () => void): (() => void) => (told.add(fn), () => void told.delete(fn));
+export const facesTurn = (): number => turn;
+/** The hero as the player made it, or the class's own picture until that is painted. */
+export const ownFace = (id: ClassId, look?: Look | null): string => (look && own.get(named(id, look))) || portrait('hero', id);
+export function takeOwnFace(gl: THREE.WebGLRenderer, id: ClassId, look: Look = defaultLook(id)): void {
+  const key = named(id, look);
+  if (own.has(key)) return;
+  shared = gl;
+  const url = paintPortrait('hero', id, 160, look);
+  shared = null;
+  if (!url) return;
+  if (own.size > 12) own.delete(own.keys().next().value!);
+  own.set(key, url);
+  turn++;
+  for (const fn of told) fn();
+}
+
 /** Paints one; its figure must be loaded. */
-export function paintPortrait(kind: 'mob' | 'hero', id: MobId | ClassId, SIZE = 192): string {
+export function paintPortrait(kind: 'mob' | 'hero', id: MobId | ClassId, SIZE = 192, look?: Look): string {
   if (!shared || !assets.ready) return '';
-  const actor = kind === 'mob' ? createMob(id as MobId) : createCastHero(id as ClassId);
+  const actor = kind === 'mob' ? createMob(id as MobId) : createCastHero(id as ClassId, look ?? defaultLook(id as ClassId));
   if (!actor) return '';
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x3a3448);

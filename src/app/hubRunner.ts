@@ -15,6 +15,7 @@ import { Controls } from '../game/controls';
 import { prepareRaid } from '../game/raidArt';
 import { RaidRenderer } from '../game/renderer';
 import { watchLook } from '../game/look';
+import { takeOwnFace } from '../game/portraits';
 import { sfx } from '../game/sound';
 import type { CampHeroes } from './campRunner';
 
@@ -49,6 +50,7 @@ export class HubRunner {
   private near: HubPlace | null = null;
   private layer = document.createElement('div');
   private cleanup: (() => void)[] = [];
+  private snap = 0;
 
   constructor(
     private gl: THREE.WebGLRenderer,
@@ -125,8 +127,15 @@ export class HubRunner {
     watchLook((look) => {
       for (const lo of sim.hero.loadouts) lo.look = look;
       view.wear(look);
+      snapshot(700);
     });
-    this.cleanup.push(() => watchLook(null));
+    // The picture by the name and in the raids shows the face the player made.
+    const snapshot = (wait: number) => {
+      clearTimeout(this.snap);
+      this.snap = window.setTimeout(() => !this.stopped && takeOwnFace(this.gl, sim.hero.classId, sim.loadout.look), wait);
+    };
+    snapshot(400);
+    this.cleanup.push(() => watchLook(null), () => clearTimeout(this.snap));
     this.settle(true);
     let last = performance.now(), acc = 0, time = 0;
     const frame = (now: number) => {

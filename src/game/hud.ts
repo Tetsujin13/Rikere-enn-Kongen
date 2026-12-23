@@ -5,7 +5,7 @@ import { CLASS_COLORS } from './classColors';
 import { Hand } from './hand';
 import { Minimap } from './minimap';
 import { Plates, type PlateView } from './plates';
-import { portrait } from './portraits';
+import { ownFace, portrait } from './portraits';
 import { iconEl, schoolOf, setIcon } from '../ui/icon';
 import { mobDef, monsterName, type MobId } from '../core/mobs';
 import { RESOURCE_COLORS, RESOURCE_NAMES, SCHOOL_COLORS, type School } from '../core/combat/types';
@@ -112,7 +112,7 @@ export class Hud {
     this.buildBar();
     this.help.classList.remove('gone');
     const id = sim.hero.classId;
-    $<HTMLImageElement>('.me .uf-face').src = portrait('hero', id) || 'data:,';
+    $<HTMLImageElement>('.me .uf-face').src = ownFace(id, sim.loadout.look) || 'data:,';
     $('.me .uf-level').textContent = String(sim.loadout.level);
     $('.me .uf-name').textContent = names[sim.hero.id] ?? CLASSES[id].name;
     $('.foe .uf-level').textContent = String(sim.monsterLevel);

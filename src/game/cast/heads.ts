@@ -91,6 +91,9 @@ export interface Head {
 }
 const shared = new Map<string, { geometry: THREE.BufferGeometry; map: THREE.Texture; mask: THREE.Texture; users: number }>();
 
+/** The top of the head above its joint, metres. */
+const CROWN = 0.2;
+
 /** A head for a figure with this skeleton. `cover`: what the class wears on top. */
 export function createHead(look: Look, pose: Pose, skeleton: THREE.Skeleton, light: FigureLight, o: { low?: boolean; cover?: 'ingen' | 'hatt' | 'hette'; cloth?: number; size?: number; glow?: boolean; eye?: number; skin?: number; hair?: number }): Head | null {
   if (!data) return null;
@@ -123,6 +126,12 @@ function sculpt(D: HeadData, look: Look, pose: Pose, o: { low?: boolean; cover?:
     for (let c = 0; c < 3; c++) eye[c]! += k.eye[c]! * a;
     eyeR += k.grow * a;
   }
+  // Some faces sit lower on the neck than others. Hats, hoods and helmets are made for one height of crown.
+  let crown = -9;
+  for (let i = 0; i < nv; i++) if (D.wt[i]! > 200 && D.ear[i]! < 0.05) crown = Math.max(crown, P[i * 3 + 1]!);
+  const raise = (f.joint[1] + CROWN - crown) * 0.88;
+  for (let i = 0; i < nv; i++) P[i * 3 + 1]! += (raise * D.wt[i]!) / 255;
+  eye[1] += raise;
   // Long and big ears grow out of ordinary ones.
   let earTop = -9, earLow = 9;
   for (let i = 0; i < nv; i++) if (D.ear[i]! > 0.5) { earTop = Math.max(earTop, P[i * 3 + 1]!); earLow = Math.min(earLow, P[i * 3 + 1]!); }

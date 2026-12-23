@@ -5,9 +5,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLASSES, TRAPS } from '../core/content';
 import {
-  AGGRO_DEFAULT, AGGRO_MAX, AGGRO_MIN, DUNGEON_MARGIN, DUNGEON_SIZE, dungeonProblems, inRoom, makeRoom, MAX_DECOR, MAX_MOBS, MAX_TRAPS, newId, pillarSpots, readDungeon, RISE_MAX, roomAt, roomLevels,
+  AGGRO_DEFAULT, AGGRO_MAX, AGGRO_MIN, areasOf, DUNGEON_MARGIN, DUNGEON_SIZE, dungeonProblems, inRoom, makeRoom, MAX_DECOR, MAX_MOBS, MAX_TRAPS, newId, pillarSpots, readDungeon, RISE_MAX, roomAt, roomLevels,
   type Dungeon, type DungeonRoom,
 } from '../core/dungeon/dungeon';
+import { FORMS, NATURAL, outlinesOf, type FormId } from '../core/dungeon/outline';
 import { DECOR, DECOR_IDS, PIECE_IDS, PIECES, TILESET_IDS, TILESETS, type DecorId, type PieceId, type TilesetId } from '../core/dungeon/tilesets';
 import { MOB_IDS, mobDef, type MobId } from '../core/mobs';
 import { CLASS_IDS, type ClassId, type Rotation, type Side4, type TrapId } from '../core/types';
@@ -80,6 +81,8 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
   useEffect(() => assets.onReady(() => redraw((n) => n + 1)), []);
 
   const problems = useMemo(() => dungeonProblems(d), [d]);
+  // The walls as they will stand in the game (a plan with rooms on top of each other has none yet).
+  const shapes = useMemo(() => { try { return outlinesOf(areasOf(d), NATURAL.has(d.tileset)).outlines; } catch { return []; } }, [d]);
   const levels = useMemo(() => roomLevels(d), [d]);
   const colorOf = useCallback((id: string | null) => (id ? GROUP_COLORS[Math.max(0, d.groups.findIndex((g) => g.id === id)) % GROUP_COLORS.length]! : '#f4ead2'), [d.groups]);
 
@@ -157,11 +160,23 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
     const floor = pattern(FLOOR[d.tileset]), steps = pattern(STAIR[d.tileset]);
     const wall = d.tileset === 'solkloster' ? '#e4cfa4' : d.tileset === 'gruve' ? '#8a7466' : '#8088a4';
     // Walls first, then floors over them: rooms that touch open into each other by themselves.
-    for (const r of d.rooms) { g.fillStyle = wall; g.fillRect(X(r.x) - 0.9 * v.z, Y(r.y) - 0.9 * v.z, (r.w + 1.8) * v.z, (r.h + 1.8) * v.z); }
+    const trace = (i: number, r: DungeonRoom) => {
+      const pts = shapes[i]?.pts;
+      g.beginPath();
+      if (pts && pts.length > 2) { pts.forEach(([x, y], k) => (k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); } else g.rect(X(r.x), Y(r.y), r.w * v.z + 0.5, r.h * v.z + 0.5);
+    };
+    g.lineJoin = 'round';
+    d.rooms.forEach((r, i) => { trace(i, r); g.strokeStyle = wall; g.lineWidth = 1.8 * v.z; g.stroke(); });
     const lo = Math.min(0, ...levels), hi = Math.max(1, ...levels);
     d.rooms.forEach((r, i) => {
+      g.save();
+      trace(i, r);
       g.fillStyle = (r.rise ? steps : floor) ?? '#7a6a58';
-      g.fillRect(X(r.x), Y(r.y), r.w * v.z + 0.5, r.h * v.z + 0.5);
+      g.fill();
+      g.strokeStyle = g.fillStyle;
+      g.lineWidth = 0.8;
+      g.stroke();
+      g.clip();
       // Higher floors are lighter.
       const k = (levels[i]! - lo) / (hi - lo || 1);
       g.fillStyle = `rgba(${k > 0.5 ? '255,240,210' : '10,6,24'},${Math.abs(k - 0.5) * 0.42})`;
@@ -186,6 +201,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
         g.fill();
         g.restore();
       }
+      g.restore();
       for (const p of pillarSpots(r)) { if (roomAt(d, p.x, p.y)?.id !== r.id) continue; g.fillStyle = wall; g.strokeStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.arc(X(p.x + 1), Y(p.y + 1), v.z, 0, 7); g.fill(); g.stroke(); }
       if (v.z > 3) {
         g.font = `600 ${Math.max(10, Math.min(15, v.z * 2.2))}px Inter, system-ui, sans-serif`;
@@ -285,7 +301,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
       g.globalAlpha = 1;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d, sel, group, tool, levels, colorOf]);
+  }, [d, shapes, sel, group, tool, levels, colorOf]);
 
   useEffect(draw);
   // Show the whole plan at first.
@@ -567,6 +583,14 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
               {slider('Bredde', rooms[0]!.w, 4, 80, 'm', (v) => setRooms((r) => ({ ...r, w: v })))}
               {slider('Lengde', rooms[0]!.h, 4, 100, 'm', (v) => setRooms((r) => ({ ...r, h: v })))}
             </>}
+            {!rooms.some((r) => r.kind === 'trapp') && (
+              <label className="db-form"><span>Form</span>
+                <select value={rooms.every((r) => (r.form ?? 'auto') === (rooms[0]!.form ?? 'auto')) ? rooms[0]!.form ?? 'auto' : ''} onChange={(e) => { const form = e.target.value as FormId; setRooms(({ form: _f, ...r }) => (form === 'auto' ? r : { ...r, form })); }}>
+                  {(Object.keys(FORMS) as FormId[]).map((f) => <option key={f} value={f}>{FORMS[f]}</option>)}
+                </select>
+              </label>
+            )}
+            <p>Det som står utenfor veggene, flyttes inn i rommet når du spiller.</p>
             {slider('Takhøyde', rooms[0]!.ceiling, 4, 20, 'm', (v) => setRooms((r) => ({ ...r, ceiling: v })))}
             {rooms[0]!.rise ? <>
               {slider('Stiger', rooms[0]!.rise, 1, RISE_MAX, 'm', (v) => setRooms((r) => (r.rise ? { ...r, rise: v } : r)))}

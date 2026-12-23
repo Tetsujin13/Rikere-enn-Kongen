@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { CLASSES } from '../core/content';
 import { heroLevel } from '../core/hero/hero';
 import { CLASS_IDS, type ClassId, type ProfileType } from '../core/types';
-import { portrait } from '../game/portraits';
+import { ownFace, portrait } from '../game/portraits';
 import { store } from '../meta/store';
 import { Icon } from './icon';
 import { Crowns } from './parts';
@@ -35,7 +35,7 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: (fresh?: boolean)
                       onDone();
                     }}
                   >
-                    <img src={portrait('hero', p.classId)} alt="" />
+                    <img src={ownFace(p.classId, p.hero.look)} alt="" />
                     <span>
                       <b>{p.name}</b>
                       <small>

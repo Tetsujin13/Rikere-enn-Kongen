@@ -75,7 +75,7 @@ function fit(f: Figure, look: Look | null, hat: boolean): { geometry: THREE.Buff
 /** Somebody the sculptor only described: a face to match. */
 const HAIR_OF: Record<string, string> = { topknot: 'kriger', swept: 'bakover', short: 'kort', long: 'langt', tail: 'hestehale', wild: 'rufsete', bob: 'bob', braids: 'fletter', mohawk: 'hanekam' };
 const BEARD_OF: Record<string, number> = { short: 4, full: 5, long: 6, braid: 7 };
-function lookOf(f: Figure): Look {
+export function lookOf(f: Figure): Look {
   const n = f.face!, seed = hashString(f.id), brute = (f.build.shoulders ?? 1) > 1.25, race: RaceId = (n.tusks ?? 0) > 0.6 ? ((n.nose ?? 0) > 1.6 ? 'troll' : 'ork') : n.ears === 'long' ? ((n.nose ?? 0) > 1.2 ? 'goblin' : 'solalv') : 'menneske';
   const l = randomLook(seed, { race, sex: n.female ? 'k' : 'm', mark: 0, extra: 0, scar: 0 });
   const tune = l.tune.slice();
