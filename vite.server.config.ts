@@ -3,6 +3,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  publicDir: false, // the server needs the rules, not the pictures
   build: {
     lib: { entry: 'src/server/index.ts', formats: ['es'], fileName: () => 'game.js' },
     outDir: 'supabase/functions/_shared',
