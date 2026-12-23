@@ -7,7 +7,7 @@ export const PALADIN_SPELLS = spells('paladin', [
   { id: 'p_crusader', name: 'Korsfarerslag', level: 1, icon: '✝️', cost: { mana: 0.05 }, cooldown: 4, effects: [strike(1.4, { school: 'holy' })], description: 'Et hellig hammerslag.' },
   { id: 'p_judgment', name: 'Dom', level: 1, icon: '⚖️', cost: { mana: 0.04 }, cooldown: 8, range: 9, effects: [dmg(18, 'holy')], description: 'Dømmer målet på avstand. Ingen ankemulighet.' },
   { id: 'p_holy_light', name: 'Hellig lys', level: 2, icon: '🌟', cost: { mana: 0.12 }, cast: 2, range: 'self', effects: [heal(0.35)], description: 'Helbred 35 % av livet ditt. Tar litt tid, men lyset kommer.' },
-  { id: 'p_consecration', name: 'Innvielse', level: 4, icon: '🔆', cost: { mana: 0.08 }, cooldown: 10, range: 'self', effects: [summon(ALLIES.consecration, 8)], description: 'Gjør bakken under deg hellig: brenner fiender i 8 sekunder.' },
+  { id: 'p_consecration', name: 'Innvielse', level: 4, icon: '🔆', cost: { mana: 0.08 }, cooldown: 10, range: 'self', effects: [summon(ALLIES.consecration, 8)], description: 'Gjør bakken under deg hellig: brenner og bremser fiender i 8 sekunder.' },
   { id: 'p_hammer', name: 'Rettferdighetens hammer', level: 6, icon: '🔨', cost: { mana: 0.05 }, cooldown: 30, range: 7, effects: [dmg(6, 'holy'), control({ stun: 4 })], description: 'Kast hammeren og lam målet i 4 sekunder.' },
   { id: 'p_flash', name: 'Lysglimt', level: 8, icon: '✨', cost: { mana: 0.1 }, cast: 1.2, range: 'self', effects: [heal(0.18)], description: 'Rask, liten helbredelse.' },
   { id: 'p_exorcism', name: 'Eksorsisme', level: 10, icon: '📿', cost: { mana: 0.08 }, cast: 1.5, cooldown: 12, range: 9, effects: [bolt('holy', [dmg(34, 'holy')], 14)], description: 'Driv ut det onde. Eller i det minste mye av livet dets.' },

@@ -1,7 +1,7 @@
 // Monster behaviour, one function per kind. All movement goes through
 // moveBody so walls, pits, tables, barricades and barrels are respected.
 
-import { ELITE, HERO_RADIUS, MONSTERS, type MonsterBehaviour, type MonsterDef } from '../content';
+import { ELITE, HERO_RADIUS, type MonsterBehaviour, type MonsterDef } from '../content';
 import { RULES, TICK_SECONDS, ticks } from '../rules';
 import { hasLineOfSight, hasWalkLine } from './geometry';
 import { bossTick } from './bossLogic';
@@ -29,7 +29,7 @@ export function stepMonsters(sim: RaidSim, events: SimEvent[]): void {
 
 function stepMonster(sim: RaidSim, m: MonsterState, events: SimEvent[]): void {
   const h = sim.hero;
-  const def = MONSTERS[m.type];
+  const def = sim.defs[m.type];
   const b = def.behaviour;
   if (m.attackCooldown > 0) m.attackCooldown--;
   if (m.slowTicks > 0) m.slowTicks--;
@@ -56,7 +56,8 @@ function stepMonster(sim: RaidSim, m: MonsterState, events: SimEvent[]): void {
     if (m.boss && sim.map.bossRoom >= 0) return;
     const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
     // Bosses notice anyone who walks into their room.
-    const intruder = m.boss && sim.heroInRoom(m.homeRoom);
+    // (In the big WoW halls the boss shares its room with others: it waits until you come close.)
+    const intruder = m.boss && !sim.wow && sim.heroInRoom(m.homeRoom);
     if (intruder || (!h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y))) sim.alert(m, events);
     return;
   }
@@ -185,8 +186,8 @@ function meleeTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Melee, dis
   if (m.mode === 'windup') {
     if (--m.modeTicks <= 0) {
       // Elites slam the floor and hit everything around them.
-      const reach = m.elite ? ELITE.slamRadius + HERO_RADIUS : def.radius + HERO_RADIUS + b.attackRange + 0.3;
-      if (m.elite) events.push({ type: 'slam', x: m.x, y: m.y, radius: ELITE.slamRadius });
+      const reach = m.elite ? sim.distances.eliteSlam + HERO_RADIUS : def.radius + HERO_RADIUS + b.attackRange + 0.3;
+      if (m.elite) events.push({ type: 'slam', x: m.x, y: m.y, radius: sim.distances.eliteSlam });
       // Elite slams hit everything around; a normal swing goes through the attack table (miss, dodge, parry, block, crit).
       const landed = !h.dead && dist <= reach && (m.elite ? sim.damageHero(sim.monsterDamage(m), 'monster', events) : sim.monsterSwing(m, events));
       if (landed) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? 0.8 : 0));

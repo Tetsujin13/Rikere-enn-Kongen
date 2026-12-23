@@ -8,6 +8,7 @@ import type { ClassId, MonsterId } from '../core/types';
 import { clip, clonePiece, hasHeroModels } from './assets';
 import type { Actor, Style } from './actors';
 import { graphics } from './post';
+import { Overlay, UPPER_OK } from './overlay';
 
 type Body = 'Male' | 'Female';
 type Outfit = 'Ranger' | 'Peasant';
@@ -60,7 +61,7 @@ const LOOKS: Record<ClassId, HumanLook> = {
 const CLIPS: Record<Style, { idle: string; combat: string; run: string; attacks: string[]; special: string; cast: string; channel: string; shoot: string }> = {
   twohand: { idle: 'Idle_Loop', combat: 'Sword_Idle', run: 'Jog_Fwd_Loop', attacks: ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Regular_C'], special: 'Sword_Heavy_Combo', cast: 'Shield_OneShot', channel: 'Sword_Idle', shoot: 'OverhandThrow' },
   onehand: { idle: 'Idle_Loop', combat: 'Idle_Shield_Loop', run: 'Jog_Fwd_Loop', attacks: ['Sword_Regular_A', 'Sword_Regular_B', 'Sword_Attack'], special: 'Shield_Dash', cast: 'Spell_Simple_Shoot', channel: 'Idle_Shield_Loop', shoot: 'OverhandThrow' },
-  dual: { idle: 'Idle_Loop', combat: 'Sword_Idle', run: 'Sprint_Loop', attacks: ['Sword_Regular_A', 'Melee_Hook', 'Sword_Regular_C'], special: 'Sword_Dash', cast: 'OverhandThrow', channel: 'Sword_Idle', shoot: 'OverhandThrow' },
+  dual: { idle: 'Idle_Loop', combat: 'Sword_Idle', run: 'Jog_Fwd_Loop', attacks: ['Sword_Regular_A', 'Melee_Hook', 'Sword_Regular_C'], special: 'Sword_Dash', cast: 'OverhandThrow', channel: 'Sword_Idle', shoot: 'OverhandThrow' },
   ranged: { idle: 'Idle_Loop', combat: 'Pistol_Idle_Loop', run: 'Jog_Fwd_Loop', attacks: ['Pistol_Shoot'], special: 'Pistol_Shoot', cast: 'OverhandThrow', channel: 'Pistol_Aim_Neutral', shoot: 'Pistol_Shoot' },
   caster: { idle: 'Idle_Loop', combat: 'Spell_Simple_Idle_Loop', run: 'Jog_Fwd_Loop', attacks: ['Spell_Simple_Shoot'], special: 'Spell_Simple_Enter', cast: 'Spell_Simple_Shoot', channel: 'Spell_Simple_Idle_Loop', shoot: 'Spell_Simple_Shoot' },
   unarmed: { idle: 'Idle_Loop', combat: 'Idle_Loop', run: 'Jog_Fwd_Loop', attacks: ['Punch_Jab', 'Punch_Cross'], special: 'Punch_Cross', cast: 'OverhandThrow', channel: 'Idle_Loop', shoot: 'OverhandThrow' },
@@ -284,6 +285,12 @@ function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materia
   let busyUntil = 0;
   let time = 0;
   let attackIndex = 0;
+  /** The jog clip is slower than KayKit's run: speed it up a little (runAt works from metres per second instead). */
+  let runBoost = 1.2;
+  const overlay = new Overlay(mixer);
+  let moving = false;
+  /** The full-body swing being played, so it can move to the arms if the legs start running. */
+  let swing: { clip: THREE.AnimationClip; speed: number; start: number } | null = null;
   const fadeTo = (next: THREE.AnimationAction, fade: number) => {
     if (current === next) return;
     next.reset().play();
@@ -302,8 +309,7 @@ function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materia
       const n = names[name]!;
       const a = action(n) ?? action(names.idle!);
       if (!a) return;
-      // The jog clip is slower than KayKit's run: speed it up a little.
-      a.setEffectiveTimeScale(name === 'run' ? speed * 1.2 : speed);
+      a.setEffectiveTimeScale(name === 'run' ? speed * runBoost : speed);
       if (currentLoop === n && current === a) return;
       a.setLoop(THREE.LoopRepeat, Infinity);
       a.clampWhenFinished = false;
@@ -319,6 +325,11 @@ function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materia
       // These clips are longer than KayKit's: play attacks a bit faster.
       const base = name === 'attack' || name === 'shoot' || name === 'cast' ? 1.35 : 1;
       const speed = opts.duration ? length / opts.duration : (opts.speed ?? 1) * base;
+      if (moving && !opts.hold && UPPER_OK.has(name)) {
+        overlay.play(a.getClip(), speed);
+        return length / speed;
+      }
+      swing = !opts.hold && UPPER_OK.has(name) ? { clip: a.getClip(), speed, start: time } : null;
       a.setLoop(THREE.LoopOnce, 1);
       a.clampWhenFinished = !!opts.hold;
       a.setEffectiveTimeScale(speed);
@@ -329,10 +340,25 @@ function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materia
       return length / speed;
     },
     busy() {
-      return time < busyUntil;
+      return time < busyUntil || overlay.active;
+    },
+    runAt(mps, size2 = 1) {
+      // The jog covers about 5.2 m a second: match it, so the feet grip the floor.
+      runBoost = 1;
+      actor.loop('run', Math.sign(mps || 1) * Math.max(0.6, Math.min(2.2, Math.abs(mps) / (5.2 * size * size2))));
+    },
+    setMoving(on) {
+      if (on && !moving && swing && time < busyUntil) {
+        // Started running mid-swing: the arms finish it, the legs go.
+        overlay.play(swing.clip, swing.speed, Math.min(swing.clip.duration * 0.95, (time - swing.start) * swing.speed));
+        busyUntil = 0;
+        swing = null;
+      }
+      moving = on;
     },
     update(dt) {
       time += dt;
+      overlay.update(dt);
       mixer.update(dt);
     },
     dispose() {

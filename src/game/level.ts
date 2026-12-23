@@ -12,6 +12,8 @@ import { assets } from './assets';
 import { buildKitLevel } from './levelKit';
 import { buildSecretDoors, buildStairs, type SecretDoorView } from './stairs';
 import { mat } from './models';
+import { buildMonastery } from './monastery';
+import type { CastleLayout } from '../core/types';
 
 export const WALL_HEIGHT = 1.25;
 
@@ -25,7 +27,18 @@ export function levelTorches(level: THREE.Object3D): Torch[] {
   return (level.userData.torches as Torch[] | undefined) ?? [];
 }
 
-export function buildLevel(map: CastleMap): THREE.Group {
+/** Lights and ceiling heights a level brings along (a big hall needs brighter, wider light). */
+export function levelLights(level: THREE.Object3D): { count: number; intensity: number; range: number } | null {
+  return (level.userData.lights as { count: number; intensity: number; range: number } | undefined) ?? null;
+}
+
+/** Height of the ceiling over a spot, if the level isn't the plain 5 m kind. */
+export function levelCeiling(level: THREE.Object3D): ((x: number, z: number) => number) | null {
+  return (level.userData.ceiling as ((x: number, z: number) => number) | undefined) ?? null;
+}
+
+export function buildLevel(map: CastleMap, layout?: CastleLayout): THREE.Group {
+  if (layout?.look === 'monastery') return buildMonastery(map, layout);
   const group = assets.ready ? buildKitLevel(map) : buildBasicLevel(map);
   // Stairs and secret doors, for both looks.
   group.add(buildStairs(map));

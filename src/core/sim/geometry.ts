@@ -8,6 +8,8 @@ export interface Grid {
   walk: Uint8Array;
   /** 1 = you can see and shoot across it. */
   sight: Uint8Array;
+  /** Bodies glide round corners instead of catching on them (WoW-scale castles). */
+  smooth?: boolean;
 }
 
 export function walkable(g: Grid, tx: number, ty: number): boolean {
@@ -50,6 +52,10 @@ export interface Body {
  * Large moves are split into steps of at most 0.25 tiles so nothing tunnels.
  */
 export function moveBody(g: Grid, body: Body, dx: number, dy: number, r: number): void {
+  if (g.smooth) {
+    glideBody(g, body, dx, dy, r);
+    return;
+  }
   const len = Math.sqrt(dx * dx + dy * dy);
   if (len === 0) return;
   const steps = Math.max(1, Math.ceil(len / 0.25));
@@ -76,6 +82,52 @@ export function moveBody(g: Grid, body: Body, dx: number, dy: number, r: number)
       const c = Math.floor(body.y) + 0.5;
       const nudge = Math.sign(c - body.y) * Math.min(Math.abs(c - body.y), Math.abs(sx));
       if (nudge !== 0 && !circleHitsWall(g, body.x, body.y + nudge, r)) body.y += nudge;
+    }
+  }
+}
+
+/**
+ * Moves a round body and pushes it out of whatever it overlaps, along the
+ * shortest way out. Walls let it slide at full sideways speed, and corners
+ * roll it around them: it never catches on an edge.
+ */
+function glideBody(g: Grid, body: Body, dx: number, dy: number, r: number): void {
+  const len = Math.sqrt(dx * dx + dy * dy);
+  if (len === 0) return;
+  const steps = Math.max(1, Math.ceil(len / 0.2));
+  for (let i = 0; i < steps; i++) {
+    const ox = body.x;
+    const oy = body.y;
+    body.x += dx / steps;
+    body.y += dy / steps;
+    // The deepest overlap first; then neighbours of a flat wall no longer touch.
+    for (let k = 0; k < 4; k++) {
+      let depth = 1e-9;
+      let px = 0;
+      let py = 0;
+      for (let ty = Math.floor(body.y - r); ty <= Math.floor(body.y + r); ty++) {
+        for (let tx = Math.floor(body.x - r); tx <= Math.floor(body.x + r); tx++) {
+          if (walkable(g, tx, ty)) continue;
+          const cx = body.x < tx ? tx : body.x > tx + 1 ? tx + 1 : body.x;
+          const cy = body.y < ty ? ty : body.y > ty + 1 ? ty + 1 : body.y;
+          const ex = body.x - cx;
+          const ey = body.y - cy;
+          const d = Math.sqrt(ex * ex + ey * ey);
+          if (d < 1e-9 || r - d <= depth) continue;
+          depth = r - d;
+          px = ex / d;
+          py = ey / d;
+        }
+      }
+      if (px === 0 && py === 0) break;
+      body.x += px * (depth + 1e-6);
+      body.y += py * (depth + 1e-6);
+    }
+    // A centre inside something solid (never in practice): stay where we were.
+    if (!walkable(g, Math.floor(body.x), Math.floor(body.y))) {
+      body.x = ox;
+      body.y = oy;
+      return;
     }
   }
 }

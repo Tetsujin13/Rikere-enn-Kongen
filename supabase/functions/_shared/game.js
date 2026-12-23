@@ -2084,6 +2084,10 @@ function circleHitsWall(g, x, y, r) {
 * Large moves are split into steps of at most 0.25 tiles so nothing tunnels.
 */
 function moveBody(g, body, dx, dy, r) {
+	if (g.smooth) {
+		glideBody(g, body, dx, dy, r);
+		return;
+	}
 	const len = Math.sqrt(dx * dx + dy * dy);
 	if (len === 0) return;
 	const steps = Math.max(1, Math.ceil(len / .25));
@@ -2108,6 +2112,47 @@ function moveBody(g, body, dx, dy, r) {
 			const c = Math.floor(body.y) + .5;
 			const nudge = Math.sign(c - body.y) * Math.min(Math.abs(c - body.y), Math.abs(sx));
 			if (nudge !== 0 && !circleHitsWall(g, body.x, body.y + nudge, r)) body.y += nudge;
+		}
+	}
+}
+/**
+* Moves a round body and pushes it out of whatever it overlaps, along the
+* shortest way out. Walls let it slide at full sideways speed, and corners
+* roll it around them: it never catches on an edge.
+*/
+function glideBody(g, body, dx, dy, r) {
+	const len = Math.sqrt(dx * dx + dy * dy);
+	if (len === 0) return;
+	const steps = Math.max(1, Math.ceil(len / .2));
+	for (let i = 0; i < steps; i++) {
+		const ox = body.x;
+		const oy = body.y;
+		body.x += dx / steps;
+		body.y += dy / steps;
+		for (let k = 0; k < 4; k++) {
+			let depth = 1e-9;
+			let px = 0;
+			let py = 0;
+			for (let ty = Math.floor(body.y - r); ty <= Math.floor(body.y + r); ty++) for (let tx = Math.floor(body.x - r); tx <= Math.floor(body.x + r); tx++) {
+				if (walkable(g, tx, ty)) continue;
+				const cx = body.x < tx ? tx : body.x > tx + 1 ? tx + 1 : body.x;
+				const cy = body.y < ty ? ty : body.y > ty + 1 ? ty + 1 : body.y;
+				const ex = body.x - cx;
+				const ey = body.y - cy;
+				const d = Math.sqrt(ex * ex + ey * ey);
+				if (d < 1e-9 || r - d <= depth) continue;
+				depth = r - d;
+				px = ex / d;
+				py = ey / d;
+			}
+			if (px === 0 && py === 0) break;
+			body.x += px * (depth + 1e-6);
+			body.y += py * (depth + 1e-6);
+		}
+		if (!walkable(g, Math.floor(body.x), Math.floor(body.y))) {
+			body.x = ox;
+			body.y = oy;
+			return;
 		}
 	}
 }
@@ -2171,7 +2216,7 @@ function targetSpot(sim, ref) {
 	if (m) return {
 		x: m.x,
 		y: m.y,
-		r: MONSTERS[m.type].radius
+		r: sim.defs[m.type].radius
 	};
 	const t = trapOf(sim, ref);
 	if (t) return {
@@ -2195,7 +2240,7 @@ function nearestEnemy(sim, range) {
 		const dx = m.x - h.x;
 		const dy = m.y - h.y;
 		const d = Math.sqrt(dx * dx + dy * dy);
-		if (d > range + MONSTERS[m.type].radius) continue;
+		if (d > range + sim.defs[m.type].radius) continue;
 		if (!hasLineOfSight(sim.grid, h.x, h.y, m.x, m.y)) continue;
 		const score = d - (d > 1e-6 ? (dx * h.fx + dy * h.fy) / d : 1) * 1.5 - (m.aware ? 1 : 0);
 		if (score < bestScore) {
@@ -2427,7 +2472,7 @@ function monstersNear(sim, x, y, radius) {
 	const out = [];
 	for (const m of sim.monsters) {
 		if (m.mode === "dead" || m.reserve) continue;
-		const r = radius + MONSTERS[m.type].radius;
+		const r = radius + sim.defs[m.type].radius;
 		if ((m.x - x) ** 2 + (m.y - y) ** 2 <= r * r) out.push(m);
 	}
 	return out;
@@ -2448,7 +2493,7 @@ function applyFx(sim, fx, ctx, events) {
 			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events, { auto: ctx.auto });
 			if (fx.cleave) {
 				let n = 0;
-				for (const m of monstersNear(sim, spot.x, spot.y, 1.6)) {
+				for (const m of monstersNear(sim, spot.x, spot.y, sim.distances.cleave)) {
 					if (ctx.target.kind === "monster" && m.id === ctx.target.id) continue;
 					if (n++ >= fx.cleave) break;
 					heroHit(sim, {
@@ -2517,7 +2562,7 @@ function applyFx(sim, fx, ctx, events) {
 				});
 				if (m.mode === "dead") continue;
 				control$1(m, fx);
-				if (fx.knock && !m.boss && m.mode !== "dormant" && MONSTERS[m.type].behaviour.kind !== "guard") {
+				if (fx.knock && !m.boss && m.mode !== "dormant" && sim.defs[m.type].behaviour.kind !== "guard") {
 					const dx = m.x - c.x;
 					const dy = m.y - c.y;
 					const d = Math.sqrt(dx * dx + dy * dy);
@@ -2602,7 +2647,7 @@ function applyFx(sim, fx, ctx, events) {
 			const dy = spot.y - h.y;
 			const d = Math.sqrt(dx * dx + dy * dy);
 			const travel = Math.max(0, d - spot.r - .6);
-			const n = Math.max(1, Math.ceil(travel / .6));
+			const n = Math.max(1, Math.ceil(travel / sim.distances.chargeStep));
 			h.charge = {
 				ticks: n,
 				stepX: dx / d * (travel / n),
@@ -2615,10 +2660,12 @@ function applyFx(sim, fx, ctx, events) {
 		case "blink": {
 			const fromX = h.x;
 			const fromY = h.y;
-			const n = Math.ceil(fx.distance / .25);
+			const n = Math.ceil(Math.abs(fx.distance) / .25);
+			const dirX = sim.wow && fx.distance > 0 ? h.headX : h.fx;
+			const dirY = sim.wow && fx.distance > 0 ? h.headY : h.fy;
 			for (let i = 0; i < n; i++) {
-				const nx = h.x + h.fx * fx.distance / n;
-				const ny = h.y + h.fy * fx.distance / n;
+				const nx = h.x + dirX * fx.distance / n;
+				const ny = h.y + dirY * fx.distance / n;
 				if (circleHitsWall(sim.grid, nx, ny, .35)) break;
 				h.x = nx;
 				h.y = ny;
@@ -2764,7 +2811,7 @@ function inRange(sim, s, ref) {
 	const spot = targetSpot(sim, ref);
 	if (!spot) return false;
 	const h = sim.hero;
-	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (s.range === "melee" ? 1.25 : s.range)) return false;
+	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (s.range === "melee" ? sim.distances.melee : s.range)) return false;
 	return s.range === "melee" || hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y);
 }
 function needsTarget(s) {
@@ -2788,15 +2835,21 @@ function spellInRange(sim, slot, ref) {
 	return !!s && inRange(sim, s, ref);
 }
 /** Tries to start the spell in a slot now. Returns true if it started (or was handled). */
-function tryStart(sim, slot, events, quiet) {
+function tryStart(sim, slot, events, quiet, moving) {
 	const h = sim.hero;
 	const s = sim.loadout.bar[slot];
 	if (!s) return "failed";
 	if (h.dashTicks > 0 || h.charge || h.swapTicks > 0) return "later";
 	if (h.cast || !s.offGcd && h.gcd > 0) return "later";
-	if ((h.cooldowns[slot] ?? 0) > 0) {
+	const wait = h.cooldowns[slot] ?? 0;
+	if (wait > 0) {
+		if (wait <= ticks(.4)) return "later";
 		if (!quiet) events.push({ type: "notReady" });
 		return "failed";
+	}
+	if (sim.wow && moving && s.cast > 0 && !s.mobile) {
+		if (!quiet) events.push({ type: "needStill" });
+		return "later";
 	}
 	if (s.forms && !s.forms.includes(h.form)) {
 		const want = s.forms[0];
@@ -2809,7 +2862,7 @@ function tryStart(sim, slot, events, quiet) {
 	let target = h.target;
 	if (needsTarget(s)) {
 		if (!targetSpot(sim, target)) {
-			target = nearestEnemy(sim, s.range === "melee" ? 2.5 : s.range);
+			target = nearestEnemy(sim, s.range === "melee" ? sim.distances.meleeSeek : s.range);
 			if (target) setTarget(sim, target, events);
 		}
 		if (!target) {
@@ -2903,7 +2956,7 @@ function stepAutoAttack(sim, events) {
 	const spot = targetSpot(sim, h.target);
 	if (!spot) return;
 	const a = sim.auto;
-	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (a.ranged ? a.range : 1.25) || a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y)) return;
+	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (a.ranged ? a.range : sim.distances.melee) || a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y)) return;
 	const target = h.target;
 	const speed = ticks(a.speed / sim.heroAttackSpeed());
 	if (a.dual && !a.ranged && h.offTimer <= 0 && h.swingTimer > 0) {
@@ -2986,13 +3039,13 @@ function stepCombat(sim, input, moving, events) {
 	}
 	if (input.attack) {
 		if (!h.target) {
-			const near = nearestEnemy(sim, Math.max(sim.auto.range, 3));
+			const near = nearestEnemy(sim, Math.max(sim.auto.range, sim.distances.meleeSeek));
 			if (near) setTarget(sim, near, events);
 		}
 		if (h.target) h.autoAttack = true;
 	}
 	const spot = targetSpot(sim, h.target);
-	if (spot && !h.charge) {
+	if (spot && !h.charge && !(sim.wow && moving)) {
 		const dx = spot.x - h.x;
 		const dy = spot.y - h.y;
 		const d = Math.sqrt(dx * dx + dy * dy);
@@ -3019,8 +3072,8 @@ function stepCombat(sim, input, moving, events) {
 	stepCast(sim, moving, events);
 	const pressed = input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
 	if (pressed >= 0 && h.swapTicks === 0) {
-		if (tryStart(sim, pressed, events, false) === "later") {
-			if (Math.max(h.gcd, h.cast ? h.cast.ticks : 0) <= ticks(.4)) {
+		if (tryStart(sim, pressed, events, false, moving) === "later") {
+			if (Math.max(h.gcd, h.cast ? h.cast.ticks : 0, h.cooldowns[pressed] ?? 0) <= ticks(.4)) {
 				h.queued = pressed;
 				h.queuedTicks = ticks(QUEUE_WINDOW) + 2;
 			}
@@ -3028,7 +3081,7 @@ function stepCombat(sim, input, moving, events) {
 	}
 	if (h.queued >= 0) {
 		if (--h.queuedTicks <= 0) h.queued = -1;
-		else if (tryStart(sim, h.queued, events, true) !== "later") h.queued = -1;
+		else if (tryStart(sim, h.queued, events, true, moving) !== "later") h.queued = -1;
 	}
 	stepAutoAttack(sim, events);
 }
@@ -3120,9 +3173,9 @@ function stepAlly(sim, a, events) {
 	if (!ref) {
 		let best = 1e400;
 		for (const m of sim.monsters) {
-			if (m.mode === "dead" || m.reserve || !m.aware) return;
+			if (m.mode === "dead" || m.reserve || !m.aware) continue;
 			const dd = (m.x - a.x) ** 2 + (m.y - a.y) ** 2;
-			if (dd < best && dd < 64) {
+			if (dd < best && dd < (sim.wow ? 900 : 64)) {
 				best = dd;
 				ref = {
 					kind: "monster",
@@ -3151,8 +3204,8 @@ function stepAlly(sim, a, events) {
 		const dx = h.x - a.x;
 		const dy = h.y - a.y;
 		const dist = Math.sqrt(dx * dx + dy * dy);
-		if (dist > 1.6) moveBody(sim.grid, a, dx / dist * step, dy / dist * step, .3);
-		if (dist > 12) {
+		if (dist > sim.distances.petFollow) moveBody(sim.grid, a, dx / dist * step, dy / dist * step, .3);
+		if (dist > sim.distances.petLeash) {
 			a.x = h.x;
 			a.y = h.y;
 		}
@@ -7756,6 +7809,7 @@ var ALLIES = {
 		pulse: {
 			radius: 2.4,
 			damage: 4,
+			slowSeconds: 1.5,
 			every: 1
 		}
 	},
@@ -8990,7 +9044,7 @@ var PALADIN = {
 			cooldown: 10,
 			range: "self",
 			effects: [summon(ALLIES.consecration, 8)],
-			description: "Gjør bakken under deg hellig: brenner fiender i 8 sekunder."
+			description: "Gjør bakken under deg hellig: brenner og bremser fiender i 8 sekunder."
 		},
 		{
 			id: "p_hammer",
@@ -9583,9 +9637,10 @@ var ROGUE = {
 				at: "self",
 				radius: 2.4,
 				weapon: 1,
-				school: "physical"
+				school: "physical",
+				slow: 4
 			})],
-			description: "Kast kniver i alle retninger."
+			description: "Kast giftige kniver i alle retninger. De som treffes, løper sakte i 4 sekunder."
 		},
 		{
 			id: "r_kidney",
@@ -10117,9 +10172,10 @@ var WARLOCK = {
 				at: "target",
 				radius: 3,
 				amount: 11,
-				school: "fire"
+				school: "fire",
+				slow: 2
 			})],
-			description: "Det regner ild rundt målet i 6 sekunder."
+			description: "Det regner ild rundt målet i 6 sekunder, og bakken blir så varm at alle løper sakte."
 		},
 		{
 			id: "wl_soul_fire",
@@ -17479,7 +17535,7 @@ function spellsAtLevel(classId, level) {
 * Multiplies the damage numbers in a list of effects. `weapon` also scales
 * weapon strikes (talents do; levels don't, since the weapon itself grows).
 */
-function scaleFx(list, mult, weapon = false) {
+function scaleFx$1(list, mult, weapon = false) {
 	return list.map((fx) => {
 		switch (fx.k) {
 			case "strike": return {
@@ -17500,7 +17556,7 @@ function scaleFx(list, mult, weapon = false) {
 			};
 			case "missile": return {
 				...fx,
-				then: scaleFx(fx.then, mult, weapon)
+				then: scaleFx$1(fx.then, mult, weapon)
 			};
 			case "summon": return {
 				...fx,
@@ -17875,7 +17931,7 @@ function toBarSpell(s, sm, scale = 1) {
 		...s.finisher ? { finisher: true } : {},
 		...s.forms ? { forms: s.forms } : {},
 		...s.mobile ? { mobile: true } : {},
-		effects: scaleFx(dmg !== 1 ? scaleFx(s.effects, dmg, true) : s.effects, scale)
+		effects: scaleFx$1(dmg !== 1 ? scaleFx$1(s.effects, dmg, true) : s.effects, scale)
 	};
 }
 /** How the weapon looks in a raid: its rarity glows, masterworks shine brighter. */
@@ -17931,7 +17987,7 @@ function buildLoadout(h, specIndex = h.activeSpec, levelOverride) {
 			...itemProcs(equippedItems(h, spec))
 		].map((p) => ({
 			...p,
-			effect: scaleFx([p.effect], scale)[0]
+			effect: scaleFx$1([p.effect], scale)[0]
 		})),
 		...weaponLook(equippedItems(h, spec)),
 		passives,
@@ -18049,7 +18105,7 @@ function stepHero(sim, input, events) {
 		}
 		return;
 	}
-	if (h.hp < h.maxHp && sim.tick - Math.max(h.lastCombatTick, h.lastHurtTick) > ticks(6) && !sim.monsters.some((m) => m.aware && m.mode !== "dead" && m.mode !== "dormant" && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < 100)) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * .04 * TICK_SECONDS);
+	if (h.hp < h.maxHp && sim.tick - Math.max(h.lastCombatTick, h.lastHurtTick) > ticks(6) && !sim.monsters.some((m) => m.aware && m.mode !== "dead" && m.mode !== "dormant" && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < sim.distances.calm ** 2)) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * .04 * TICK_SECONDS);
 	if (input.potion && h.potions > 0 && h.potionCooldown === 0 && h.hp < h.maxHp) {
 		const amount = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * stats.potionHeal));
 		h.hp += amount;
@@ -18071,10 +18127,18 @@ function stepHero(sim, input, events) {
 	if (alen > 0) {
 		h.fx = input.aimX / alen;
 		h.fy = input.aimY / alen;
-	} else if (mlen > .1) {
+	} else if (mlen > .1 && !sim.wow) {
 		const flen = Math.sqrt(mx * mx + my * my);
 		h.fx = mx / flen;
 		h.fy = my / flen;
+	}
+	if (mlen > .1) {
+		const l = Math.sqrt(mx * mx + my * my);
+		h.headX = mx / l;
+		h.headY = my / l;
+	} else {
+		h.headX = h.fx;
+		h.headY = h.fy;
 	}
 	if (input.swap && h.swapTicks === 0) startSwap(sim, events);
 	const swapping = h.swapTicks > 0;
@@ -18085,17 +18149,17 @@ function stepHero(sim, input, events) {
 		const dlen = Math.sqrt(dx * dx + dy * dy);
 		h.dashX = dx / dlen;
 		h.dashY = dy / dlen;
-		h.dashTicks = ticks(DASH.duration);
+		h.dashTicks = ticks(sim.distances.dashSeconds);
 		h.dashCooldown = ticks(stats.dashCooldown);
-		h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(DASH.duration));
+		h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(sim.distances.dashSeconds));
 		events.push({ type: "dash" });
 	}
 	if (h.dashTicks > 0) {
 		h.dashTicks--;
-		const step = DASH.distance / ticks(DASH.duration);
+		const step = sim.distances.dash / ticks(sim.distances.dashSeconds);
 		moveBody(sim.grid, h, h.dashX * step, h.dashY * step, HERO_RADIUS);
 		moved = true;
-	} else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > .05) {
+	} else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > (sim.wow ? .008 : .05)) {
 		let speed = sim.heroSpeed();
 		if (h.slowTicks > 0) speed *= .5;
 		const step = speed * TICK_SECONDS;
@@ -18379,7 +18443,7 @@ function stepMonsters(sim, events) {
 }
 function stepMonster(sim, m, events) {
 	const h = sim.hero;
-	const def = MONSTERS[m.type];
+	const def = sim.defs[m.type];
 	const b = def.behaviour;
 	if (m.attackCooldown > 0) m.attackCooldown--;
 	if (m.slowTicks > 0) m.slowTicks--;
@@ -18399,7 +18463,7 @@ function stepMonster(sim, m, events) {
 	if (!m.aware) {
 		if (m.boss && sim.map.bossRoom >= 0) return;
 		const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
-		if (m.boss && sim.heroInRoom(m.homeRoom) || !h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) sim.alert(m, events);
+		if (m.boss && !sim.wow && sim.heroInRoom(m.homeRoom) || !h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) sim.alert(m, events);
 		return;
 	}
 	const guarding = m.elite || m.boss;
@@ -18508,12 +18572,12 @@ function meleeTick(sim, m, def, b, dist, events) {
 	const gap = dist - def.radius - HERO_RADIUS;
 	if (m.mode === "windup") {
 		if (--m.modeTicks <= 0) {
-			const reach = m.elite ? ELITE.slamRadius + HERO_RADIUS : def.radius + HERO_RADIUS + b.attackRange + .3;
+			const reach = m.elite ? sim.distances.eliteSlam + HERO_RADIUS : def.radius + HERO_RADIUS + b.attackRange + .3;
 			if (m.elite) events.push({
 				type: "slam",
 				x: m.x,
 				y: m.y,
-				radius: ELITE.slamRadius
+				radius: sim.distances.eliteSlam
 			});
 			if (!h.dead && dist <= reach && (m.elite ? sim.damageHero(sim.monsterDamage(m), "monster", events) : sim.monsterSwing(m, events))) sim.knockHero(m.x, m.y, b.knockback + (m.elite ? .8 : 0));
 			m.attackCooldown = cooldownTicks(m, b.attackCooldown) + sim.rng.int(0, 4);
@@ -18707,7 +18771,7 @@ function fly(sim, p, events) {
 			}
 			if (p.kind === "trap_arrow") for (const m of sim.monsters) {
 				if (m.mode === "dead" || m.mode === "dormant") continue;
-				const r = MONSTERS[m.type].radius + PROJECTILE_RADIUS;
+				const r = sim.defs[m.type].radius + PROJECTILE_RADIUS;
 				if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 <= r * r) {
 					sim.damageMonster(m, p.damage, p.x - p.vx * .05, p.y - p.vy * .05, events);
 					return false;
@@ -18869,7 +18933,7 @@ function stepTraps(sim, events) {
 				});
 				for (const m of sim.monsters) {
 					if (m.mode === "dead" || m.mode === "dormant") continue;
-					const r = b.radius + MONSTERS[m.type].radius;
+					const r = b.radius + sim.defs[m.type].radius;
 					if ((m.x - wx) ** 2 + (m.y - wy) ** 2 <= r * r && sim.tick - t.lastHit[monsterSlot(m)] >= cooldown) {
 						t.lastHit[monsterSlot(m)] = sim.tick;
 						sim.damageMonster(m, def.damage, wx, wy, events, true);
@@ -19015,6 +19079,232 @@ function landingBelow(sim, tx, ty) {
 function eachHero(sim, events, fn) {
 	for (const h of sim.heroes) if (!h.dead) sim.withHero(h.id, () => fn(h, heroSlotOf(sim, h.id)), events);
 }
+// src/core/wowScale.ts
+var OLD_DISTANCES = {
+	melee: 1.25,
+	meleeSeek: 2.5,
+	cleave: 1.6,
+	dash: DASH.distance,
+	dashSeconds: DASH.duration,
+	chargeStep: .6,
+	eliteSlam: ELITE.slamRadius,
+	petFollow: 1.6,
+	petLeash: 12,
+	calm: 10,
+	hurtGrace: HURT_INVULNERABLE
+};
+var WOW_DISTANCES = {
+	melee: 3.6,
+	meleeSeek: 8,
+	cleave: 5,
+	dash: 8,
+	dashSeconds: .3,
+	chargeStep: 1.3,
+	eliteSlam: 6,
+	petFollow: 2.6,
+	petLeash: 40,
+	calm: 30,
+	hurtGrace: 0
+};
+/** Old running speed → 7 m/s. */
+var SPEED = 7 / 4.5;
+var RANGE = 3;
+var RADIUS = 3;
+var round = (v) => Math.round(v * 100) / 100;
+function scaleFx(fx) {
+	switch (fx.k) {
+		case "aoe": return {
+			...fx,
+			radius: Math.min(10, round(fx.radius * RADIUS)),
+			...fx.knock ? { knock: fx.knock * 2 } : {}
+		};
+		case "missile": return {
+			...fx,
+			speed: round(fx.speed * 1.8),
+			then: fx.then.map(scaleFx)
+		};
+		case "meteor": return {
+			...fx,
+			radius: Math.min(10, round(fx.radius * RADIUS))
+		};
+		case "blink": return {
+			...fx,
+			distance: Math.max(-16, Math.min(20, fx.distance * 4))
+		};
+		case "summon": return {
+			...fx,
+			ally: {
+				...fx.ally,
+				speed: round(fx.ally.speed * 1.8),
+				range: round(fx.ally.range * 2.5),
+				...fx.ally.pulse ? { pulse: {
+					...fx.ally.pulse,
+					radius: Math.min(12, round(fx.ally.pulse.radius * RADIUS))
+				} } : {}
+			}
+		};
+		default: return fx;
+	}
+}
+var scaleRange = (r) => typeof r === "number" ? Math.min(30, round(r * RANGE)) : r;
+var scaleAuto = (a) => ({
+	...a,
+	range: a.ranged ? Math.min(30, round(a.range * RANGE)) : WOW_DISTANCES.melee
+});
+function wowLoadout(lo) {
+	return {
+		...lo,
+		stats: {
+			...lo.stats,
+			speed: round(lo.stats.speed * SPEED)
+		},
+		auto: scaleAuto(lo.auto),
+		...lo.formAuto ? { formAuto: Object.fromEntries(Object.entries(lo.formAuto).map(([k, a]) => [k, scaleAuto(a)])) } : {},
+		bar: lo.bar.map((s) => ({
+			...s,
+			range: scaleRange(s.range),
+			effects: s.effects.map(scaleFx)
+		})),
+		procs: lo.procs.map((p) => ({
+			...p,
+			effect: scaleFx(p.effect)
+		}))
+	};
+}
+/**
+* Running speeds. Heroes run at 7: most monsters are a little slower, so you
+* can pull away, but you only win real time by slowing or rooting them. The
+* bomb beetle is faster than you: kill it or dodge it.
+*/
+var SPEEDS = {
+	snotling: 6.2,
+	skeleton_archer: 5.2,
+	troll: 5.4,
+	shaman: 5.2,
+	bomb_beetle: 7.6,
+	shield_guard: 5.6,
+	fire_imp: 5.4,
+	mimic: 6,
+	troll_chieftain: 5.8,
+	snot_king: 5.8,
+	fire_witch: 5.6
+};
+function scaleBehaviour(b) {
+	switch (b.kind) {
+		case "melee":
+		case "guard": return {
+			...b,
+			attackRange: 1.7,
+			knockback: b.knockback * 2.5
+		};
+		case "mimic": return {
+			...b,
+			attackRange: 1.7,
+			revealRange: 4,
+			knockback: b.knockback * 2.5
+		};
+		case "archer": return {
+			...b,
+			range: 26,
+			keepDistance: 0,
+			fleeDistance: 0,
+			projectileSpeed: 20
+		};
+		case "lobber": return {
+			...b,
+			range: 26,
+			keepDistance: 0,
+			projectileSpeed: 14,
+			blastRadius: 3.5
+		};
+		case "healer": return {
+			...b,
+			keepDistance: 6,
+			healRadius: 12
+		};
+		case "bomber": return {
+			...b,
+			triggerRange: .9,
+			fuse: .7,
+			blastRadius: 4.5
+		};
+		case "boss": return {
+			...b,
+			keepDistance: b.keepDistance * 2.8,
+			patterns: b.patterns.map(scalePattern).map(patternDamage)
+		};
+	}
+}
+function scalePattern(p) {
+	switch (p.kind) {
+		case "slam": return {
+			...p,
+			maxGap: 1.9,
+			radius: round(p.radius * 2.1),
+			windup: Math.max(p.windup, 1.2),
+			cooldown: Math.max(p.cooldown, 3.6),
+			knockback: p.knockback * 2
+		};
+		case "quake": return {
+			...p,
+			maxDistance: p.maxDistance * 2.4,
+			windup: Math.max(p.windup, 1.8),
+			radius: round(p.radius * 2.6),
+			knockback: p.knockback * 2.5
+		};
+		case "charge": return {
+			...p,
+			minDistance: 9,
+			maxDistance: 28,
+			distance: 24,
+			speed: 22,
+			windup: Math.max(p.windup, 1.1),
+			knockback: p.knockback * 2.5
+		};
+		case "spray": return {
+			...p,
+			maxDistance: 18,
+			range: 22,
+			speed: 15
+		};
+		case "volley": return {
+			...p,
+			maxDistance: 28,
+			spread: p.spread * 2.8,
+			blastRadius: 3.6,
+			speed: 14
+		};
+		case "blink": return {
+			...p,
+			maxDistance: 6,
+			distance: 18
+		};
+		case "summon": return p;
+	}
+}
+/** Room to kite makes fights easier: monsters live longer and hit harder to match. */
+var TOUGH = {
+	hp: 1.5,
+	damage: 1.4
+};
+var patternDamage = (p) => "damage" in p ? {
+	...p,
+	damage: Math.round(p.damage * TOUGH.damage)
+} : p;
+var table = null;
+/** Every monster with WoW distances and speeds. */
+function wowMonsters() {
+	table ??= Object.fromEntries(Object.entries(MONSTERS).map(([id, d]) => [id, {
+		...d,
+		maxHp: Math.round(d.maxHp * TOUGH.hp),
+		damage: Math.round(d.damage * TOUGH.damage),
+		speed: SPEEDS[id],
+		aggroRange: id === "mimic" ? 4 : d.boss ? 18 : 16,
+		callRange: id === "mimic" ? 0 : 8,
+		behaviour: scaleBehaviour(d.behaviour)
+	}]));
+	return table;
+}
 var FLOW_REFRESH_TICKS = 5;
 var RaidSim = class {
 	castle;
@@ -19086,13 +19376,20 @@ var RaidSim = class {
 		return this.flows[this.active];
 	}
 	sealNoticeTick = -1e3;
+	/** World of Warcraft distances? Monster numbers and reach follow from it. */
+	wow;
+	defs;
+	distances;
 	constructor(castle, options) {
 		this.castle = castle;
+		this.wow = castle.scale === "wow";
+		this.defs = this.wow ? wowMonsters() : MONSTERS;
+		this.distances = this.wow ? WOW_DISTANCES : OLD_DISTANCES;
 		this.map = buildCastleMap(castle);
 		if (this.map.errors.length > 0) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(" ")}`);
 		this.seed = options.seed;
 		this.rng = createRng(options.seed);
-		this.targetTimeMs = castle.validation?.targetTimeMs ?? 6e4;
+		this.targetTimeMs = castle.validation?.targetTimeMs ?? (castle.scale === "wow" ? 18e4 : 6e4);
 		const dungeonLimit = castle.difficulty ? castle.difficulty === "mythic" ? 600 : 900 : null;
 		this.timeLimitTicks = ticks(options.timeLimitSeconds ?? dungeonLimit ?? timeLimitSeconds(this.targetTimeMs, options.profile));
 		this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * .5));
@@ -19106,10 +19403,11 @@ var RaidSim = class {
 			width,
 			height,
 			walk: this.baseWalk.slice(),
-			sight: sightMask(this.map.tiles)
+			sight: sightMask(this.map.tiles),
+			smooth: this.wow
 		};
 		this.blockerAt = new Int16Array(width * height);
-		const members = [options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? "warrior")], ...(options.party ?? []).filter((l) => l.length > 0).map((l) => l.slice(0, 2))].slice(0, 5);
+		const members = [options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? "warrior")], ...(options.party ?? []).filter((l) => l.length > 0).map((l) => l.slice(0, 2))].slice(0, 5).map((l) => this.wow ? l.map(wowLoadout) : l);
 		const start = options.startRoom !== void 0 ? this.roomStart(options.startRoom) : this.map.heroStart;
 		members.forEach((loadouts, i) => {
 			const spot = i === 0 ? start : this.freeSpotNear(start.x + Math.cos(i * 1.9) * 1.1, start.y + Math.sin(i * 1.9) * 1.1, start);
@@ -19119,7 +19417,7 @@ var RaidSim = class {
 		this.localHero = this.active = Math.max(0, Math.min(this.heroes.length - 1, options.localHero ?? 0));
 		const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
 		const newMonster = (id, placementId, type, x, y, elite, room) => {
-			const def = MONSTERS[type];
+			const def = this.defs[type];
 			const big = !!def.boss || elite;
 			const diff = DIFFICULTY[this.difficulty];
 			const affixHp = this.affixes.has("fortified") && !big ? 1.2 : this.affixes.has("tyrannical") && big ? 1.3 : 1;
@@ -19169,7 +19467,7 @@ var RaidSim = class {
 		};
 		this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
 		for (const boss of [...this.monsters]) {
-			const b = MONSTERS[boss.type].behaviour;
+			const b = this.defs[boss.type].behaviour;
 			if (b.kind !== "boss") continue;
 			for (const p of b.patterns) {
 				if (p.kind !== "summon") continue;
@@ -19253,6 +19551,8 @@ var RaidSim = class {
 			y: start.y,
 			fx: 0,
 			fy: -1,
+			headX: 0,
+			headY: -1,
 			hp: lo.stats.maxHp,
 			maxHp: lo.stats.maxHp,
 			swingTicks: 0,
@@ -19422,7 +19722,7 @@ var RaidSim = class {
 			classId: this.heroes[0].classId,
 			partySize: this.heroes.length,
 			difficulty: this.difficulty,
-			killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === "dead" && !m.reserve ? MONSTERS[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
+			killedBp: this.monsters.reduce((sum, m) => sum + (m.mode === "dead" && !m.reserve ? this.defs[m.type].buildPoints * (m.elite ? ELITE.buildPointFactor : 1) : 0), 0),
 			bossKilled: this.monsters.some((m) => m.boss && m.mode === "dead"),
 			chestsOpened: this.chestsOpened,
 			specsUsed: [...this.specsUsed].sort(),
@@ -19468,7 +19768,7 @@ var RaidSim = class {
 	}
 	/** Damage a monster deals per attack, with elite bonus. */
 	monsterDamage(m) {
-		return Math.round(this.patternDamage(m, MONSTERS[m.type].damage * (m.elite ? ELITE.damageFactor : 1)));
+		return Math.round(this.patternDamage(m, this.defs[m.type].damage * (m.elite ? ELITE.damageFactor : 1)));
 	}
 	/** A monster's hit with its own multipliers (affixes, bolstering, raging). */
 	patternDamage(m, base) {
@@ -19480,7 +19780,7 @@ var RaidSim = class {
 	* the room they were placed in, so the fight happens where the owner put them.
 	*/
 	moveMonster(m, dx, dy) {
-		const r = MONSTERS[m.type].radius;
+		const r = this.defs[m.type].radius;
 		if (!m.elite && !m.boss) {
 			moveBody(this.grid, m, dx, dy, r);
 			return;
@@ -19598,7 +19898,7 @@ var RaidSim = class {
 		onHeroHurt(this, amount, events);
 		amount = Math.round(absorbDamage(this, amount, events));
 		if (amount <= 0) {
-			h.invulnerableTicks = ticks(HURT_INVULNERABLE);
+			h.invulnerableTicks = ticks(this.distances.hurtGrace);
 			return true;
 		}
 		if (h.swapTicks > 0) {
@@ -19606,7 +19906,7 @@ var RaidSim = class {
 			events.push({ type: "swapInterrupted" });
 		}
 		h.hp = Math.max(0, h.hp - amount);
-		h.invulnerableTicks = ticks(HURT_INVULNERABLE);
+		h.invulnerableTicks = ticks(this.distances.hurtGrace);
 		events.push({
 			type: "heroHit",
 			amount,
@@ -19655,7 +19955,7 @@ var RaidSim = class {
 			return 0;
 		}
 		if (m.mode === "dead" || amount <= 0) return 0;
-		const def = MONSTERS[m.type];
+		const def = this.defs[m.type];
 		let dealt = amount;
 		let blocked = false;
 		const b = def.behaviour;
@@ -19750,13 +20050,16 @@ var RaidSim = class {
 		if (!c) return;
 		const s = this.loadout.bar[c.slot];
 		if (!s) return;
+		const most = this.wow ? 2 : 3;
 		if (s.channel && s.channel > 0) {
-			c.ticks = Math.max(1, c.ticks - Math.ceil(c.total * .2));
+			if (this.wow && (c.pushes ?? 0) >= most) return;
+			c.pushes = (c.pushes ?? 0) + 1;
+			c.ticks = Math.max(1, c.ticks - Math.ceil(c.total * (this.wow ? .1 : .2)));
 			c.pulsesLeft = Math.min(c.pulsesLeft, Math.ceil(c.ticks / c.total * s.channel));
 		} else {
-			if ((c.pushes ?? 0) >= 3) return;
+			if ((c.pushes ?? 0) >= most) return;
 			c.pushes = (c.pushes ?? 0) + 1;
-			c.ticks = Math.min(c.total, c.ticks + ticks(.5));
+			c.ticks = Math.min(c.total, c.ticks + ticks(this.wow ? .25 : .5));
 		}
 		events.push({ type: "castPushed" });
 	}
@@ -19852,7 +20155,7 @@ var RaidSim = class {
 			type: "monsterAggro",
 			id: m.id
 		});
-		const call = MONSTERS[m.type].callRange;
+		const call = this.defs[m.type].callRange;
 		for (const other of this.monsters) {
 			if (other.aware || other.asleep || other.mode === "dead" || other.mode === "dormant") continue;
 			const dx = other.x - m.x;
@@ -19928,7 +20231,7 @@ var RaidSim = class {
 		}
 		for (const m of this.monsters) {
 			if (m.mode === "dead") continue;
-			if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(MONSTERS[m.type].radius)) this.damageMonster(m, damage * this.dangerScale, x, y, events, true);
+			if ((m.x - x) ** 2 + (m.y - y) ** 2 <= reach(this.defs[m.type].radius)) this.damageMonster(m, damage * this.dangerScale, x, y, events, true);
 		}
 		for (const t of this.traps) {
 			if (t.mode === "gone") continue;
@@ -20005,10 +20308,10 @@ var RaidSim = class {
 		const alive = this.monsters.filter((m) => m.mode !== "dead");
 		for (let i = 0; i < alive.length; i++) {
 			const a = alive[i];
-			const ra = MONSTERS[a.type].radius;
+			const ra = this.defs[a.type].radius;
 			for (let j = i + 1; j < alive.length; j++) {
 				const b = alive[j];
-				const rb = MONSTERS[b.type].radius;
+				const rb = this.defs[b.type].radius;
 				const dx = b.x - a.x;
 				const dy = b.y - a.y;
 				const d2 = dx * dx + dy * dy;
@@ -20117,7 +20420,7 @@ var RaidSim = class {
 		this.flowTicks = this.flowTicks.map(() => -5);
 		for (const m of this.monsters) {
 			if (m.mode === "dead") continue;
-			if (circleHitsWall(this.grid, m.x, m.y, MONSTERS[m.type].radius * .5)) this.nudgeIntoBossRoom(m);
+			if (circleHitsWall(this.grid, m.x, m.y, this.defs[m.type].radius * .5)) this.nudgeIntoBossRoom(m);
 		}
 		for (const a of this.allies) if (circleHitsWall(this.grid, a.x, a.y, .2)) this.nudgeIntoBossRoom(a);
 		for (const x of this.heroes) if (!x.dead && x !== this.hero && circleHitsWall(this.grid, x.x, x.y, .175)) this.nudgeIntoBossRoom(x);

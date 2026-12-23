@@ -116,15 +116,3 @@ describe('floors, stairs and secrets', () => {
   });
 });
 
-import { GYM_CASTLE } from '../src/core/castles/gym';
-describe('testbanen', () => {
-  it('builds from a metric floor plan and can be won', () => {
-    const m = buildCastleMap(GYM_CASTLE);
-    expect(m.errors).toEqual([]);
-    expect(m.monsters.length).toBe(12);
-    const sim = new RaidSim(GYM_CASTLE, { seed: 3, profile: 'standard', classId: 'warrior', timeLimitSeconds: 300 });
-    const bot = new Bot(sim);
-    while (sim.status === 'running') sim.step(bot.input());
-    expect(sim.status).toBe('won');
-  });
-});

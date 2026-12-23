@@ -354,9 +354,15 @@ body {
   font-weight: 800;
   font-size: 18px;
   text-shadow: 0 2px 3px #000;
-  transform: translate(-50%, -50%);
+  left: 0;
+  top: 0;
   white-space: nowrap;
-  animation: rise 0.9s ease-out forwards;
+  will-change: transform, opacity;
+}
+
+.floater.crit {
+  color: #ffd84a;
+  font-size: 27px;
 }
 
 .floater.hurt {
@@ -376,16 +382,6 @@ body {
   font-size: 15px;
 }
 
-@keyframes rise {
-  from {
-    opacity: 1;
-    margin-top: 0;
-  }
-  to {
-    opacity: 0;
-    margin-top: -48px;
-  }
-}
 
 /* -------------------------------------------------------- overlays */
 
@@ -1564,14 +1560,6 @@ button:disabled {
   box-shadow: 0 0 12px rgba(242, 193, 78, 0.8);
 }
 
-.ability-bar .gcd {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  z-index: 2;
-  pointer-events: none;
-}
-
 .ability-bar .cd-text {
   position: absolute;
   inset: 0;
@@ -1726,11 +1714,16 @@ button:disabled {
 
 .ability-bar .cd {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  height: 0;
+  inset: 0;
+  background: conic-gradient(transparent calc(360deg - var(--left, 0deg)), rgba(0, 0, 0, 0.66) 0);
+  pointer-events: none;
+}
+
+/* The moment a key goes down. */
+.ability-bar .ability.pressed {
+  border-color: #fff;
+  transform: scale(0.93);
+  filter: brightness(1.35);
 }
 
 #hud.touch .ability-bar {

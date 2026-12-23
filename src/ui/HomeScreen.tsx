@@ -7,10 +7,11 @@ import { castleBuildPoints, heartLimits, validationState } from '../core/buildin
 import { heroLevel, specTalents } from '../core/hero/hero';
 import { pointsAvailable, pointsSpent } from '../core/hero/talents';
 import { demoCastleWithBoss } from '../core/castles/demo';
-import { GYM_CASTLE } from '../core/castles/gym';
+import { HALL_CASTLE } from '../core/castles/monasteryHall';
+import { practiceLoadout } from '../core/practice';
 import { mineAmount, mineCapacity } from '../core/economy';
-import { MONSTERS } from '../core/content';
-import { BOSS_IDS, type BossId, type Castle } from '../core/types';
+import { CLASSES, MONSTERS } from '../core/content';
+import { BOSS_IDS, CLASS_IDS, type BossId, type Castle, type ClassId } from '../core/types';
 import { formatClock } from '../game/hud';
 import { store, type Profile } from '../meta/store';
 import { sfx } from '../game/sound';
@@ -214,6 +215,7 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [net.kind, profile.id]);
 
+  const [hallClass, setHallClass] = useState<ClassId>('mage');
   const [demoBoss, setDemoBoss] = useState<BossId>('troll_chieftain');
   const aiLevel = Math.max(1, Math.min(10, profile.castle.heartLevel));
   const [ai, setAi] = useState<DailyAi[] | null>(() => cachedDailyAi(aiLevel));
@@ -314,11 +316,21 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
         <div className="raid-cards">
           <div className="raid-card wide">
             <div className="raid-card-head">
-              <b>Testbanen</b>
-              {record('gym') && <Stars n={record('gym')!.stars} />}
+              <b>Klostersalen</b>
+              {record(`hall:${hallClass}`) && <Stars n={record(`hall:${hallClass}`)!.stars} />}
             </div>
-            <small>De nye målene i meter: ganger på 3, 5 og 6 m, rom på 8, 12, 16×20 og 16×18 m, 5 m høye vegger. Prøv WoW-kameraet og styringen.</small>
-            <button className="go" onClick={() => onRaid({ mode: 'raid', castle: GYM_CASTLE, title: 'Testbanen', returnTo: 'home', recordKey: 'gym' })}>
+            <small>Ny! Sal på 45 × 75 m med ny bevegelse og kamp. Du får en ferdig helt på nivå 30. Trekk én gruppe om gangen, brems dem og hold avstand. Velg klasse:</small>
+            <div className="boss-pick">
+              {CLASS_IDS.map((id) => (
+                <button key={id} className={hallClass === id ? 'selected' : ''} onClick={() => setHallClass(id)}>
+                  {CLASSES[id].name}
+                </button>
+              ))}
+            </div>
+            <button
+              className="go"
+              onClick={() => onRaid({ mode: 'raid', castle: HALL_CASTLE, title: `Klostersalen · ${CLASSES[hallClass].name}`, returnTo: 'home', recordKey: `hall:${hallClass}`, loadouts: [practiceLoadout(hallClass)], timeLimitSeconds: 600 })}
+            >
               Gå inn
             </button>
           </div>

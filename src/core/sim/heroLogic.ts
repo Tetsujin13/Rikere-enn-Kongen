@@ -1,7 +1,7 @@
 // The hero's tick: timers, potion, dash, movement, then combat (targets,
 // auto-attack, spells; see combat.ts).
 
-import { DASH, HERO_RADIUS, POTIONS } from '../content';
+import { HERO_RADIUS, POTIONS } from '../content';
 import { RULES, TICK_SECONDS, ticks } from '../rules';
 import { startSwap, stepCombat } from './combat';
 import { moveBody } from './geometry';
@@ -36,7 +36,7 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
   }
 
   // Out of combat, like WoW: after 6 seconds without fighting, health comes back quickly.
-  if (h.hp < h.maxHp && sim.tick - Math.max(h.lastCombatTick, h.lastHurtTick) > ticks(6) && !sim.monsters.some((m) => m.aware && m.mode !== 'dead' && m.mode !== 'dormant' && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < 100)) {
+  if (h.hp < h.maxHp && sim.tick - Math.max(h.lastCombatTick, h.lastHurtTick) > ticks(6) && !sim.monsters.some((m) => m.aware && m.mode !== 'dead' && m.mode !== 'dormant' && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < sim.distances.calm ** 2)) {
     h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.04 * TICK_SECONDS);
   }
 
@@ -62,10 +62,20 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
   if (alen > 0) {
     h.fx = input.aimX / alen;
     h.fy = input.aimY / alen;
-  } else if (mlen > 0.1) {
+  } else if (mlen > 0.1 && !sim.wow) {
     const flen = Math.sqrt(mx * mx + my * my);
     h.fx = mx / flen;
     h.fy = my / flen;
+  }
+
+  // Where the player steers (for Blink): the way you walk, else the way you look.
+  if (mlen > 0.1) {
+    const l = Math.sqrt(mx * mx + my * my);
+    h.headX = mx / l;
+    h.headY = my / l;
+  } else {
+    h.headX = h.fx;
+    h.headY = h.fy;
   }
 
   // Dual spec swap: a short cast, out of combat only.
@@ -80,18 +90,18 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
     const dlen = Math.sqrt(dx * dx + dy * dy);
     h.dashX = dx / dlen;
     h.dashY = dy / dlen;
-    h.dashTicks = ticks(DASH.duration);
+    h.dashTicks = ticks(sim.distances.dashSeconds);
     h.dashCooldown = ticks(stats.dashCooldown);
-    h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(DASH.duration));
+    h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(sim.distances.dashSeconds));
     events.push({ type: 'dash' });
   }
 
   if (h.dashTicks > 0) {
     h.dashTicks--;
-    const step = DASH.distance / ticks(DASH.duration);
+    const step = sim.distances.dash / ticks(sim.distances.dashSeconds);
     moveBody(sim.grid, h, h.dashX * step, h.dashY * step, HERO_RADIUS);
     moved = true;
-  } else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > 0.05) {
+  } else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > (sim.wow ? 0.008 : 0.05)) {
     let speed = sim.heroSpeed();
     if (h.slowTicks > 0) speed *= 0.5;
     const step = speed * TICK_SECONDS;

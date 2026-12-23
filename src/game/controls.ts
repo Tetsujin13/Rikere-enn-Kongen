@@ -13,6 +13,7 @@
 import { MONSTERS } from '../core/content';
 import { encodeTarget, nearestEnemy, targetableTrap } from '../core/sim/combat';
 import { makeInput, type TickInput } from '../core/sim/input';
+import { TICK_SECONDS } from '../core/rules';
 import type { RaidSim } from '../core/sim/raidSim';
 import type { TargetRef } from '../core/sim/state';
 
@@ -31,13 +32,34 @@ export interface AimSource {
   };
   /** A little hop (just for show; the simulation has no jumping). */
   jump?(): void;
+  /** The enemy (or breakable trap) drawn under a point on the screen. */
+  pickTarget?(clientX: number, clientY: number): TargetRef | null;
+  /** An ability key went down: show it at once, before the simulation's next step. */
+  anticipate?(slot: number): void;
 }
 
-/** WoW turning speed with A/D (radians per tick at 20 Hz: 180° a second). */
-const TURN_PER_TICK = Math.PI / 20;
+/** What the player asks for right now, read every frame (see RaidRenderer.render). */
+export interface LiveMove {
+  /** Direction on the map times 0–1 (backwards is slower). */
+  x: number;
+  y: number;
+  /** Which way the hero looks. */
+  heading: number;
+  /** Steps relative to the heading: forward 1 / back −1, right 1 / left −1. */
+  fwd: number;
+  side: number;
+  turning: boolean;
+  /** Steps taken since the last simulation tick, in seconds of running (so nothing is lost between ticks). */
+  aheadX: number;
+  aheadY: number;
+}
+
+/** WoW turning speed with A/D: 180° a second. */
+const TURN_SPEED = Math.PI;
 
 /** How far Tab looks for targets. */
 const TAB_RANGE = 16;
+const TAB_RANGE_WOW = 40;
 
 export class Controls {
   private keys = new Set<string>();
@@ -47,6 +69,10 @@ export class Controls {
   private dashLatched = false;
   private skillLatched = false;
   private abilityLatched = 0;
+  /** An ability key held down keeps asking for it, like WoW's press-and-hold casting. */
+  private abilityHeld = 0;
+  private heldKey = '';
+  private live: LiveMove = { x: 0, y: 0, heading: 0, fwd: 0, side: 0, turning: false, aheadX: 0, aheadY: 0 };
   private swapLatched = false;
   private potionLatched = false;
   private tabLatched = false;
@@ -68,6 +94,7 @@ export class Controls {
     this.listen(window, 'keyup', (e) => this.onKey(e as KeyboardEvent, false));
     this.listen(window, 'blur', () => {
       this.keys.clear();
+      this.abilityHeld = 0;
     });
     this.listen(canvas, 'mousemove', (e) => {
       const m = e as MouseEvent;
@@ -83,7 +110,8 @@ export class Controls {
       // Like WoW: a left click only selects, a right click on an enemy attacks it.
       this.clickLatched = { x: m.clientX, y: m.clientY, attack: m.button === 2 };
     });
-    this.listen(canvas, 'contextmenu', (e) => e.preventDefault());
+    // No menu if the right button is let go over a bar or button after steering.
+    this.listen(window, 'contextmenu', (e) => e.preventDefault());
     this.setupTouch();
   }
 
@@ -91,22 +119,29 @@ export class Controls {
     return this.usingTouch;
   }
 
-  /** Called once per simulation tick. */
-  sample(sim: RaidSim): TickInput {
-    let mx = 0;
-    let my = 0;
+  /**
+   * Called every frame: turns the hero and the camera, and works out where the
+   * player wants to go. Turning here (not once per simulation tick) is what
+   * makes steering as smooth as the screen.
+   */
+  frame(dt: number): LiveMove {
     const k = (c: string) => this.keys.has(c);
     const cam = this.aim.cameraControl;
     if (this.heading === null) this.heading = cam?.yaw ?? 0;
+    const live = this.live;
+    live.turning = false;
     if (this.stick.active) {
       // Tablet: walk where the stick points (relative to the camera) and face that way.
       let sx = this.stick.x;
       let sy = this.stick.y;
       if (this.aim.moveToWorld) ({ x: sx, y: sy } = this.aim.moveToWorld(sx, sy));
-      mx = sx;
-      my = sy;
-      if (Math.hypot(sx, sy) > 0.2) this.heading = Math.atan2(-sx, -sy);
-      cam?.follow(this.heading, Math.hypot(sx, sy) > 0.2, 1 / 20);
+      const on = Math.hypot(sx, sy) > 0.2;
+      if (on) this.heading = Math.atan2(-sx, -sy);
+      live.x = sx;
+      live.y = sy;
+      live.fwd = on ? 1 : 0;
+      live.side = 0;
+      cam?.follow(this.heading, on, dt);
     } else {
       // W/S along the heading, A/D turn (strafe with the right mouse), Q/E strafe.
       if (cam?.rightHeld) this.heading = cam.yaw;
@@ -125,26 +160,58 @@ export class Controls {
         if (left) side -= 1;
         if (right) side += 1;
       } else {
-        if (left) this.heading += TURN_PER_TICK;
-        if (right) this.heading -= TURN_PER_TICK;
+        if (left) this.heading += TURN_SPEED * dt;
+        if (right) this.heading -= TURN_SPEED * dt;
+        live.turning = left !== right;
       }
+      side = Math.max(-1, Math.min(1, side));
       // Forward for heading h is (−sin h, −cos h) on the map; right is (cos h, −sin h).
       const sn = Math.sin(this.heading);
       const cs = Math.cos(this.heading);
-      mx = -sn * fwd + cs * side;
-      my = -cs * fwd - sn * side;
+      const len = Math.hypot(fwd, side) || 1;
       // Walking backwards is slower, as in WoW.
-      if (fwd < 0 && side === 0) {
-        mx *= 0.6;
-        my *= 0.6;
-      }
-      cam?.follow(this.heading, fwd !== 0 || side !== 0 || left || right, 1 / 20);
+      const pace = (fwd < 0 ? 0.64 : 1) / len;
+      live.x = (-sn * fwd + cs * side) * pace;
+      live.y = (-cs * fwd - sn * side) * pace;
+      live.fwd = fwd;
+      live.side = side;
+      cam?.follow(this.heading, fwd !== 0 || side !== 0 || left || right, dt);
     }
+    live.heading = this.heading;
+    live.aheadX += live.x * dt;
+    live.aheadY += live.y * dt;
+    return live;
+  }
+
+  /**
+   * Called once per simulation tick. The tick gets exactly the running done
+   * since the last one: let go halfway through and the hero moves half a step,
+   * so the simulation always lands where the picture already is.
+   * @param rest seconds of this frame that belong to the next tick
+   */
+  sample(sim: RaidSim, rest = 0): TickInput {
+    const live = this.live;
+    let mx = (live.aheadX - live.x * rest) / TICK_SECONDS;
+    let my = (live.aheadY - live.y * rest) / TICK_SECONDS;
+    const len = Math.hypot(mx, my);
+    if (len > 1) {
+      mx /= len;
+      my /= len;
+    }
+    live.aheadX -= mx * TICK_SECONDS;
+    live.aheadY -= my * TICK_SECONDS;
+    // Rounding must not pile up into a debt of steps.
+    const debt = Math.hypot(live.aheadX, live.aheadY);
+    if (debt > 0.1) {
+      live.aheadX *= 0.1 / debt;
+      live.aheadY *= 0.1 / debt;
+    }
+    if (this.heading === null) this.heading = this.aim.cameraControl?.yaw ?? 0;
     let attack = this.attackLatched || this.touchAttack;
     const dash = this.dashLatched;
     const skill = this.skillLatched;
     const potion = this.potionLatched;
-    const ability = this.abilityLatched;
+    const ability = this.abilityLatched || this.abilityHeld;
     const swap = this.swapLatched;
     let target = 0;
     if (this.clearLatched) target = 255;
@@ -153,8 +220,12 @@ export class Controls {
       if (next) target = encodeTarget(next);
     }
     if (this.clickLatched) {
-      const p = this.aim.screenToWorld(this.clickLatched.x, this.clickLatched.y);
-      const picked = p ? this.pickAt(sim, p.x, p.y) : null;
+      // What you see under the cursor; failing that, whatever stands nearest that spot on the floor.
+      let picked = this.aim.pickTarget?.(this.clickLatched.x, this.clickLatched.y) ?? null;
+      if (!picked) {
+        const p = this.aim.screenToWorld(this.clickLatched.x, this.clickLatched.y);
+        picked = p ? this.pickAt(sim, p.x, p.y) : null;
+      }
       if (picked) {
         target = encodeTarget(picked);
         if (this.clickLatched.attack && picked.kind === 'monster') attack = true;
@@ -163,7 +234,7 @@ export class Controls {
     }
     // A spell with nothing selected: take the nearest enemy (like WoW's auto-target).
     if ((ability > 0 || skill) && !sim.hero.target && target === 0) {
-      const near = nearestEnemy(sim, 10);
+      const near = nearestEnemy(sim, sim.wow ? 30 : 10);
       if (near) target = encodeTarget(near);
     }
     this.attackLatched = false;
@@ -187,7 +258,7 @@ export class Controls {
     const fx = -Math.sin(this.heading ?? 0);
     const fy = -Math.cos(this.heading ?? 0);
     const list = sim.monsters
-      .filter((m) => m.mode !== 'dead' && !m.reserve && m.mode !== 'dormant' && Math.hypot(m.x - h.x, m.y - h.y) <= TAB_RANGE + MONSTERS[m.type].radius)
+      .filter((m) => m.mode !== 'dead' && !m.reserve && m.mode !== 'dormant' && Math.hypot(m.x - h.x, m.y - h.y) <= (sim.wow ? TAB_RANGE_WOW : TAB_RANGE) + MONSTERS[m.type].radius)
       .map((m) => {
         const dx = m.x - h.x;
         const dy = m.y - h.y;
@@ -237,9 +308,19 @@ export class Controls {
     if (down && (e.code === 'KeyR' || e.code === 'KeyH') && !e.repeat) this.potionLatched = true;
     if (down && /^Digit[1-8]$/.test(e.code)) {
       // 1–4, and Shift+1–4 for slots 5–8 (5–8 work too).
-      // Holding a key keeps pressing it (and the engine queues it near the end of the GCD).
-      const n = Number(e.code.slice(5));
-      this.abilityLatched = n <= 4 && e.shiftKey ? n + 4 : n;
+      // Holding the key keeps asking for it (and the engine queues it near the end of the GCD).
+      if (!e.repeat) {
+        const n = Number(e.code.slice(5));
+        this.abilityLatched = this.abilityHeld = n <= 4 && e.shiftKey ? n + 4 : n;
+        this.heldKey = e.code;
+        this.press(this.abilityLatched);
+        this.aim.anticipate?.(this.abilityLatched - 1);
+      }
+      e.preventDefault();
+    }
+    if (!down && e.code === this.heldKey) {
+      this.abilityHeld = 0;
+      this.heldKey = '';
     }
     if (down && !e.repeat && e.code === 'Tab') {
       this.tabLatched = true;
@@ -250,6 +331,14 @@ export class Controls {
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (e.code.startsWith('Arrow')) e.preventDefault();
+  }
+
+  /** Shows the press on the bar at once. */
+  private press(slot: number): void {
+    const el = document.querySelector<HTMLElement>(`.ability-bar [data-slot="${slot}"]`);
+    if (!el) return;
+    el.classList.add('pressed');
+    setTimeout(() => el.classList.remove('pressed'), 110);
   }
 
   private setupTouch(): void {
@@ -270,7 +359,11 @@ export class Controls {
         if (!el) return;
         ev.preventDefault();
         if (el.dataset.swap !== undefined) this.swapLatched = true;
-        else this.abilityLatched = Number(el.dataset.slot);
+        else {
+          this.abilityLatched = Number(el.dataset.slot);
+          this.press(this.abilityLatched);
+          this.aim.anticipate?.(this.abilityLatched - 1);
+        }
       });
     }
     if (!zone || !base || !knob || !attackBtn || !dashBtn || !potionBtn || !controls) return;

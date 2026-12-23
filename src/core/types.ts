@@ -123,8 +123,10 @@ export interface Validation {
 
 /** A floor plan drawn in metres (1 tile = 1 m): open areas, pillars and what stands where. */
 export interface CastleLayout {
+  /** How it looks (default: the plain dungeon kit). */
+  look?: 'monastery';
   /** Rooms and corridors, carved in order. Areas with the same `room` are one room. */
-  areas: { x: number; y: number; w: number; h: number; room: number }[];
+  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height in metres (default 5). */ ceiling?: number }[];
   /** Top-left corner of each 2 × 2 m pillar. */
   pillars?: TilePos[];
   start: TilePos;
@@ -145,7 +147,9 @@ export interface Castle {
   version: number;
   heartLevel: number;
   rooms: RoomInstance[];
-  /** A hand-drawn floor plan in metres (the test course), stamped beside or instead of rooms. */
+  /** 'wow': World of Warcraft distances and running speeds (see wowScale.ts). */
+  scale?: 'wow';
+  /** A hand-drawn floor plan in metres, stamped beside or instead of rooms. */
   layout?: CastleLayout;
   /** null = not live yet. */
   validation: Validation | null;

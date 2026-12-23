@@ -1,7 +1,7 @@
 // Arrows, bolts and fireballs. Projectiles fly over pits and tables, stop at
 // walls and pillars, and hit the first thing in their way.
 
-import { HERO_RADIUS, MONSTERS } from '../content';
+import { HERO_RADIUS } from '../content';
 import { TICK_SECONDS } from '../rules';
 import { landMissile, targetSpot } from './combat';
 import { transparent } from './geometry';
@@ -67,7 +67,7 @@ function fly(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
       if (p.kind === 'trap_arrow') {
         for (const m of sim.monsters) {
           if (m.mode === 'dead' || m.mode === 'dormant') continue;
-          const r = MONSTERS[m.type].radius + PROJECTILE_RADIUS;
+          const r = sim.defs[m.type].radius + PROJECTILE_RADIUS;
           if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 <= r * r) {
             sim.damageMonster(m, p.damage, p.x - p.vx * 0.05, p.y - p.vy * 0.05, events);
             return false;
