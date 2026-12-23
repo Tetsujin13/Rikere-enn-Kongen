@@ -31,6 +31,8 @@ export interface AddOptions {
   turn?: boolean;
   /** Skips the darkening near floors and corners. */
   clean?: boolean;
+  /** Light bounced up to high ceilings, which no lamp reaches. */
+  lift?: number;
 }
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -193,6 +195,7 @@ export class Kit {
     for (let i = 0; i < pos.count; i++) col.set([c.r, c.g, c.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.userData.clean = !!o.clean;
+    g.userData.lift = o.lift ?? 0;
     const lot = this.lots.get(surface) ?? [];
     lot.push(g);
     this.lots.set(surface, lot);
@@ -242,6 +245,7 @@ function bake(g: THREE.BufferGeometry, cells: Map<number, Lamp[]>, key: (x: numb
   const out = new Float32Array(pos.count * 3);
   const seen = new Map<string, number>();
   const clean = !!g.userData.clean;
+  const lift = g.userData.lift as number;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
@@ -255,7 +259,7 @@ function bake(g: THREE.BufferGeometry, cells: Map<number, Lamp[]>, key: (x: numb
     }
     seen.set(id, i);
     const px = x + nx * 0.3, pz = z + nz * 0.3;
-    let r = 0, gr = 0, b = 0;
+    let r = lift, gr = lift * 0.95, b = lift * 0.95;
     for (const l of cells.get(key(Math.floor(x / 8), Math.floor(z / 8))) ?? []) {
       const dx = l.x - x, dy = l.y - y, dz = l.z - z;
       const d2 = dx * dx + dy * dy + dz * dz;
@@ -265,7 +269,7 @@ function bake(g: THREE.BufferGeometry, cells: Map<number, Lamp[]>, key: (x: numb
       const lit = Math.max(0, (face + 0.35) / 1.35);
       if (lit <= 0) continue;
       const fade = 1 - d2 / (l.range * l.range);
-      let k = (l.power * lit * fade * fade * 5) / (3 + d2 * 0.35);
+      let k = (l.power * lit * fade * fade * 3.9) / (3.6 + d2 * 0.33);
       if (k < 0.004) continue;
       if (!ctx.clear(l.x, l.z, px, pz)) k *= 0.16;
       r += l.color.r * k;

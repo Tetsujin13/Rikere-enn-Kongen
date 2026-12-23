@@ -78,7 +78,7 @@ const klokketaarnet = new Plan()
   .prop('fakkel', 104, 54)
   .prop('statue', 114, 34)
   .prop('statue', 114, 41)
-  .done('klokketaarnet', 'Klokketårnet', 'solkloster', [28, 138], [124, 38]);
+  .done('klokketaarnet', 'Klokketårnet', 'solkloster', [28, 134], [124, 38]);
 
 /** Down one hill and up another, round a lake of crystal. */
 const kruttgangen = new Plan()

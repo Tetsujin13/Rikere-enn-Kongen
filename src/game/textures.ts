@@ -3,13 +3,13 @@
 import * as THREE from 'three';
 
 const NAMES = [
-  'sol_wall', 'sol_trim', 'sol_floor', 'sol_vault', 'sol_banner', 'sol_carpet', 'sol_glass',
+  'sol_wall', 'sol_stone', 'sol_trim', 'sol_floor', 'sol_vault', 'sol_banner', 'sol_carpet', 'sol_glass',
   'gruve_wall', 'gruve_floor', 'gruve_banner', 'gruve_carpet',
-  'krypt_wall', 'krypt_trim', 'krypt_floor', 'krypt_vault', 'krypt_banner', 'krypt_carpet',
+  'krypt_wall', 'krypt_stone', 'krypt_trim', 'krypt_floor', 'krypt_vault', 'krypt_banner', 'krypt_carpet',
   'planks', 'm_cloth', 'm_metal', 'm_hide',
 ] as const;
 export type PaintName = (typeof NAMES)[number];
-const WITH_NORMALS = new Set<string>(['sol_wall', 'sol_trim', 'sol_floor', 'sol_vault', 'gruve_wall', 'gruve_floor', 'krypt_wall', 'krypt_trim', 'krypt_floor', 'krypt_vault', 'planks', 'm_cloth', 'm_metal', 'm_hide']);
+const WITH_NORMALS = new Set<string>(['sol_stone', 'krypt_stone', 'sol_wall', 'sol_trim', 'sol_floor', 'sol_vault', 'gruve_wall', 'gruve_floor', 'krypt_wall', 'krypt_trim', 'krypt_floor', 'krypt_vault', 'planks', 'm_cloth', 'm_metal', 'm_hide']);
 
 const loaded = new Map<string, THREE.Texture>();
 

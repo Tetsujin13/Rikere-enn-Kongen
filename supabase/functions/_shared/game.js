@@ -404,6 +404,105 @@ function isBossRoom(id) {
 	return !!ROOM_TEMPLATES[id]?.boss;
 }
 var ROOM_TEMPLATES = Object.fromEntries(LIST.map((t) => [t.id, t]));
+// src/core/dungeon/height.ts
+/** Height of an area's floor at a point (its slope carried on past the ends is cut off). */
+function areaHeight(a, x, y) {
+	const base = a.floor ?? 0;
+	if (!a.rise) return base;
+	const t = a.up === "E" ? (x - a.x) / a.w : a.up === "W" ? 1 - (x - a.x) / a.w : a.up === "S" ? (y - a.y) / a.h : 1 - (y - a.y) / a.h;
+	return base + a.rise * Math.max(0, Math.min(1, t));
+}
+/** Which area owns each tile (later areas lie on top), -1 for rock. */
+function areaGrid(layout, width, height) {
+	const own = new Int16Array(width * height).fill(-1);
+	layout.areas.forEach((a, i) => {
+		for (let y = Math.max(0, a.y); y < Math.min(height, a.y + a.h); y++) for (let x = Math.max(0, a.x); x < Math.min(width, a.x + a.w); x++) own[y * width + x] = i;
+	});
+	return own;
+}
+var NEIGHBOURS = [
+	{
+		dx: 1,
+		dy: 0
+	},
+	{
+		dx: -1,
+		dy: 0
+	},
+	{
+		dx: 0,
+		dy: 1
+	},
+	{
+		dx: 0,
+		dy: -1
+	}
+];
+/** Tiles that get a railing: the high side of every drop. */
+function railingTiles(layout, width, height) {
+	if (!layout.areas.some((a) => a.floor || a.rise)) return [];
+	const own = areaGrid(layout, width, height);
+	const out = [];
+	for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+		const a = own[y * width + x];
+		if (a < 0) continue;
+		for (const { dx, dy } of NEIGHBOURS) {
+			const b = own[(y + dy) * width + x + dx];
+			if (b < 0 || b === a) continue;
+			const ex = x + .5 + dx * .5;
+			const ey = y + .5 + dy * .5;
+			if (areaHeight(layout.areas[a], ex, ey) - areaHeight(layout.areas[b], ex, ey) > .7) {
+				out.push(y * width + x);
+				break;
+			}
+		}
+	}
+	return out;
+}
+/** Decoration the builder can place. `solid` things block the way. */
+var DECOR = {
+	kasser: {
+		name: "Kasser",
+		solid: true
+	},
+	toenner: {
+		name: "Tønner",
+		solid: true
+	},
+	fakkel: {
+		name: "Bål",
+		solid: true
+	},
+	statue: {
+		name: "Statue",
+		solid: true
+	},
+	benk: {
+		name: "Benk",
+		solid: true
+	},
+	bord: {
+		name: "Bord",
+		solid: true
+	},
+	krystall: {
+		name: "Krystall",
+		solid: true
+	},
+	kiste: {
+		name: "Gravkiste",
+		solid: true
+	},
+	bein: {
+		name: "Knokler",
+		solid: false
+	},
+	teppe: {
+		name: "Teppe",
+		solid: false
+	}
+};
+Object.keys(DECOR);
 // src/core/types.ts
 /** Floors of a castle: the cellar, the castle floor and the tower. */
 var FLOORS = [
@@ -833,6 +932,11 @@ function buildCastleMap(input, opts = {}) {
 			y: L.vault.y + .5
 		};
 		tiles[idx(x0 + L.vault.x, L.vault.y)] = 3;
+		for (const i of railingTiles(L, MAP_TILES, MAP_TILES)) {
+			const t = idx(x0 + i % MAP_TILES, Math.floor(i / MAP_TILES));
+			if (tiles[t] === 0) tiles[t] = 5;
+		}
+		for (const p of L.decor ?? []) if (DECOR[p.piece]?.solid && tiles[idx(x0 + p.tile.x, p.tile.y)] === 0) tiles[idx(x0 + p.tile.x, p.tile.y)] = 5;
 		for (const pl of L.placements) {
 			const wx = x0 + pl.tile.x;
 			const wy = pl.tile.y;
@@ -848,7 +952,10 @@ function buildCastleMap(input, opts = {}) {
 				pos: {
 					x: wx + .5,
 					y: wy + .5
-				}
+				},
+				...pl.skin ? { skin: pl.skin } : {},
+				...pl.aggro !== void 0 ? { aggro: pl.aggro } : {},
+				...pl.group ? { group: pl.group } : {}
 			});
 			else traps.push({
 				placementId: pl.id,
@@ -857,7 +964,8 @@ function buildCastleMap(input, opts = {}) {
 					x: wx,
 					y: wy
 				},
-				dir: SIDE_STEP.E
+				dir: SIDE_STEP[rotateSide("E", pl.rotation ?? 0)],
+				...pl.hidden ? { hidden: true } : {}
 			});
 		}
 	}
@@ -8739,7 +8847,7 @@ var MAGE = {
 		},
 		{
 			id: "m_frostbolt",
-			name: "Frostbolt",
+			name: "Frostspyd",
 			level: 4,
 			icon: "❄️",
 			cost: { mana: .06 },
@@ -8762,7 +8870,7 @@ var MAGE = {
 		},
 		{
 			id: "m_nova",
-			name: "Frostnova",
+			name: "Frostring",
 			level: 2,
 			icon: "🧊",
 			cost: { mana: .06 },
@@ -8779,7 +8887,7 @@ var MAGE = {
 		},
 		{
 			id: "m_blink",
-			name: "Blink",
+			name: "Lynsteg",
 			level: 8,
 			icon: "💫",
 			cost: { mana: .03 },
@@ -8869,7 +8977,7 @@ var MAGE = {
 			cooldown: 120,
 			range: "self",
 			effects: [summon(ALLIES.mirror, 20, 3)],
-			description: "Tre kopier av deg skyter frostbolter. Ingen av dem rydder rommet sitt."
+			description: "Tre kopier av deg skyter frostspyder. Ingen av dem rydder rommet sitt."
 		},
 		{
 			id: "m_ice_block",
@@ -8962,7 +9070,7 @@ var MAGE = {
 			cooldown: 60,
 			range: "self",
 			effects: [summon(ALLIES.waterElemental, 45)],
-			description: "En vennlig vannklump som skyter frostbolter i 45 sekunder."
+			description: "En vennlig vannklump som skyter frostspyder i 45 sekunder."
 		},
 		{
 			id: "m_frozen_orb",
@@ -13100,10 +13208,10 @@ var MAGE_TREES = [
 			1,
 			5,
 			"mfr_frostbolt",
-			"Bedre frostbolt",
+			"Bedre frostspyd",
 			"❄️",
 			boost("m_frostbolt", { cast: .03 }),
-			"Frostbolt går fortere."
+			"Frostspyd går fortere."
 		],
 		[
 			1,
@@ -13130,10 +13238,10 @@ var MAGE_TREES = [
 			2,
 			2,
 			"mfr_nova",
-			"Bedre frostnova",
+			"Bedre frostring",
 			"❄️",
 			boost("m_nova", { cooldown: .15 }),
-			"Frostnova er klar oftere."
+			"Frostring er klar oftere."
 		],
 		[
 			2,
@@ -13143,7 +13251,7 @@ var MAGE_TREES = [
 			"Permafrost",
 			"🏔️",
 			boost(["m_frostbolt", "m_blizzard"], { damage: .06 }),
-			"Frostbolt og Snøstorm gjør mer skade."
+			"Frostspyd og Snøstorm gjør mer skade."
 		],
 		[
 			3,
@@ -13204,7 +13312,7 @@ var MAGE_TREES = [
 			"Vannelementar",
 			"💧",
 			grant("m_water_elemental"),
-			"Lærer deg Vannelementar: en vennlig vannklump som skyter frostbolter."
+			"Lærer deg Vannelementar: en vennlig vannklump som skyter frostspyder."
 		],
 		[
 			5,
@@ -13244,7 +13352,7 @@ var MAGE_TREES = [
 				k: "reset",
 				spell: "m_frostbolt"
 			}),
-			"Trolldom kan gjøre Frostbolt klar med en gang."
+			"Trolldom kan gjøre Frostspyd klar med en gang."
 		],
 		[
 			7,
@@ -18080,6 +18188,147 @@ function rollDrops(seed, f, level) {
 	}
 	return items;
 }
+// src/core/mobs.ts
+var MOBS = {
+	novise: {
+		name: "Klokkenovise",
+		blurb: "Rask og ivrig nærkjemper. Farlig i flokk.",
+		type: "snotling",
+		faction: "solkloster"
+	},
+	klostervakt: {
+		name: "Klostervakt",
+		blurb: "Skjold foran: angrip bakfra.",
+		type: "shield_guard",
+		faction: "solkloster"
+	},
+	lysskytter: {
+		name: "Lysskytter",
+		blurb: "Skyter piler på lang avstand.",
+		type: "skeleton_archer",
+		faction: "solkloster"
+	},
+	korleder: {
+		name: "Korleder",
+		blurb: "Synger liv i de andre. Ta henne først.",
+		type: "shaman",
+		faction: "solkloster"
+	},
+	fakkelmunk: {
+		name: "Fakkelmunk",
+		blurb: "Kaster ild dit du står.",
+		type: "fire_imp",
+		faction: "solkloster"
+	},
+	klokkeloefter: {
+		name: "Klokkeløfter",
+		blurb: "Kjempe med klokkehammer. Treg, men hard.",
+		type: "troll",
+		faction: "solkloster"
+	},
+	abbed: {
+		name: "Abbed Malmklang",
+		blurb: "Boss: skjelv, storm og hammerslag.",
+		type: "troll_chieftain",
+		faction: "solkloster",
+		boss: true
+	},
+	hakkefant: {
+		name: "Hakkefant",
+		blurb: "Liten gruvearbeider med hakke. Kommer i flokk.",
+		type: "snotling",
+		faction: "gruve"
+	},
+	gruvevakt: {
+		name: "Gruvevakt",
+		blurb: "Bærer en vogndør som skjold.",
+		type: "shield_guard",
+		faction: "gruve"
+	},
+	boltskytter: {
+		name: "Boltskytter",
+		blurb: "Armbrøst på lang avstand.",
+		type: "skeleton_archer",
+		faction: "gruve"
+	},
+	lampekone: {
+		name: "Lampekone",
+		blurb: "Lyset hennes leger de andre.",
+		type: "shaman",
+		faction: "gruve"
+	},
+	kruttkaster: {
+		name: "Kruttkaster",
+		blurb: "Kaster krutt med kort lunte.",
+		type: "fire_imp",
+		faction: "gruve"
+	},
+	sprengbille: {
+		name: "Sprengbille",
+		blurb: "Raskere enn deg. Eksploderer.",
+		type: "bomb_beetle",
+		faction: "gruve"
+	},
+	malmknuser: {
+		name: "Malmknuser",
+		blurb: "Stein på skuldrene og null tålmodighet.",
+		type: "troll",
+		faction: "gruve"
+	},
+	storformann: {
+		name: "Storformann Knusk",
+		blurb: "Boss: roper på arbeiderne sine.",
+		type: "snot_king",
+		faction: "gruve",
+		boss: true
+	},
+	gravgast: {
+		name: "Gravgast",
+		blurb: "Krumbøyd og sulten. Kommer i flokk.",
+		type: "snotling",
+		faction: "krypt"
+	},
+	beinvakt: {
+		name: "Beinvakt",
+		blurb: "Skjelett med tårnskjold.",
+		type: "shield_guard",
+		faction: "krypt"
+	},
+	beinskytter: {
+		name: "Beinskytter",
+		blurb: "Skjelett med bue.",
+		type: "skeleton_archer",
+		faction: "krypt"
+	},
+	likprest: {
+		name: "Likprest",
+		blurb: "Lapper sammen de døde.",
+		type: "shaman",
+		faction: "krypt"
+	},
+	askeaand: {
+		name: "Askeånd",
+		blurb: "Svever og kaster kald ild.",
+		type: "fire_imp",
+		faction: "krypt"
+	},
+	likkoloss: {
+		name: "Likkoloss",
+		blurb: "Sydd sammen av flere. Slår deg overende.",
+		type: "troll",
+		faction: "krypt"
+	},
+	askedronning: {
+		name: "Askedronningen",
+		blurb: "Boss: ildregn, og borte når du kommer nær.",
+		type: "fire_witch",
+		faction: "krypt",
+		boss: true
+	}
+};
+var MOB_IDS = Object.keys(MOBS);
+/** Everyone in the catalogue, with the optional fields readable. */
+var mobDef = (id) => MOBS[id];
 // src/core/sim/heroLogic.ts
 function stepHero(sim, input, events) {
 	const h = sim.hero;
@@ -18224,6 +18473,15 @@ function bossTick(sim, m, def, b, dist, events) {
 		}
 		return;
 	}
+	if (sim.wow && m.restTicks === void 0) m.restTicks = ticks(PACE.first);
+	if (m.restTicks) m.restTicks--;
+	if (m.mode === "windup" && m.pattern < 0) {
+		if (--m.modeTicks > 0) return;
+		basicAttack(sim, m, def, b, dist, events);
+		m.mode = "recover";
+		m.modeTicks = ticks(.25);
+		return;
+	}
 	if (m.mode === "windup") {
 		if (--m.modeTicks <= 0) {
 			const p = b.patterns[m.pattern];
@@ -18242,9 +18500,15 @@ function bossTick(sim, m, def, b, dist, events) {
 	}
 	if (h.dead) return;
 	const gap = dist - def.radius - HERO_RADIUS;
-	for (let i = 0; i < b.patterns.length; i++) {
+	const order = b.patterns.map((_, i) => i);
+	if (sim.wow) order.sort((x, y) => (m.usedAt?.[x] ?? -1) - (m.usedAt?.[y] ?? -1) || x - y);
+	for (const i of sim.wow && m.restTicks ? [] : order) {
 		const p = b.patterns[i];
 		if (m.cooldowns[i] > 0 || !ready(sim, m, p, dist, gap)) continue;
+		if (sim.wow) {
+			m.restTicks = ticks((m.enraged ? PACE.angry : PACE.calm) + ("windup" in p ? p.windup : 0));
+			m.usedAt = b.patterns.map((_, k) => k === i ? sim.tick : m.usedAt?.[k] ?? -1);
+		}
 		m.pattern = i;
 		m.cooldowns[i] = ticks(p.cooldown * (m.enraged ? b.enrageCooldownFactor : 1));
 		m.aimX = h.x;
@@ -18272,10 +18536,58 @@ function bossTick(sim, m, def, b, dist, events) {
 		});
 		return;
 	}
+	if (sim.wow && m.attackCooldown === 0 && (b.keepDistance > 0 ? dist <= 28 && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y) : gap <= SWING_REACH)) {
+		m.pattern = -1;
+		m.mode = "windup";
+		m.modeTicks = ticks(.45);
+		m.attackCooldown = ticks(PACE.swing);
+		events.push({
+			type: "monsterWindup",
+			id: m.id
+		});
+		return;
+	}
 	if (b.keepDistance > 0) {
 		if (dist < b.keepDistance - .5) retreat(sim, m, def);
 		else if (dist > b.keepDistance + 3 || !hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) approach(sim, m, def);
 	} else if (gap > .5) approach(sim, m, def);
+}
+/** Seconds: before the first special, between specials (calm, then below half health), and between ordinary blows. */
+var PACE = {
+	first: 6,
+	calm: 9,
+	angry: 6.5,
+	swing: 2.4
+};
+var SWING_REACH = 2;
+function basicAttack(sim, m, def, b, dist, events) {
+	const h = sim.hero;
+	if (h.dead) return;
+	if (b.keepDistance <= 0) {
+		if (dist - def.radius - .35 <= 2.6) sim.monsterSwing(m, events, .65);
+		return;
+	}
+	const dx = (h.x - m.x) / (dist || 1);
+	const dy = (h.y - m.y) / (dist || 1);
+	const speed = 18;
+	sim.spawnProjectile({
+		kind: "bolt",
+		fromHero: false,
+		x: m.x + dx * .6,
+		y: m.y + dy * .6,
+		vx: dx * speed,
+		vy: dy * speed,
+		damage: sim.monsterDamage(m) * .7,
+		ticksLeft: ticks(30 / speed),
+		tx: h.x,
+		ty: h.y,
+		blastRadius: 0
+	});
+	events.push({
+		type: "shot",
+		from: "monster",
+		id: m.id
+	});
 }
 function ready(sim, m, p, dist, gap) {
 	const h = sim.hero;
@@ -18462,7 +18774,7 @@ function stepMonster(sim, m, events) {
 	}
 	if (!m.aware) {
 		if (m.boss && sim.map.bossRoom >= 0) return;
-		const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
+		const range = m.asleep ? RULES.sleepingAggroRange : m.aggro ?? def.aggroRange;
 		if (m.boss && !sim.wow && sim.heroInRoom(m.homeRoom) || !h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) sim.alert(m, events);
 		return;
 	}
@@ -18826,6 +19138,7 @@ function initTrap(sim, spawn, id) {
 		wheelMin: 0,
 		wheelMax: 0,
 		flameTiles: [],
+		...spawn.hidden ? { hidden: true } : {},
 		lastHit: new Int32Array(sim.monsters.length + sim.heroes.length).fill(-1e3)
 	};
 	const w = sim.map.width;
@@ -19189,6 +19502,8 @@ var SPEEDS = {
 	snot_king: 5.8,
 	fire_witch: 5.6
 };
+/** A special comes back after this many seconds at the earliest (bossLogic also keeps a pause between any two). */
+var LONG_COOLDOWN = 15;
 function scaleBehaviour(b) {
 	switch (b.kind) {
 		case "melee":
@@ -19231,7 +19546,10 @@ function scaleBehaviour(b) {
 		case "boss": return {
 			...b,
 			keepDistance: b.keepDistance * 2.8,
-			patterns: b.patterns.map(scalePattern).map(patternDamage)
+			patterns: b.patterns.map(scalePattern).map(patternDamage).map((p) => ({
+				...p,
+				cooldown: Math.max(p.cooldown, LONG_COOLDOWN)
+			}))
 		};
 	}
 }
@@ -19465,7 +19783,12 @@ var RaidSim = class {
 				targetHero: 0
 			};
 		};
-		this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
+		this.monsters = this.map.monsters.map((m, i) => ({
+			...newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room),
+			...m.skin ? { skin: m.skin } : {},
+			...m.aggro !== void 0 ? { aggro: m.aggro } : {},
+			...m.group ? { group: m.group } : {}
+		}));
 		for (const boss of [...this.monsters]) {
 			const b = this.defs[boss.type].behaviour;
 			if (b.kind !== "boss") continue;
@@ -19476,6 +19799,10 @@ var RaidSim = class {
 					m.mode = "dead";
 					m.hp = 0;
 					m.reserve = true;
+					if (boss.skin) {
+						const own = MOB_IDS.find((k) => mobDef(k).type === p.monster && mobDef(k).faction === mobDef(boss.skin).faction);
+						if (own) m.skin = own;
+					}
 					this.monsters.push(m);
 				}
 			}
@@ -20064,7 +20391,7 @@ var RaidSim = class {
 		events.push({ type: "castPushed" });
 	}
 	/** A monster's normal swing at the hero, through the attack table. True if it landed. */
-	monsterSwing(m, events) {
+	monsterSwing(m, events, factor = 1) {
 		const h = this.hero;
 		const outcome = rollAttack(this.rng, {
 			attackerLevel: this.monsterLevel,
@@ -20084,7 +20411,7 @@ var RaidSim = class {
 			});
 			return false;
 		}
-		let dmg = this.monsterDamage(m);
+		let dmg = this.monsterDamage(m) * factor;
 		if (outcome === "block") {
 			dmg *= 1 - BLOCK_REDUCTION;
 			events.push({
@@ -20158,6 +20485,11 @@ var RaidSim = class {
 		const call = this.defs[m.type].callRange;
 		for (const other of this.monsters) {
 			if (other.aware || other.asleep || other.mode === "dead" || other.mode === "dormant") continue;
+			if (m.group !== void 0 || other.group !== void 0) {
+				if (m.group === other.group) this.alert(other, events);
+				continue;
+			}
+			if (m.aggro !== void 0) continue;
 			const dx = other.x - m.x;
 			const dy = other.y - m.y;
 			if (dx * dx + dy * dy <= call * call && hasLineOfSight(this.grid, m.x, m.y, other.x, other.y)) this.alert(other, events);

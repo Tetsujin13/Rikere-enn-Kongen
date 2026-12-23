@@ -28,7 +28,10 @@ import { recordQuestEvent } from '../meta/quests';
 import type { ActiveQuest } from '../core/quests';
 import { AI_PAID_TRIES } from '../core/economy';
 import type { Dungeon } from '../core/dungeon/dungeon';
+import { DungeonBuilder } from './DungeonBuilder';
 import { EditorScreen } from './EditorScreen';
+import { dungeonPlan } from './PaintedDungeons';
+import { usePortraitRenderer } from '../game/portraits';
 import { HomeScreen, type HomeTab } from './HomeScreen';
 import { ProfileScreen } from './ProfileScreen';
 import { ResultCard, type ServerCheck } from './ResultCard';
@@ -115,6 +118,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   const runner = useRef<RaidRunner | null>(null);
   const preview = useRef<PreviewRunner | null>(null);
 
+  usePortraitRenderer(gl);
   // Connect with saved settings at start.
   useEffect(() => {
     void online.autoConnect();
@@ -345,6 +349,15 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
           onBuild={(d) => setScreen({ kind: 'builder', dungeon: d })}
           onRaid={(p) => void startRaid(p)}
           onProfiles={() => setScreen({ kind: 'profiles' })}
+        />
+      );
+    case 'builder':
+      return (
+        <DungeonBuilder
+          initial={screen.dungeon}
+          onSave={(d) => store.update(profile.id, (p) => ({ ...p, dungeons: [...(p.dungeons ?? []).filter((x) => (x as Dungeon).id !== d.id), d] }))}
+          onTest={(d, cls) => void startRaid({ ...dungeonPlan(d, cls, 'builder'), building: d })}
+          onClose={() => setScreen({ kind: 'home' })}
         />
       );
     case 'editor':

@@ -3,6 +3,7 @@
 // only talks to the objects these functions return.
 // Models face +z ("forward"); the renderer turns them with rotation.y.
 
+import type { MobId } from '../core/mobs';
 import * as THREE from 'three';
 import type { ClassId, MonsterId, TrapId } from '../core/types';
 import { createHeroActor, createMonsterActor, type Actor } from './actors';
@@ -290,8 +291,8 @@ function eyes(root: THREE.Object3D, y: number, z: number, spread: number, size =
   }
 }
 
-export function createMonster(type: MonsterId): MonsterModel {
-  const actor = assets.ready ? createMonsterActor(type) : null;
+export function createMonster(type: MonsterId, skin?: MobId): MonsterModel {
+  const actor = assets.ready ? createMonsterActor(type, skin) : null;
   if (actor) {
     const body = new THREE.Object3D();
     actor.root.add(body);

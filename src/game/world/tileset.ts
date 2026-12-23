@@ -15,6 +15,8 @@ type Area = CastleLayout['areas'][number];
 interface Look {
   wall: Surface;
   trim: Surface;
+  /** Dressed stone without joints. */
+  stone: Surface;
   floor: Surface;
   roof: Surface;
   wallPer: number;
@@ -29,9 +31,9 @@ interface Look {
   sunPower: number;
 }
 const LOOKS: Record<TilesetId, Look> = {
-  solkloster: { wall: 'sol_wall', trim: 'sol_trim', floor: 'sol_floor', roof: 'sol_vault', wallPer: 5, floorPer: 5, fog: 0x4a4258, near: 30, far: 150, sky: 0xb8c4e8, bounce: 0x9a7a5c, hemi: 1.15, sun: 0xffe2b8, sunPower: 1.1 },
-  gruve: { wall: 'gruve_wall', trim: 'planks', floor: 'gruve_floor', roof: 'gruve_wall', wallPer: 7, floorPer: 6, fog: 0x2c2430, near: 22, far: 120, sky: 0x8f9cd0, bounce: 0x6a4a3a, hemi: 0.95, sun: 0xffcf9a, sunPower: 0.7 },
-  krypt: { wall: 'krypt_wall', trim: 'krypt_trim', floor: 'krypt_floor', roof: 'krypt_vault', wallPer: 5, floorPer: 5, fog: 0x1c2a34, near: 20, far: 110, sky: 0x8fa8d8, bounce: 0x4a5a5c, hemi: 1.05, sun: 0xbfd4ff, sunPower: 0.65 },
+  solkloster: { wall: 'sol_wall', trim: 'sol_trim', stone: 'sol_stone', floor: 'sol_floor', roof: 'sol_vault', wallPer: 5, floorPer: 5, fog: 0x4a4258, near: 30, far: 150, sky: 0xc4cdea, bounce: 0xa08a78, hemi: 1.45, sun: 0xffe2b8, sunPower: 1.1 },
+  gruve: { wall: 'gruve_wall', trim: 'planks', stone: 'planks', floor: 'gruve_floor', roof: 'gruve_wall', wallPer: 7, floorPer: 6, fog: 0x3a3040, near: 22, far: 120, sky: 0x9aa8dc, bounce: 0x8a6c5c, hemi: 2.1, sun: 0xffcf9a, sunPower: 1.0 },
+  krypt: { wall: 'krypt_wall', trim: 'krypt_trim', stone: 'krypt_stone', floor: 'krypt_floor', roof: 'krypt_vault', wallPer: 5, floorPer: 5, fog: 0x24323e, near: 20, far: 110, sky: 0x8fa8d8, bounce: 0x6a7484, hemi: 1.95, sun: 0xd8dcff, sunPower: 0.9 },
 };
 
 export interface LevelMood {
@@ -191,11 +193,11 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     const long = Math.max(a.w, a.h), short = Math.min(a.w, a.h), base = a.floor ?? 0, c = a.ceiling ?? 5;
     if (a.rise || short < 12 || covered[i]! < 0.999) return;
     const n = Math.max(1, Math.round(long / 17));
-    if (set !== 'gruve') {
+    if (set !== 'gruve' && c >= 9) {
       for (let j = 0; j < n; j++) {
         const t = ((j + 0.5) / n) * long;
         const x = r.along === 'z' ? a.x + a.w / 2 : a.x + t, z = r.along === 'z' ? a.y + t : a.y + a.h / 2;
-        chandelier(k, set, x, base + Math.min(c * 0.56, 8), z, base + c);
+        chandelier(k, set, x, base + Math.max(5.8, Math.min(c * 0.6, 8.5)), z, base + c);
       }
     }
     if (set === 'solkloster' && long >= 24) {
@@ -245,6 +247,21 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
   group.userData.ceiling = ceiling;
   group.userData.ground = ground;
   group.userData.mood = look satisfies LevelMood;
+  const probe = new THREE.Color();
+  /** Lamp light at a spot, for the people standing there. */
+  group.userData.probe = (x: number, y: number, z: number): THREE.Color => {
+    probe.setRGB(0, 0, 0);
+    for (const l of k.lamps) {
+      const d2 = (l.x - x) ** 2 + (l.y - y) ** 2 + (l.z - z) ** 2;
+      if (d2 > l.range * l.range) continue;
+      const fade = 1 - d2 / (l.range * l.range);
+      const q = ((l.power * fade * fade * 2.6) / (3 + d2 * 0.35)) * (clear(l.x, l.z, x, z) ? 1 : 0.16);
+      probe.r += l.color.r * q;
+      probe.g += l.color.g * q;
+      probe.b += l.color.b * q;
+    }
+    return probe;
+  };
   // The brightest lamps also light the people walking past (see TorchLights).
   group.userData.torches = k.lamps.filter((l) => l.power >= 0.8).map((l) => ({ pos: new THREE.Vector3(l.x, l.y, l.z), flame: null, color: l.color }));
   return group;
@@ -347,7 +364,7 @@ function stairs(k: Kit, look: Look, a: Area): void {
     const at = put(cx, a.floor ?? 0, cz, yaw).multiply(put(0, i * up - 0.3, len / 2 - (i + 0.5) * step));
     for (let s = 0; s < Math.ceil(wide / 2); s++) {
       const w = wide / Math.ceil(wide / 2);
-      k.add(wood ? 'planks' : look.trim, chunk(w, 0.3 + up, step + 0.12, 0.045), { at: at.clone().multiply(put(-wide / 2 + (s + 0.5) * w, 0, 0)), per: wood ? 2 : 5, tint: 0xf0ece6 });
+      k.add(wood ? 'planks' : look.stone, chunk(w, 0.3 + up, step + 0.12, 0.045), { at: at.clone().multiply(put(-wide / 2 + (s + 0.5) * w, 0, 0)), per: wood ? 2 : 5, tint: 0xf0ece6 });
     }
   }
 }
@@ -356,7 +373,7 @@ function railing(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot: 
   const dx = (r.x1 - r.x0) / len, dz = (r.z1 - r.z0) / len;
   const yaw = Math.atan2(-dz, dx);
   const mine = set === 'gruve';
-  const mat = mine ? 'planks' : look.trim;
+  const mat = mine ? 'planks' : look.stone;
   const n = Math.max(1, Math.round(len / 1.2));
   for (let i = 0; i <= n; i++) {
     const t = i / n;
@@ -414,7 +431,7 @@ function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot
       const m = Math.max(1, Math.round(len / 3));
       for (let i = 0; i < m; i++) {
         const s = spot(((i + 0.5) * len) / m, d / 2 - 0.06);
-        k.add(look.trim, chunk(len / m, h, d, 0.05), { at: put(s.x, s.y + y, s.z, yaw), per: 4 });
+        k.add(look.stone, chunk(len / m, h, d, 0.05), { at: put(s.x, s.y + y, s.z, yaw), per: 4 });
       }
     };
     band(0, 0.62, 0.34);
@@ -426,10 +443,10 @@ function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot
     const d = Math.min(len - 0.6, Math.max(0.6, i * step));
     const s = spot(d, 0.1);
     const h = wallTop - 0.5;
-    k.add(look.trim, chunk(1.25, 0.95, 0.66, 0.08), { at: put(s.x, s.y, s.z, yaw), per: 4 });
+    k.add(look.stone, chunk(1.25, 0.95, 0.66, 0.08), { at: put(s.x, s.y, s.z, yaw), per: 4 });
     for (let y = 0.95; y < h - 0.7; y += 1.5) k.add(look.trim, chunk(0.92, Math.min(1.5, h - 0.7 - y), 0.46, 0.05), { at: put(s.x, s.y + y, s.z, yaw), per: 4, tint: 0xeeeaf0 });
-    k.add(look.trim, chunk(1.1, 0.28, 0.6, 0.05), { at: put(s.x, s.y + h - 0.7, s.z, yaw), per: 4 });
-    k.add(look.trim, chunk(1.35, 0.42, 0.8, 0.08), { at: put(s.x, s.y + h - 0.42, s.z, yaw), per: 4 });
+    k.add(look.stone, chunk(1.1, 0.28, 0.6, 0.05), { at: put(s.x, s.y + h - 0.7, s.z, yaw), per: 4 });
+    k.add(look.stone, chunk(1.35, 0.42, 0.8, 0.08), { at: put(s.x, s.y + h - 0.42, s.z, yaw), per: 4 });
     // Lamps on every other pilaster, or on each when the wall is short.
     if (i > 0 && i < n && (n < 4 || i % 2 === 1)) sconce(k, set, spot(d, 0.33, 2.7));
   }
@@ -483,9 +500,9 @@ function window_(k: Kit, look: Look, s: { x: number; y: number; z: number; yaw: 
   const p = g.getAttribute('position'), uv = g.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / w + 0.5, p.getY(i) / h);
   k.add('sol_glass', g, { at: at.clone().multiply(put(0, 0, 0.06)), per: 'keep', tint: 0xf4e8d8 });
-  k.add(look.trim, frame(w, h, 0.36, 0.34, pointed), { at, per: 4 });
-  k.add(look.trim, chunk(w + 1, 0.28, 0.6, 0.05), { at: at.clone().multiply(put(0, -0.28, 0.12)), per: 4 });
-  k.add(look.trim, chunk(0.12, h * 0.9, 0.12, 0.03), { at: at.clone().multiply(put(0, 0, 0.1)), per: 3 });
+  k.add(look.stone, frame(w, h, 0.36, 0.34, pointed), { at, per: 4 });
+  k.add(look.stone, chunk(w + 1, 0.28, 0.6, 0.05), { at: at.clone().multiply(put(0, -0.28, 0.12)), per: 4 });
+  k.add(look.stone, chunk(0.12, h * 0.9, 0.12, 0.03), { at: at.clone().multiply(put(0, 0, 0.1)), per: 3 });
   // Light falling in, and the warm patch it leaves on the floor.
   for (const o of [-0.5, 0.5]) k.add('shaft', new THREE.PlaneGeometry(w * 0.8, h * 1.7).translate(0, -h * 0.85, 0), { at: at.clone().multiply(put(o * w * 0.5, h * 0.95, 0.1, o * 0.5, 1, new THREE.Euler(-0.72, 0, 0))), per: 'keep', tint: 0x4a3a28 });
   const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
@@ -496,8 +513,8 @@ function niche(k: Kit, look: Look, s: { x: number; y: number; z: number; yaw: nu
   const at = put(s.x, s.y + 0.8, s.z, s.yaw);
   const w = 2.3, h = 2.9;
   k.add('krypt_wall', new THREE.ShapeGeometry(pointed(w, h), 8), { at: at.clone().multiply(put(0, 0, 0.04)), per: 4, tint: 0x39404c });
-  k.add(look.trim, frame(w, h, 0.34, 0.4, pointed), { at, per: 4 });
-  k.add(look.trim, chunk(w + 0.9, 0.3, 0.75, 0.06), { at: at.clone().multiply(put(0, -0.3, 0.2)), per: 4 });
+  k.add(look.stone, frame(w, h, 0.34, 0.4, pointed), { at, per: 4 });
+  k.add(look.stone, chunk(w + 0.9, 0.3, 0.75, 0.06), { at: at.clone().multiply(put(0, -0.3, 0.2)), per: 4 });
   const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
   const shelf = { x: s.x + n * 0.34, y: s.y + 0.8, z: s.z + c * 0.34, yaw: s.yaw };
   if (hash(seed, 5) < 0.55) {
@@ -541,7 +558,7 @@ function doorway(k: Kit, set: TilesetId, look: Look, r: Run, areas: Area[], roof
     s.lineTo((inner / 2) * t, top - rise + rise * arc(Math.abs(t), set));
   }
   s.lineTo(-inner / 2, 0);
-  k.add(look.trim, new THREE.ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 1 }), { at: put(mx, base, mz, yaw).multiply(put(0, 0, -0.6)), per: 4 });
+  k.add(look.stone, new THREE.ExtrudeGeometry(s, { depth: 1.2, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.06, bevelSegments: 1 }), { at: put(mx, base, mz, yaw).multiply(put(0, 0, -0.6)), per: 4 });
   // Voussoirs standing proud of the arch, and a keystone.
   for (const side of [-1, 1]) {
     const n = Math.max(5, Math.round(inner / 0.9) | 1);
@@ -551,9 +568,9 @@ function doorway(k: Kit, set: TilesetId, look: Look, r: Run, areas: Area[], roof
       const dy = arc(Math.min(1, Math.abs(t) + e), set) - arc(Math.max(0, Math.abs(t) - e), set);
       const ang = Math.atan2(dy * rise * Math.sign(t || 1), 2 * e * (inner / 2));
       const key = i === (n - 1) / 2;
-      k.add(look.trim, chunk((inner / n) * 1.02 * Math.min(1.6, Math.hypot(1, (dy * rise) / (e * inner))), key ? 0.72 : 0.5, 0.18, 0.05), { at: put(mx, base, mz, yaw).multiply(put((t * inner) / 2, top - rise + rise * y - 0.03, side * 0.68, 0, 1, new THREE.Euler(0, 0, ang))), per: 2.5, tint: key ? 0xffffff : 0xe8e2dc });
+      k.add(look.stone, chunk((inner / n) * 1.02 * Math.min(1.6, Math.hypot(1, (dy * rise) / (e * inner))), key ? 0.72 : 0.5, 0.18, 0.05), { at: put(mx, base, mz, yaw).multiply(put((t * inner) / 2, top - rise + rise * y - 0.03, side * 0.68, 0, 1, new THREE.Euler(0, 0, ang))), per: 2.5, tint: key ? 0xffffff : 0xe8e2dc });
     }
-    for (const e of [-1, 1]) k.add(look.trim, chunk(0.75, 0.9, 0.3, 0.07), { at: put(mx, base, mz, yaw).multiply(put(e * (len / 2 - 0.25), 0, side * 0.62)), per: 4 });
+    for (const e of [-1, 1]) k.add(look.stone, chunk(0.75, 0.9, 0.3, 0.07), { at: put(mx, base, mz, yaw).multiply(put(e * (len / 2 - 0.25), 0, side * 0.62)), per: 4 });
   }
   void roofs;
 }
@@ -574,7 +591,7 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
         nor.push(q.x, q.y, q.z);
       }
     }
-    if (pos.length) k.add(look.roof, geometry(pos, nor), { per: 7, clean: true, tint: 0xb8b0b8 });
+    if (pos.length) k.add(look.roof, geometry(pos, nor), { per: 7, clean: true, tint: 0xc8c0c4, lift: 0.12 });
     if (!a.rise) for (let j = 0; j < (a.w * a.h) / 45; j++) {
       const x = a.x + 1 + hash(i, j) * (a.w - 2), z = a.y + 1 + hash(i, j, 1) * (a.h - 2);
       if (at(Math.floor(x), Math.floor(z)) !== i) continue;
@@ -594,7 +611,7 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
     }
     // (Wound to face down.)
     for (let t = 0; t < pos.length; t += 9) if (new THREE.Vector3(pos[t + 3]! - pos[t]!, 0, pos[t + 5]! - pos[t + 2]!).cross(new THREE.Vector3(pos[t + 6]! - pos[t]!, 0, pos[t + 8]! - pos[t + 2]!)).y > 0) for (let q = 0; q < 3; q++) [pos[t + 3 + q], pos[t + 6 + q]] = [pos[t + 6 + q]!, pos[t + 3 + q]!];
-    if (pos.length) k.add(set === 'krypt' ? 'krypt_vault' : 'planks', geometry(pos, nor), { per: 3, clean: true, turn: r.along === 'x' });
+    if (pos.length) k.add(set === 'krypt' ? 'krypt_vault' : 'planks', geometry(pos, nor), { per: 3, clean: true, turn: r.along === 'x', lift: 0.2 });
     // Beams or stone ribs across.
     const long = r.along === 'z' ? a.h : a.w, short = r.along === 'z' ? a.w : a.h;
     const n = Math.max(1, Math.round(long / 3.4));
@@ -603,8 +620,8 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
       const x = r.along === 'z' ? a.x + a.w / 2 : a.x + t, z = r.along === 'z' ? a.y + t : a.y + a.h / 2;
       if (at(Math.floor(x), Math.floor(z)) !== i) continue;
       const y = areaHeight(a, x, z) + c;
-      k.add(set === 'krypt' ? look.trim : 'planks', chunk(short, 0.42, 0.5, 0.07), { at: put(x, y - 0.4, z, r.along === 'z' ? 0 : Math.PI / 2), per: set === 'krypt' ? 4 : 2.2, clean: true });
-      for (const e of [-1, 1]) k.add(set === 'krypt' ? look.trim : 'planks', chunk(0.4, 1.5, 0.4, 0.06), { at: put(x, y - 1.4, z, r.along === 'z' ? 0 : Math.PI / 2).multiply(put(e * (short / 2 - 0.45), 0, 0, 0, 1, new THREE.Euler(0, 0, e * -0.7))), per: 2, turn: true, clean: true });
+      k.add(set === 'krypt' ? look.stone : 'planks', chunk(short, 0.42, 0.5, 0.07), { at: put(x, y - 0.4, z, r.along === 'z' ? 0 : Math.PI / 2), per: set === 'krypt' ? 4 : 2.2, clean: true });
+      for (const e of [-1, 1]) k.add(set === 'krypt' ? look.stone : 'planks', chunk(0.4, 1.5, 0.4, 0.06), { at: put(x, y - 1.4, z, r.along === 'z' ? 0 : Math.PI / 2).multiply(put(e * (short / 2 - 0.45), 0, 0, 0, 1, new THREE.Euler(0, 0, e * -0.7))), per: 2, turn: true, clean: true });
     }
     return;
   }
@@ -616,7 +633,7 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
   k.add(look.roof, sheet(18, Math.max(1, Math.round(long / 2)), (u, v) => {
     const t = Math.cos(Math.PI * (1 - u));
     return p(mid + t * half, r.spring + (c - r.spring) * arc(Math.abs(t), set), v * long);
-  }, (x, y, z) => { const o = p(mid, r.spring, 0); return r.along === 'z' ? [o[0] - x, o[1] - y - 0.5, 0] : [0, o[1] - y - 0.5, o[2] - z]; }), { per: set === 'krypt' ? 4 : 8, clean: true });
+  }, (x, y, z) => { const o = p(mid, r.spring, 0); return r.along === 'z' ? [o[0] - x, o[1] - y - 0.5, 0] : [0, o[1] - y - 0.5, o[2] - z]; }), { per: set === 'krypt' ? 4 : 8, clean: true, lift: set === 'krypt' ? 0.28 : 0.75 });
   const ribs = Math.max(1, Math.round(long / 6));
   for (let j = 0; j <= ribs; j++) {
     const along = Math.min(long - 0.3, Math.max(0.3, (j / ribs) * long));
@@ -625,12 +642,12 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
       const y0 = r.spring + (c - r.spring) * arc(Math.abs(t0), set), y1 = r.spring + (c - r.spring) * arc(Math.abs(t1), set);
       const [x, y, z] = p(mid + ((t0 + t1) / 2) * half, (y0 + y1) / 2, along);
       const l = Math.hypot((t1 - t0) * half, y1 - y0);
-      k.add(look.trim, chunk(l + 0.08, 0.46, 0.6, 0.07), { at: put(x, y - 0.32, z, r.along === 'z' ? 0 : -Math.PI / 2, 1, new THREE.Euler(0, 0, Math.atan2(y1 - y0, (t1 - t0) * half))), per: 3, clean: true });
+      k.add(look.stone, chunk(l + 0.08, 0.46, 0.6, 0.07), { at: put(x, y - 0.32, z, r.along === 'z' ? 0 : -Math.PI / 2, 1, new THREE.Euler(0, 0, Math.atan2(y1 - y0, (t1 - t0) * half))), per: 3, clean: true });
     }
   }
   for (let j = 0; j < long; j += 3) {
     const [x, y, z] = p(mid, c - 0.5, Math.min(long, j + 1.5));
-    k.add(look.trim, chunk(0.6, 0.36, Math.min(3, long - j), 0.07), { at: put(x, y, z, r.along === 'z' ? 0 : Math.PI / 2), per: 3, clean: true });
+    k.add(look.stone, chunk(0.6, 0.36, Math.min(3, long - j), 0.07), { at: put(x, y, z, r.along === 'z' ? 0 : Math.PI / 2), per: 3, clean: true });
   }
   if (r.kind !== 'nave') return;
   // Aisles and the arcade that carries the vault.
@@ -686,7 +703,7 @@ function pillar(k: Kit, set: TilesetId, look: Look, x: number, z: number, y: num
     sconce(k, set, { x: x - 1.05, y: y + 2.6, z, yaw: -Math.PI / 2 });
     return;
   }
-  const t = look.trim;
+  const t = look.stone;
   k.add(t, chunk(2.5, 0.5, 2.5, 0.08), { at: put(x, y, z), per: 4 });
   k.add(t, chunk(2.2, 0.4, 2.2, 0.1), { at: put(x, y + 0.5, z), per: 4 });
   const s = h - 2.1;

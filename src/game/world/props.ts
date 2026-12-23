@@ -6,13 +6,13 @@ import { chunk, hash, lathe, put, rock, shard, type Kit } from './kit';
 
 /** Colours of light for each set. */
 export const LIGHT: Record<TilesetId, { flame: number; lamp: number; second: number }> = {
-  solkloster: { flame: 0xffc36a, lamp: 0xffa24a, second: 0x8fc4ff },
-  gruve: { flame: 0xffb050, lamp: 0xff9238, second: 0x46b4ff },
+  solkloster: { flame: 0xffc36a, lamp: 0xffc48a, second: 0x8fc4ff },
+  gruve: { flame: 0xffb050, lamp: 0xffa860, second: 0x46b4ff },
   krypt: { flame: 0x8dffc0, lamp: 0x4fe0a0, second: 0x9a6cff },
 };
 const IRON = 0x5a5560;
 const BRASS = 0xe0a94e;
-const trimOf = (s: TilesetId) => (s === 'solkloster' ? 'sol_trim' : s === 'krypt' ? 'krypt_trim' : 'gruve_wall') as 'sol_trim' | 'krypt_trim' | 'gruve_wall';
+const trimOf = (s: TilesetId) => (s === 'solkloster' ? 'sol_stone' : s === 'krypt' ? 'krypt_stone' : 'gruve_wall') as 'sol_stone' | 'krypt_stone' | 'gruve_wall';
 
 type Spot = { x: number; y: number; z: number; yaw: number };
 const local = (s: Spot, dx: number, dy: number, dz: number, yaw = 0, k: number | [number, number, number] = 1, tilt?: THREE.Euler) =>

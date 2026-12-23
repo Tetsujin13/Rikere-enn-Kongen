@@ -268,12 +268,22 @@ def T_glass():
     im = (np.clip(c, 0, 1) * 255).astype(np.uint8)[..., ::-1]; cv2.imwrite(f'{OUT}/sol_glass.webp', cv2.resize(im, (384, 768)), [cv2.IMWRITE_WEBP_QUALITY, 88]); print('glass')
     if PREVIEW: cv2.imwrite(f'{PREVIEW}/sol_glass.jpg', im)
 def T_materials():
-    # Grey strokes for the figures' own clothes, metal and hide: vertex colours give the hue.
-    for name, sd, st in (('m_cloth', 601, (.35, 1.4)), ('m_metal', 611, (1, 1)), ('m_hide', 621, (1, 1))):
-        n = noise(sd, 5, 60, .8, stretch=st); f = noise(sd + 1, 50, 400, .3); h = n * .6 + f * .25
-        if name == 'm_metal': n = noise(sd, 2, 14); h = n * .5 + noise(sd + 1, 20, 90, 1.2) * .06 - smooth(.8, .9, noise(sd + 2, 5, 20)) * .1 - cracks(sd + 3, 7, 1.2) * .25
-        if name == 'm_hide': idm, d, _, _ = cells_voronoi(sd + 4, 400, 6, 1); h = smooth(-1, 9, d) * .35 + n * .5
-        c = paint(h / max(h.max(), 1e-3), np.broadcast_to(np.float32([.72, .72, .72]), (S, S, 3)) * (.82 + .36 * n)[..., None], np.float32([.3, .27, .36]), np.float32([1, .98, .94]), dict(hi=.4)); save(name, brush(c), h, 82, (512, 512))
+    # Light grey strokes for the figures' own clothes, metal and skin: vertex colours give the hue.
+    for name, sd in (('m_cloth', 601), ('m_metal', 611), ('m_hide', 621)):
+        if name == 'm_cloth':  # soft folds and a fine weave
+            f = noise(sd, 4, 26, 1, stretch=(.5, 1.6)); h = f * .35 + noise(sd + 1, 90, 400, .2) * .05; v = .8 + .22 * f + .06 * noise(sd + 1, 90, 400, .2)
+        elif name == 'm_metal':  # hammered plate, a few scratches
+            n = noise(sd, 6, 26); h = n * .22 - cracks(sd + 3, 6, 1.1) * .12; v = .82 + .2 * n
+        else:  # skin: broad painted strokes
+            n = noise(sd, 5, 30, 1.1); h = n * .12 + noise(sd + 1, 40, 160, .6) * .03; v = .84 + .18 * n
+        c = paint(h, np.broadcast_to(np.float32([1, 1, 1]), (S, S, 3)) * np.clip(v, 0, 1)[..., None], np.float32([.55, .48, .62]), np.float32([1, 1, .98]), dict(hi=.25, lo=.25, edge=.2)); save(name, brush(c), h, 84, (512, 512))
+def smoothstone(name, seed, cols, shadow, light):
+    # Dressed stone without joints: for steps, arches, shafts and mouldings.
+    n = noise(seed, 3, 14); g = noise(seed + 1, 20, 160, .8); h = n * .3 + g * .1 - cracks(seed + 2, 9) * .22 - smooth(.8, .93, noise(seed + 3, 9, 40)) * .1
+    base = mix(rgb(cols[0])[None, None], rgb(cols[1])[None, None], n); base = mix(base, rgb(cols[2])[None, None], noise(seed + 4, 4, 18) * .5)
+    save(name, brush(paint(h, base, rgb(shadow), rgb(light), dict(hi=.35, edge=.45))), h)
+def T_smooth():
+    smoothstone('sol_stone', 701, ['#cbb48c', '#e0cda6', '#b49c8c'], '#54405c', '#fff4d8'); smoothstone('krypt_stone', 721, ['#5f677c', '#7b8399', '#575672'], '#19172f', '#cfe4ee')
 if __name__ == '__main__':
     want = sys.argv[1:]
     for k, f in list(globals().items()):

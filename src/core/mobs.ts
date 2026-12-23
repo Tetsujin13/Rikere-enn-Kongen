@@ -48,3 +48,9 @@ export const MOB_IDS = Object.keys(MOBS) as MobId[];
 export const isMobId = (v: unknown): v is MobId => typeof v === 'string' && v in MOBS;
 /** Everyone in the catalogue, with the optional fields readable. */
 export const mobDef = (id: MobId): MobDef => MOBS[id];
+
+/** What a monster is called: its own name if it has one. */
+export function monsterName(m: { type: MonsterId; skin?: MobId; elite?: boolean }, plain: Record<MonsterId, { name: string }>, elite = 'Mektig'): string {
+  const name = m.skin ? MOBS[m.skin].name : plain[m.type].name;
+  return m.elite ? `${elite} ${name.toLowerCase()}` : name;
+}

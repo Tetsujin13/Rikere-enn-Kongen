@@ -251,9 +251,21 @@ function createHuman(look: HumanLook, size: number): Actor | null {
   return animate(root, body, look.style, materials, held, size);
 }
 
-function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materials: THREE.MeshStandardMaterial[], held: THREE.Object3D[], size = 1): Actor {
+/** How a sculpted figure bends the standard clips. */
+export interface Manner {
+  /** The clip in this figure's proportions. */
+  clip(name: string): THREE.AnimationClip | null;
+  bones: Map<string, THREE.Bone>;
+  /** Leans from the waist, with the head kept level. */
+  stoop: number;
+  clips?: Partial<(typeof CLIPS)[Style]>;
+  /** Hovers instead of walking. */
+  float?: boolean;
+}
+
+export function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materials: THREE.MeshStandardMaterial[], held: THREE.Object3D[], size = 1, manner?: Manner): Actor {
   const mixer = new THREE.AnimationMixer(model);
-  const set = CLIPS[style];
+  const set = { ...CLIPS[style], ...manner?.clips };
   const names: Record<string, string> = {
     idle: set.idle,
     combat: set.combat,
@@ -274,7 +286,7 @@ function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materia
   const action = (n: string): THREE.AnimationAction | null => {
     let a = actions.get(n);
     if (a) return a;
-    const c = clip(`h:${n}`);
+    const c = manner ? manner.clip(n) : clip(`h:${n}`);
     if (!c) return null;
     a = mixer.clipAction(c);
     actions.set(n, a);
@@ -358,14 +370,44 @@ function animate(root: THREE.Group, model: THREE.Object3D, style: Style, materia
     },
     update(dt) {
       time += dt;
+      // Undo last frame's own bends before the clips write theirs.
+      for (const b of bends) b.bone.quaternion.copy(b.before);
       overlay.update(dt);
       mixer.update(dt);
+      lean += (leanTo - lean) * (1 - Math.exp(-dt * 12));
+      for (const b of bends) {
+        b.before.copy(b.bone.quaternion);
+        const dead = busyUntil === Infinity ? 0 : 1;
+        b.bone.quaternion.multiply(turn.setFromEuler(euler.set(b.stoop * dead, b.lean * lean * dead, 0)));
+      }
+      if (manner?.float) model.position.y = 0.16 + Math.sin(time * 2.1) * 0.07;
+    },
+    turnLegs(angle) {
+      leanTo = angle;
     },
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(model);
     },
   };
+  // Bends on top of the clips: a stoop, and hips that turn towards where the feet are going.
+  const turn = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  let lean = 0;
+  let leanTo = 0;
+  const bends: { bone: THREE.Bone; before: THREE.Quaternion; stoop: number; lean: number }[] = [];
+  const bend = (name: string, stoop: number, twist: number) => {
+    const bone = manner?.bones.get(name);
+    if (bone) bends.push({ bone, before: bone.quaternion.clone(), stoop, lean: twist });
+  };
+  if (manner) {
+    const s = manner.stoop;
+    bend('pelvis', 0, 1);
+    bend('spine_01', s * 0.5, -0.35);
+    bend('spine_02', s * 0.5, -0.35);
+    bend('spine_03', 0, -0.3);
+    bend('Head', -s * 0.8, 0);
+  }
   actor.loop('idle');
   return actor;
 }

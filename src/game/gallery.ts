@@ -8,9 +8,46 @@ import { MONSTERS, TRAPS } from '../core/content';
 import { createHero, createMonster, createTrap, createVault } from './models';
 import { loadAssets, pieceParts } from './assets';
 import { PostFX } from './post';
+import { createCastHero, createMob } from './cast/cast';
+import { MOB_IDS, type MobId } from '../core/mobs';
+import type { ClassId } from '../core/types';
+
+/** #figurer:from:to[:move] – the new cast, close up and evenly lit. */
+async function castGallery(gl: THREE.WebGLRenderer): Promise<void> {
+  const [, a, b, move, turned] = location.hash.split(':');
+  const ids = [...MOB_IDS.map((id) => ['mob', id] as const), ...CLASS_IDS.map((id) => ['hero', id] as const)].slice(Number(a ?? 0), Number(b ?? 6));
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x4a4a58);
+  scene.add(new THREE.HemisphereLight(0xc8d0e8, 0x8a7060, 1.3));
+  const sun = new THREE.DirectionalLight(0xffe2c0, 1.8);
+  sun.position.set(-3, 6, 7);
+  scene.add(sun);
+  const figs = ids.map(([kind, id], i) => {
+    const f = kind === 'mob' ? createMob(id as MobId)! : createCastHero(id as ClassId)!;
+    f.root.position.x = (i - (ids.length - 1) / 2) * 2.1;
+    f.root.rotation.y = Number(turned ?? 0.35);
+    f.light?.ambient.value.setRGB(0.35, 0.3, 0.26);
+    if (move === 'run') f.runAt(6);
+    else if (move) f.once(move as 'attack', { hold: false });
+    else f.loop('combat');
+    scene.add(f.root);
+    return f;
+  });
+  const w = ids.length * 2.1;
+  const camera = new THREE.PerspectiveCamera(24, innerWidth / innerHeight, 0.1, 100);
+  camera.position.set(0, 1.5, w / 2 / Math.tan((12 * Math.PI) / 180) / camera.aspect + 1);
+  camera.lookAt(0, 1.3, 0);
+  gl.setSize(innerWidth, innerHeight);
+  (window as unknown as { __REK_CAST__?: unknown }).__REK_CAST__ = (t: number) => {
+    for (const f of figs) f.update(t);
+    gl.render(scene, camera);
+  };
+  document.title = 'klar';
+}
 
 export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
   await loadAssets();
+  if (location.hash.startsWith('#galleri-figurer')) return castGallery(gl);
   // #galleri-helter:idle:rx,ry,rz tries another weapon grip on everyone.
   const grip = location.hash.split(':')[2];
   if (grip) (window as unknown as { __REK_GRIP__?: number[] }).__REK_GRIP__ = grip.split(',').map(Number);
