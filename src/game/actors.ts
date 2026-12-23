@@ -3,11 +3,13 @@
 // run, swing, shoot, cast, flinch, dodge and fall. Classes and monster kinds
 // are told apart by gear, size and colour.
 
+import { mergeSkinned } from './mergeSkinned';
 import * as THREE from 'three';
 import type { ClassId, MonsterId } from '../core/types';
 import { clip, clonePiece } from './assets';
 import { graphics } from './post';
 import { createHumanHero, createHumanMonster } from './humans';
+import { Overlay, UPPER_OK } from './overlay';
 
 export type Base = 'Knight' | 'Barbarian' | 'Mage' | 'Rogue' | 'Rogue_Hooded' | 'Skeleton_Warrior' | 'Skeleton_Mage' | 'Skeleton_Rogue' | 'Skeleton_Minion';
 /** How the character fights, which picks its clips. */
@@ -141,6 +143,10 @@ export interface Actor {
   once(name: 'attack' | 'special' | 'cast' | 'shoot' | 'hit' | 'death' | 'dodge' | 'cheer' | 'awaken' | 'block', opts?: { speed?: number; hold?: boolean; duration?: number }): number;
   /** True while a one-shot is playing. */
   busy(): boolean;
+  /** The running loop at a real speed in metres per second (negative: backwards), so the feet don't slide. */
+  runAt(mps: number, size?: number): void;
+  /** Running? Then attacks play on the upper body while the legs keep going. */
+  setMoving(on: boolean): void;
   update(dt: number): void;
   dispose(): void;
 }
@@ -158,7 +164,7 @@ function makeActor(look: Look): Actor | null {
   inner.add(model);
   root.add(inner);
 
-  const materials: THREE.MeshStandardMaterial[] = [];
+  let materials: THREE.MeshStandardMaterial[] = [];
   const bones = new Map<string, THREE.Object3D>();
   const held: THREE.Object3D[] = [];
   model.traverse((o) => {
@@ -192,6 +198,9 @@ function makeActor(look: Look): Actor | null {
     b.add(g);
     if (bone === 'handslot.r' || !/shield/i.test(piece)) held.push(g);
   }
+
+  const gone = mergeSkinned(model, `${look.base}|${look.show.join()}`, (m) => held.includes(m));
+  materials = materials.filter((m) => !gone.has(m));
 
   const mixer = new THREE.AnimationMixer(model);
   // Less of a big-headed toy: KayKit heads are drawn smaller (re-applied after each animation step).
@@ -230,6 +239,10 @@ function makeActor(look: Look): Actor | null {
   let busyUntil = 0;
   let time = 0;
   let attackIndex = 0;
+  const overlay = new Overlay(mixer);
+  let moving = false;
+  /** The full-body swing being played, so it can move to the arms if the legs start running. */
+  let swing: { clip: THREE.AnimationClip; speed: number; start: number } | null = null;
 
   const fadeTo = (next: THREE.AnimationAction, fade: number) => {
     if (current === next) return;
@@ -266,6 +279,11 @@ function makeActor(look: Look): Actor | null {
       if (!a) return 0;
       const length = a.getClip().duration;
       const speed = opts.duration ? length / opts.duration : (opts.speed ?? 1);
+      if (moving && !opts.hold && UPPER_OK.has(name)) {
+        overlay.play(a.getClip(), speed);
+        return length / speed;
+      }
+      swing = !opts.hold && UPPER_OK.has(name) ? { clip: a.getClip(), speed, start: time } : null;
       a.setLoop(THREE.LoopOnce, 1);
       a.clampWhenFinished = !!opts.hold;
       a.setEffectiveTimeScale(speed);
@@ -276,10 +294,23 @@ function makeActor(look: Look): Actor | null {
       return length / speed;
     },
     busy() {
-      return time < busyUntil;
+      return time < busyUntil || overlay.active;
+    },
+    runAt(mps, size = 1) {
+      actor.loop('run', Math.sign(mps || 1) * Math.max(0.7, Math.min(2.3, Math.abs(mps) / (7.4 * scale * size))));
+    },
+    setMoving(on) {
+      if (on && !moving && swing && time < busyUntil) {
+        // Started running mid-swing: the arms finish it, the legs go.
+        overlay.play(swing.clip, swing.speed, Math.min(swing.clip.duration * 0.95, (time - swing.start) * swing.speed));
+        busyUntil = 0;
+        swing = null;
+      }
+      moving = on;
     },
     update(dt) {
       time += dt;
+      overlay.update(dt);
       mixer.update(dt);
       headBone?.scale.setScalar(headScale);
     },

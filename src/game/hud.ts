@@ -30,7 +30,7 @@ const BOSS_TAUNTS: Partial<Record<string, string[]>> = {
 };
 
 export interface ScreenProjector {
-  worldToScreen(x: number, height: number, y: number): { x: number; y: number };
+  worldToScreen(x: number, height: number, y: number): { x: number; y: number; behind?: boolean };
 }
 
 export class Hud {
@@ -54,7 +54,7 @@ export class Hud {
   private abilityBar = $('.ability-bar');
   private swapCast = $('.swap-cast');
   private swapFill = $('.swap-fill');
-  private abilityButtons: { el: HTMLElement; cd: HTMLElement; cdText: HTMLElement; gcd: HTMLElement; slot: number }[] = [];
+  private abilityButtons: { el: HTMLElement; cd: HTMLElement; cdText: HTMLElement; slot: number }[] = [];
   private pips = $('.res-pips');
   private pipsKey = '';
   private targetFrame = $('.target-frame');
@@ -75,6 +75,9 @@ export class Hud {
   private bossName = $('.boss-name');
   private bossFill = $('.boss-hp-fill');
   private bossShown = -1;
+  private alpha = 0;
+  private saidAt = new Map<string, number>();
+  private floating: { el: HTMLElement; x: number; y: number; h: number; dx: number; age: number; life: number; big: boolean; id: number }[] = [];
 
   constructor(
     private sim: RaidSim,
@@ -115,13 +118,11 @@ export class Hud {
       cost.textContent = costText;
       const cd = document.createElement('span');
       cd.className = 'cd';
-      const gcd = document.createElement('span');
-      gcd.className = 'gcd hidden';
       const cdText = document.createElement('span');
       cdText.className = 'cd-text';
-      el.append(icon, label, key, cost, cd, gcd, cdText);
+      el.append(icon, label, key, cost, cd, cdText);
       this.abilityBar.append(el);
-      this.abilityButtons.push({ el, cd, cdText, gcd, slot: i });
+      this.abilityButtons.push({ el, cd, cdText, slot: i });
     });
     this.swapButton = null;
     if (sim.hero.loadouts.length > 1) {
@@ -149,7 +150,7 @@ export class Hud {
           const m = sim.monsters[e.id];
           // Like WoW: you see your own damage numbers, not the group's.
           if (e.hero !== undefined && e.hero !== sim.localHero) break;
-          if (m) this.float(m.x, m.y, e.blocked ? `${Math.round(e.amount)} blokkert` : `${Math.round(e.amount)}`, e.blocked ? 'blocked' : '');
+          if (m) this.float(m.x, m.y, e.blocked ? `${Math.round(e.amount)} blokkert` : `${Math.round(e.amount)}`, e.blocked ? 'blocked' : '', m.id);
           break;
         }
         case 'monsterDied': {
@@ -231,20 +232,26 @@ export class Hud {
           break;
         case 'crit': {
           const m = sim.monsters[e.id];
-          if (m) this.float(m.x, m.y - 0.6, 'Kritisk!', 'boss');
+          if (m) {
+            if (sim.wow) this.makeCrit(m.id);
+            else this.float(m.x, m.y - 0.6, 'Kritisk!', 'boss');
+          }
           break;
         }
         case 'noKraft':
-          this.float(h.x, h.y - 0.5, `Ikke nok ${RESOURCE_NAMES[activeResource(sim)].toLowerCase()}`, 'blocked');
+          this.say(`Ikke nok ${RESOURCE_NAMES[activeResource(sim)].toLowerCase()}`);
           break;
         case 'outOfRange':
-          this.float(h.x, h.y - 0.5, 'For langt unna', 'blocked');
+          this.say('For langt unna');
           break;
         case 'noTarget':
-          this.float(h.x, h.y - 0.5, 'Velg et mål (Tab)', 'blocked');
+          this.say('Velg et mål (Tab)');
+          break;
+        case 'needStill':
+          this.say('Stå stille for å kaste denne');
           break;
         case 'notReady':
-          this.float(h.x, h.y - 0.5, 'Ikke klar ennå', 'blocked');
+          this.say('Ikke klar ennå');
           break;
         case 'castInterrupted':
           this.float(h.x, h.y - 0.5, 'Avbrutt', 'hurt');
@@ -329,7 +336,10 @@ export class Hud {
     }
   }
 
-  update(): void {
+  /** @param alpha how far we are into the current simulation step (0–1), so bars glide instead of ticking */
+  update(alpha = 0, dt = 0): void {
+    this.alpha = alpha;
+    this.moveFloaters(dt);
     const sim = this.sim;
     const h = sim.hero;
     this.updatePartyFrames();
@@ -362,11 +372,14 @@ export class Hud {
     for (const b of this.abilityButtons) {
       const a = lo.bar[b.slot];
       if (!a) continue;
-      const cd = h.cooldowns[b.slot] ?? 0;
+      const cd = Math.max(0, (h.cooldowns[b.slot] ?? 0) - this.alpha);
       const total = Math.max(1, a.cooldown * lo.stats.cooldownMult * TICK_RATE);
-      b.cd.style.height = `${Math.min(100, (cd / total) * 100)}%`;
+      // A clock hand sweeps the cooldown; the global cooldown does the same, lighter.
+      const gcdLeft = a.offGcd ? 0 : Math.max(0, h.gcd - this.alpha);
+      const gcdTotal = Math.max(1, (lo.gcd / sim.heroAttackSpeed()) * TICK_RATE);
+      const sweep = Math.max(Math.min(1, cd / total), cd < gcdLeft ? Math.min(1, gcdLeft / gcdTotal) : 0);
+      b.cd.style.setProperty('--left', `${(sweep * 360).toFixed(1)}deg`);
       b.cdText.textContent = cd > TICK_RATE ? String(Math.ceil(cd / TICK_RATE)) : '';
-      b.gcd.classList.toggle('hidden', a.offGcd === true || h.gcd === 0);
       const why = spellBlocked(sim, b.slot);
       b.el.classList.toggle('no-kraft', !!why && cd === 0);
       b.el.classList.toggle('out-of-range', a.range !== 'self' && !!h.target && !spellInRange(sim, b.slot, h.target));
@@ -489,9 +502,10 @@ export class Hud {
     const channel = !!s?.channel;
     this.castBar.classList.remove('hidden');
     this.castBar.classList.toggle('channel', channel);
-    const k = 1 - c.ticks / Math.max(1, c.total);
+    const left = Math.max(0, c.ticks - this.alpha);
+    const k = 1 - left / Math.max(1, c.total);
     this.castFill.style.width = `${(channel ? 1 - k : k) * 100}%`;
-    this.castName.textContent = `${s?.name ?? ''} ${(c.ticks / TICK_RATE).toFixed(1)} s`;
+    this.castName.textContent = `${s?.name ?? ''} ${(left / TICK_RATE).toFixed(1)} s`;
   }
 
   /** Big bar for the final boss, or for an elite fighting the hero in its room. */
@@ -528,15 +542,61 @@ export class Hud {
     el.classList.toggle('ready', ready);
   }
 
-  private float(x: number, y: number, text: string, cls: string): void {
-    const p = this.projector.worldToScreen(x, 1.2, y);
+  /** A critical hit: the number just drawn for that monster grows and turns gold. */
+  private makeCrit(id: number): void {
+    for (let i = this.floating.length - 1; i >= 0; i--) {
+      const f = this.floating[i]!;
+      if (f.id !== id || f.age > 0.05) continue;
+      f.big = true;
+      f.el.classList.add('crit');
+      return;
+    }
+  }
+
+  /** A number that rises from a spot in the world and stays with it when the camera turns. */
+  private float(x: number, y: number, text: string, cls: string, id = -1): void {
     const el = document.createElement('div');
     el.className = `floater ${cls}`;
     el.textContent = text;
-    el.style.left = `${p.x + (Math.random() - 0.5) * 16}px`;
-    el.style.top = `${p.y}px`;
+    const f = { el, x, y, h: this.sim.wow ? 2 : 1.2, dx: (Math.random() - 0.5) * 46, age: 0, life: cls === 'boss' || cls === 'seal' ? 1.6 : 1, big: false, id };
+    // Too many at once only makes noise: let the oldest go.
+    if (this.floating.length > 40) this.floating.shift()?.el.remove();
+    this.floating.push(f);
+    this.placeFloater(f);
     this.floaters.appendChild(el);
-    setTimeout(() => el.remove(), 900);
+  }
+
+  private placeFloater(f: (typeof this.floating)[number]): void {
+    const p = this.projector.worldToScreen(f.x, f.h, f.y);
+    const k = f.age / f.life;
+    // Quick up, slow at the top; crits pop.
+    const rise = (1 - (1 - k) * (1 - k)) * 70;
+    const pop = f.big ? 1 + 0.9 * Math.max(0, 1 - f.age / 0.14) : 1;
+    f.el.style.transform = `translate(${(p.x + f.dx * Math.min(1, k * 2)).toFixed(1)}px, ${(p.y - rise).toFixed(1)}px) translate(-50%, -50%) scale(${pop.toFixed(2)})`;
+    f.el.style.opacity = p.behind ? '0' : k > 0.65 ? ((1 - k) / 0.35).toFixed(2) : '1';
+  }
+
+  private moveFloaters(dt: number): void {
+    let n = 0;
+    for (const f of this.floating) {
+      f.age += dt;
+      if (f.age >= f.life) {
+        f.el.remove();
+        continue;
+      }
+      this.placeFloater(f);
+      this.floating[n++] = f;
+    }
+    this.floating.length = n;
+  }
+
+  /** A short word under the hero ("out of range"), like WoW's red text: the same one at most every other second. */
+  private say(text: string): void {
+    const now = performance.now();
+    if (now - (this.saidAt.get(text) ?? -9999) < 1800) return;
+    this.saidAt.set(text, now);
+    const h = this.sim.hero;
+    this.float(h.x, h.y - 0.5, text, 'blocked');
   }
 
   private flashUntil = 0;

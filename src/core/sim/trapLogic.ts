@@ -1,7 +1,7 @@
 // Trap behaviour. Traps hurt monsters too: placing them is a choice.
 
 import { floorAt, floorOrigin, type TrapSpawn } from '../castleMap';
-import { HERO_RADIUS, MONSTERS, TRAPS } from '../content';
+import { HERO_RADIUS, TRAPS } from '../content';
 import { TICK_SECONDS, ticks } from '../rules';
 import { transparent, walkable } from './geometry';
 import type { RaidSim } from './raidSim';
@@ -149,7 +149,7 @@ export function stepTraps(sim: RaidSim, events: SimEvent[]): void {
         });
         for (const m of sim.monsters) {
           if (m.mode === 'dead' || m.mode === 'dormant') continue;
-          const r = b.radius + MONSTERS[m.type].radius;
+          const r = b.radius + sim.defs[m.type].radius;
           if ((m.x - wx) ** 2 + (m.y - wy) ** 2 <= r * r && sim.tick - (t.lastHit[monsterSlot(m)] as number) >= cooldown) {
             t.lastHit[monsterSlot(m)] = sim.tick;
             sim.damageMonster(m, def.damage, wx, wy, events, true);

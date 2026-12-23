@@ -2,17 +2,20 @@
 // World mapping: tile x → three x, tile y → three z, height → three y.
 
 import * as THREE from 'three';
-import { ELITE, MONSTERS, TRAPS } from '../core/content';
+import { ELITE, HERO_RADIUS, TRAPS } from '../core/content';
 import { SCHOOL_COLORS, type School } from '../core/combat/types';
-import { targetSpot } from '../core/sim/combat';
-import { ticks } from '../core/rules';
+import { spellBlocked, spellInRange, targetableTrap, targetSpot } from '../core/sim/combat';
+import { moveBody } from '../core/sim/geometry';
+import { TICK_SECONDS, ticks } from '../core/rules';
+import type { TargetRef } from '../core/sim/state';
+import type { LiveMove } from './controls';
 import type { MonsterState, RaidSim, SimEvent, TrapState } from '../core/sim/raidSim';
 import { assets } from './assets';
 import { CameraRig } from './cameraRig';
 import { disposeTree } from './dispose';
 import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
-import { buildLevel, levelSecretDoors, TorchLights } from './level';
+import { buildLevel, levelCeiling, levelLights, levelSecretDoors, TorchLights } from './level';
 import { floorAt, Tile } from '../core/castleMap';
 import type { SecretDoorView } from './stairs';
 import { PartyViews } from './partyViews';
@@ -84,6 +87,14 @@ export class RaidRenderer {
   private vault: ReturnType<typeof createVault>;
   private merchant: THREE.Group | null = null;
   private prevHero = { x: 0, y: 0 };
+  /** Where the hero is drawn, and how far that is from where the simulation puts it (fades out). */
+  private shown = { x: 0, y: 0 };
+  private slip = { x: 0, y: 0 };
+  private predicting = false;
+  /** Turned towards the target for a moment while acting on the spot. */
+  private faceTargetUntil = 0;
+  /** An animation started on the key press; the simulation's own event for it is skipped. */
+  private anticipated = { slot: -1, until: 0 };
   private prevMonsters: Float64Array;
   private prevProjectiles = new Map<number, { x: number; y: number }>();
   private heroFlashUntil = 0;
@@ -115,6 +126,12 @@ export class RaidRenderer {
   private fadeEl: HTMLDivElement | null = null;
   private secretViews: SecretDoorView[] = [];
   private secretOpenedAt: number[] = [];
+  /** Average seconds per picture, and how many times the resolution was lowered for it. */
+  private pace = 1 / 60;
+  private pacedAt = 0;
+  private paceSteps = 0;
+  /** Ceiling heights in a big hall (null: 5 m everywhere). */
+  private ceiling: ((x: number, z: number) => number) | null = null;
 
   /** One WebGL context for the whole app; a new RaidRenderer per raid. */
   static createGL(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
@@ -155,17 +172,20 @@ export class RaidRenderer {
     this.flash = new THREE.PointLight(0xffa040, 0, 8, 1.5);
     this.scene.add(this.flash);
 
-    const level = buildLevel(sim.map);
+    const level = buildLevel(sim.map, sim.castle.layout);
+    const hall = levelLights(level);
+    this.ceiling = levelCeiling(level);
     this.scene.add(level);
     this.secretViews = levelSecretDoors(level);
     this.secretOpenedAt = this.secretViews.map(() => -1);
-    if (assets.ready) {
+    if (assets.ready && !hall) {
       // The castle floats on rocks over the clouds at dusk.
       this.environment = buildEnvironment(sim.map);
       this.sky = skyDome();
       this.scene.add(this.environment.group, this.sky);
     }
-    this.torchLights = new TorchLights(this.scene, 10, 8, 10);
+    this.torchLights = hall ? new TorchLights(this.scene, hall.count, hall.intensity, hall.range) : new TorchLights(this.scene, 10, 8, 10);
+    if (hall) this.lightHall();
     this.torchLights.setLevel(level);
     // Torchlight's trick: a warm light that walks with the hero.
     this.heroLight = new THREE.PointLight(0xffd3a0, 5, 11, 1.3);
@@ -222,13 +242,29 @@ export class RaidRenderer {
     this.beforeStep();
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
     this.rig = new CameraRig(this.camera, gl.domElement);
-    this.rig.collider = (from, to) => cameraClearance(sim, from, to);
+    this.rig.collider = (from, to) => cameraClearance(sim, from, to, this.ceiling);
     this.rig.update(sim.hero.x, sim.hero.y, 0, true);
     const fog = this.scene.fog as THREE.Fog;
     this.mood = { fog: fog.color.getHex(), near: fog.near, far: fog.far, bg: (this.scene.background as THREE.Color).getHex(), hemi: this.hemi.intensity, sun: this.sun.intensity };
     this.floor = floorAt(sim.map, sim.hero.x).floor;
     this.applyMood(this.floor);
     this.resize();
+  }
+
+  /** A big indoor hall: warm haze instead of open sky, and shadows for the whole fight. */
+  private lightHall(): void {
+    this.scene.background = new THREE.Color(0x120c09);
+    this.scene.fog = new THREE.Fog(0x3a281c, 35, 150);
+    this.hemi.color.setHex(0xc4b4b4);
+    // Light thrown back up from the floor: without it the vault is a black hole.
+    this.hemi.groundColor.setHex(0x8a6448);
+    this.hemi.intensity = 1.75;
+    this.sun.intensity = 0.9;
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -24;
+    sc.right = sc.top = 24;
+    sc.far = 70;
+    sc.updateProjectionMatrix();
   }
 
   // ------------------------------------------------------------- floors
@@ -311,7 +347,9 @@ export class RaidRenderer {
     const model = createMonster(m.type);
     model.root.position.set(m.x, 0, m.y);
     model.root.rotation.y = Math.atan2(m.fx, m.fy);
-    const scale = m.elite ? ELITE.scale : 1;
+    // The skeleton kit is drawn for a 1.2 m world: in the WoW-size rooms they stand as tall as people.
+    const big = !this.sim.wow || m.type === 'troll' || m.type === 'troll_chieftain' ? 1 : m.type === 'snotling' || m.type === 'fire_imp' ? 1.9 : 1.5;
+    const scale = (m.elite ? ELITE.scale : 1) * big;
     model.root.scale.setScalar(scale);
     if (m.elite) model.root.add(createEliteRing());
     if (m.reserve) model.root.visible = false;
@@ -360,13 +398,16 @@ export class RaidRenderer {
         case 'heroHit': {
           this.heroFlashUntil = t + 0.18;
           const a = this.hero.actor;
-          if (a && !a.busy() && e.amount >= this.sim.hero.maxHp * 0.08) a.once('hit', { speed: 1.8 });
+          if (a && !a.busy() && !this.sim.hero.cast && e.amount >= this.sim.hero.maxHp * 0.08) a.once('hit', { speed: 1.8 });
           break;
         }
         case 'swing':
-          this.hero.actor?.once('attack', { speed: 1.5 });
+          this.faceTargetUntil = Math.max(this.faceTargetUntil, t + 0.35);
+          // An ability already plays its own swing.
+          if (!this.sim.wow || !this.hero.actor?.busy()) this.hero.actor?.once('attack', { speed: 1.5 });
           break;
         case 'castDone':
+          this.faceTargetUntil = t + 0.45;
           this.hero.actor?.once('cast', { speed: 1.6 });
           break;
         case 'won':
@@ -383,7 +424,7 @@ export class RaidRenderer {
           const v = this.monsters[e.id] as MonsterView;
           v.windupAt = t;
           const m = this.sim.monsters[e.id];
-          const def = m ? MONSTERS[m.type] : null;
+          const def = m ? this.sim.defs[m.type] : null;
           const windup = def && 'windup' in def.behaviour ? def.behaviour.windup : 0.4;
           // The swing lands as the wind-up ends: the clip's hit is about halfway through.
           v.model.actor?.once(v.model.actor.style === 'caster' ? 'cast' : v.model.actor.style === 'ranged' ? 'shoot' : 'attack', { duration: windup / 0.5 });
@@ -410,7 +451,8 @@ export class RaidRenderer {
           if (e.from === 'hero') {
             this.shotAt = t;
             const a = this.hero.actor;
-            if (a) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'attack', { speed: 1.6 });
+            this.faceTargetUntil = Math.max(this.faceTargetUntil, t + 0.35);
+            if (a && (!this.sim.wow || !a.busy())) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'attack', { speed: 1.6 });
           }
           if (e.from === 'trap') (this.traps[e.id] as TrapView).firedAt = t;
           break;
@@ -504,7 +546,10 @@ export class RaidRenderer {
         case 'ability': {
           const a = this.sim.loadout.bar[e.slot];
           const actor = this.hero.actor;
-          if (actor && !this.sim.hero.cast) actor.once(actor.style === 'caster' ? 'cast' : actor.style === 'ranged' ? 'shoot' : 'special', { speed: 1.5 });
+          const early = this.anticipated.slot === e.slot && t < this.anticipated.until;
+          this.anticipated.slot = -1;
+          if (actor && !this.sim.hero.cast && !early) this.playAbility(actor);
+          this.faceTargetUntil = t + 0.45;
           if (a?.effects.some((f) => f.k === 'charge')) this.spawnGhost();
           if (a?.effects.some((f) => f.k === 'buff' || f.k === 'absorb')) this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
           break;
@@ -542,8 +587,135 @@ export class RaidRenderer {
     }
   }
 
-  render(alpha: number, dt: number): void {
+  /**
+   * Draws the hero where it is *now*, not where the last simulation step left
+   * it. The simulation steps 20 times a second; between steps the hero moves on
+   * with the keys held this very frame, through the same walls. When a step
+   * lands somewhere slightly different the gap closes within a few frames.
+   */
+  private placeHero(alpha: number, dt: number, live: LiveMove | null): void {
+    const sim = this.sim;
+    const h = sim.hero;
+    let x: number;
+    let y: number;
+    if (live && sim.status === 'running') {
+      const body = { x: h.x, y: h.y };
+      let secs = alpha * TICK_SECONDS;
+      let vx = 0;
+      let vy = 0;
+      if (h.dead) {
+        // Lies still.
+      } else if (h.dashTicks > 0) {
+        const v = sim.distances.dash / sim.distances.dashSeconds;
+        vx = h.dashX * v;
+        vy = h.dashY * v;
+      } else if (h.charge) {
+        vx = h.charge.stepX / TICK_SECONDS;
+        vy = h.charge.stepY / TICK_SECONDS;
+      } else if (h.rootTicks === 0 && h.swapTicks === 0) {
+        const v = sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1);
+        vx = live.x * v;
+        vy = live.y * v;
+        // The steps taken since the last tick; the next tick will take exactly the same ones.
+        moveBody(sim.grid, body, live.aheadX * v, live.aheadY * v, HERO_RADIUS);
+        secs = 0;
+      }
+      if (secs > 0) moveBody(sim.grid, body, vx * secs, vy * secs, HERO_RADIUS);
+      if (this.predicting) {
+        // Where the picture would be if it just carried on; what's left over is the slip.
+        const on = { x: this.shown.x, y: this.shown.y };
+        moveBody(sim.grid, on, vx * dt, vy * dt, HERO_RADIUS);
+        this.slip.x = on.x - body.x;
+        this.slip.y = on.y - body.y;
+        const far = Math.hypot(this.slip.x, this.slip.y);
+        // A jump that big is a blink, a respawn or stairs: go there at once.
+        const k = far > 3 ? 0 : Math.exp(-dt * 12);
+        this.slip.x *= k;
+        this.slip.y *= k;
+      }
+      this.predicting = true;
+      x = body.x + this.slip.x;
+      y = body.y + this.slip.y;
+    } else {
+      this.predicting = false;
+      this.slip.x = 0;
+      this.slip.y = 0;
+      x = this.prevHero.x + (h.x - this.prevHero.x) * alpha;
+      y = this.prevHero.y + (h.y - this.prevHero.y) * alpha;
+    }
+    this.shown.x = x;
+    this.shown.y = y;
+  }
+
+  /** Which way the body turns: along the run (sideways steps turn the hips), or at the target while acting. */
+  private heroYaw(live: LiveMove | null, moving: boolean, acting: boolean): number {
+    const h = this.sim.hero;
+    if (!live) return Math.atan2(h.fx, h.fy);
+    if (h.dashTicks > 0) return Math.atan2(h.dashX, h.dashY);
+    if (h.charge) return Math.atan2(h.charge.stepX, h.charge.stepY);
+    if (acting && !moving) {
+      const spot = targetSpot(this.sim, h.target);
+      if (spot) return Math.atan2(spot.x - this.shown.x, spot.y - this.shown.y);
+    }
+    // The model looks along +z; heading 0 looks along −z.
+    const base = live.heading + Math.PI;
+    if (!moving || live.side === 0) return base;
+    const turn = live.fwd === 0 ? 1.25 : 0.7;
+    return base - live.side * turn * (live.fwd < 0 ? -1 : 1);
+  }
+
+  /** An ability key went down: start the swing or the spell right away if it will work. */
+  anticipate(slot: number): void {
+    const sim = this.sim;
+    const h = sim.hero;
+    const s = sim.loadout.bar[slot];
+    const actor = this.hero.actor;
+    if (!s || !actor || h.dead || h.cast || s.cast > 0 || (!s.offGcd && h.gcd > 0) || spellBlocked(sim, slot)) return;
+    if (s.range !== 'self' && (!h.target || !spellInRange(sim, slot, h.target))) return;
+    this.anticipated = { slot, until: this.time + 0.25 };
+    this.playAbility(actor);
+  }
+
+  private playAbility(actor: NonNullable<HeroModel['actor']>): void {
+    this.faceTargetUntil = this.time + 0.45;
+    actor.once(actor.style === 'caster' ? 'cast' : actor.style === 'ranged' ? 'shoot' : 'special', { speed: 1.5 });
+  }
+
+  /** The enemy drawn under a point on the screen: its body, not the floor behind it. */
+  pickTarget(clientX: number, clientY: number): TargetRef | null {
+    const sim = this.sim;
+    let best: TargetRef | null = null;
+    let bestScore = 1;
+    const test = (ref: TargetRef, x: number, y: number, height: number, radius: number) => {
+      const foot = this.worldToScreen(x, 0, y);
+      const head = this.worldToScreen(x, height, y);
+      const side = this.worldToScreen(x, height / 2, y);
+      if (foot.behind || head.behind) return;
+      const tall = Math.max(18, Math.abs(foot.y - head.y));
+      // Half the width: from the size on screen, never smaller than a fingertip.
+      const half = Math.max(14, (tall / height) * (radius + 0.25));
+      const dx = Math.abs(clientX - side.x) / half;
+      const over = clientY < head.y ? (head.y - clientY) / 14 : clientY > foot.y ? (clientY - foot.y) / 14 : 0;
+      const score = Math.max(dx, over);
+      // Among overlapping bodies the nearest one is on top.
+      const depth = Math.hypot(x - this.camera.position.x, y - this.camera.position.z) * 0.0005;
+      if (score <= 1 && score * 0.2 + depth < bestScore) {
+        bestScore = score * 0.2 + depth;
+        best = ref;
+      }
+    };
+    sim.monsters.forEach((m, i) => {
+      if (m.mode === 'dead' || m.reserve) return;
+      const v = this.monsters[i] as MonsterView;
+      test({ kind: 'monster', id: m.id }, v.model.root.position.x, v.model.root.position.z, v.model.height * v.scale, sim.defs[m.type].radius);
+    });
+    for (const tr of sim.traps) if (targetableTrap(tr)) test({ kind: 'trap', id: tr.id }, tr.tx + 0.5, tr.ty + 0.5, 1.2, 0.5);
+    return best;
+  }
+
+  render(alpha: number, dt: number, live: LiveMove | null = null): void {
     this.time += dt;
+    this.keepPace(dt);
     const sim = this.sim;
     const t = this.time;
     const h = sim.hero;
@@ -573,7 +745,7 @@ export class RaidRenderer {
       this.scene.add(this.hero.root);
       this.spawnRing(h.x, h.y, 0x7dff6a, 1.2, 0.5);
     }
-    this.renderAllies(t);
+    this.renderAllies(t, dt);
     this.renderTarget(t);
 
     // Took the stairs (or fell)? Cut to the other floor.
@@ -581,17 +753,19 @@ export class RaidRenderer {
     if (floorNow !== this.floor) this.changeFloor(floorNow);
 
     // Hero.
-    const hx = this.prevHero.x + (h.x - this.prevHero.x) * alpha;
-    const hy = this.prevHero.y + (h.y - this.prevHero.y) * alpha;
     const hm = this.hero;
+    this.placeHero(alpha, dt, live);
+    const hx = this.shown.x;
+    const hy = this.shown.y;
     // Space: a little hop, just for show.
     const jt = t - this.jumpAt;
-    hm.root.position.set(hx, jt < 0.5 ? Math.sin((jt / 0.5) * Math.PI) * 0.55 : 0, hy);
-    const moving = Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
+    hm.root.position.set(hx, jt < 0.5 ? Math.sin((jt / 0.5) * Math.PI) * (sim.wow ? 0.9 : 0.55) : 0, hy);
+    const free = !h.dead && h.rootTicks === 0 && h.swapTicks === 0;
+    const moving = live ? free && (live.fwd !== 0 || live.side !== 0) : Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
     const actor = hm.actor;
     if (actor) {
-      actor.update(dt);
-      hm.root.rotation.y = lerpAngle(hm.root.rotation.y, Math.atan2(h.fx, h.fy), Math.min(1, dt * 18));
+      const acting = !!h.cast || t < this.faceTargetUntil;
+      hm.root.rotation.y = lerpAngle(hm.root.rotation.y, this.heroYaw(live, moving, acting), 1 - Math.exp(-dt * (live ? 26 : 18)));
       if (h.dead) {
         if (!this.heroDown) {
           this.heroDown = true;
@@ -602,12 +776,15 @@ export class RaidRenderer {
           this.heroDown = false;
           actor.once('hit', { speed: 3 });
         }
-        const inFight = sim.monsters.some((m) => m.aware && m.mode !== 'dead' && Math.hypot(m.x - h.x, m.y - h.y) < 7);
-        if (h.whirlTicks > 0) actor.loop('channel', 1.2);
+        actor.setMoving(moving && !h.cast);
+        const inFight = sim.monsters.some((m) => m.aware && m.mode !== 'dead' && Math.hypot(m.x - h.x, m.y - h.y) < (sim.wow ? 30 : 7));
+        if (h.whirlTicks > 0 && !(sim.wow && moving)) actor.loop('channel', 1.2);
         else if (h.cast) actor.loop('channel');
+        else if (moving && sim.wow) actor.runAt(sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1) * (live && live.fwd < 0 ? -0.64 : 1));
         else if (moving) actor.loop('run', 1.15);
         else actor.loop(inFight ? 'combat' : 'idle');
       }
+      actor.update(dt);
     } else {
       hm.body.position.y = 0.55 + (moving ? Math.abs(Math.sin(t * 12)) * 0.05 : 0);
       if (h.whirlTicks > 0) {
@@ -673,7 +850,7 @@ export class RaidRenderer {
 
   private renderMonster(m: MonsterState, v: MonsterView, i: number, alpha: number, dt: number): void {
     const t = this.time;
-    const def = MONSTERS[m.type];
+    const def = this.sim.defs[m.type];
     const model = v.model;
     model.actor?.update(dt);
     if (m.mode === 'dead' && model.actor) {
@@ -713,8 +890,10 @@ export class RaidRenderer {
     if (model.actor) {
       const a = model.actor;
       const movingM = Math.abs(m.x - px) + Math.abs(m.y - py) > 0.004;
-      if (!a.busy()) {
-        if (movingM) a.loop('run', Math.max(0.7, Math.min(1.4, def.speed / 3.6)));
+      a.setMoving(movingM);
+      if (!a.busy() || movingM) {
+        if (movingM && this.sim.wow) a.runAt(def.speed * (m.slowTicks > 0 ? 0.5 : 1), v.scale);
+        else if (movingM) a.loop('run', Math.max(0.7, Math.min(1.4, def.speed / 3.6)));
         else if (m.asleep && !m.aware && a.base.startsWith('Skeleton')) a.loop('pose');
         else a.loop(m.aware ? 'combat' : 'idle');
       }
@@ -728,7 +907,7 @@ export class RaidRenderer {
     const flash = t < v.flashUntil;
     for (const mt of model.materials) {
       const base = (mt.userData.baseEmissive as number | undefined) ?? 0x000000;
-      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? 0x333333 : m.enraged ? 0x4a0800 : base);
+      mt.emissive.setHex(flash ? 0xffffff : windup > 0 ? 0x661100 : m.rootTicks > 0 ? (this.sim.wow ? 0x2a5a9a : 0x333333) : this.sim.wow && m.slowTicks > 0 ? 0x123a6a : m.enraged ? 0x4a0800 : base);
       mt.emissiveIntensity = flash ? 0.8 : windup > 0 ? windup : m.enraged ? 0.6 + Math.sin(t * 8) * 0.3 : ((mt.userData.baseEmissiveIntensity as number | undefined) ?? 1);
     }
     if (m.boss) this.renderBossWarning(m, v);
@@ -887,7 +1066,7 @@ export class RaidRenderer {
   }
 
   /** Pets, totems and summons: simple models that follow the simulation. */
-  private renderAllies(t: number): void {
+  private renderAllies(t: number, dt: number): void {
     const alive = new Set<number>();
     for (const a of this.sim.allies) {
       alive.add(a.id);
@@ -900,8 +1079,9 @@ export class RaidRenderer {
       }
       const dx = a.x - obj.position.x;
       const dz = a.y - obj.position.z;
-      obj.position.x += dx * 0.5;
-      obj.position.z += dz * 0.5;
+      const k = 1 - Math.exp(-dt * 16);
+      obj.position.x += dx * k;
+      obj.position.z += dz * k;
       if (Math.abs(dx) + Math.abs(dz) > 0.003) obj.rotation.y = Math.atan2(dx, dz);
       if (a.def.look === 'spirit' || a.def.look === 'elemental') obj.position.y = 0.15 + Math.sin(t * 3 + a.id) * 0.08;
     }
@@ -997,7 +1177,7 @@ export class RaidRenderer {
 
   /** Red warning on the floor while a boss winds up: a circle for blasts, a strip for charges. */
   private renderBossWarning(m: MonsterState, v: MonsterView): void {
-    const b = MONSTERS[m.type].behaviour;
+    const b = this.sim.defs[m.type].behaviour;
     const p = b.kind === 'boss' && m.mode === 'windup' && m.pattern >= 0 ? b.patterns[m.pattern] : undefined;
     const mat = () => new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
     if (!v.warnCircle) {
@@ -1021,7 +1201,7 @@ export class RaidRenderer {
     const strip = p && p.kind === 'charge';
     v.warnStrip.visible = !!strip;
     if (strip) {
-      const width = MONSTERS[m.type].radius * 2;
+      const width = this.sim.defs[m.type].radius * 2;
       v.warnStrip.position.set(m.x, 0.04, m.y);
       v.warnStrip.scale.set(width, p.distance, 1);
       // The strip points along +y before the floor rotation; turn it towards the charge.
@@ -1178,11 +1358,34 @@ export class RaidRenderer {
     return this.raycaster.ray.intersectPlane(this.ground, hit) ? { x: hit.x, y: hit.z } : null;
   }
 
-  /** World position → screen pixels, for floating numbers. */
-  worldToScreen(x: number, height: number, y: number): { x: number; y: number } {
+  private rect: DOMRect | null = null;
+  private rectAt = -1;
+
+  /** World position → screen pixels, for floating numbers and picking. */
+  worldToScreen(x: number, height: number, y: number): { x: number; y: number; behind: boolean } {
     const v = new THREE.Vector3(x, height, y).project(this.camera);
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+    // Asking for the canvas's place on the page is slow: once a second is plenty.
+    if (!this.rect || this.time - this.rectAt > 1) {
+      this.rect = this.renderer.domElement.getBoundingClientRect();
+      this.rectAt = this.time;
+    }
+    const rect = this.rect;
+    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height, behind: v.z > 1 };
+  }
+
+  /**
+   * Smooth beats sharp: if the pictures keep coming slower than about 52 a
+   * second, draw a little coarser (at most two steps, down to 70 %).
+   */
+  private keepPace(dt: number): void {
+    // A hiccup (loading, another tab) says nothing about the machine.
+    if (dt > 0.1 || this.time < 3 || this.paceSteps >= 2) return;
+    this.pace += (dt - this.pace) * 0.02;
+    if (this.pace < 0.0192 || this.time - this.pacedAt < 3) return;
+    this.paceSteps++;
+    this.pacedAt = this.time;
+    this.renderer.setPixelRatio(this.renderer.getPixelRatio() * 0.84);
+    this.resize();
   }
 
   resize(): void {
@@ -1192,7 +1395,8 @@ export class RaidRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // Pull the camera back a little on narrow (portrait) screens.
-    this.camera.fov = w < h ? 58 : 42;
+    this.camera.fov = this.sim.wow ? (w < h ? 66 : 52) : w < h ? 58 : 42;
+    this.rect = null;
     this.camera.updateProjectionMatrix();
     this.post?.setSize(w, h);
   }
@@ -1221,7 +1425,7 @@ export const WALL_HEIGHT = 5;
  * How far along from→to the camera can go before a wall, a pillar or the
  * ceiling is in the way (0–1). Marches through the tile grid.
  */
-function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3): number {
+function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, ceiling: ((x: number, z: number) => number) | null): number {
   const { width, height, tiles } = sim.map;
   const len = from.distanceTo(to);
   const steps = Math.max(1, Math.ceil(len / 0.15));
@@ -1235,6 +1439,10 @@ function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3): 
     if (tx < 0 || tz < 0 || tx >= width || tz >= height) return (i - 1) / steps;
     const t = tiles[tz * width + tx];
     const solid = t === Tile.Wall || t === Tile.Pillar || (t === Tile.Secret && !secretOpenAt(sim, tz * width + tx));
+    if (ceiling) {
+      if (solid || y > ceiling(x, z) - 0.4) return (i - 1) / steps;
+      continue;
+    }
     if (solid && y < WALL_HEIGHT + 0.2) return (i - 1) / steps;
     if (!solid && y > WALL_HEIGHT - 0.35) return (i - 1) / steps;
   }

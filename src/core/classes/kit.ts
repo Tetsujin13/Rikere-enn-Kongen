@@ -70,7 +70,7 @@ export const ALLIES = {
   healingRain: { id: 'healing_rain', name: 'Helbredende regn', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'nature', speed: 0, look: 'totem', pulse: { radius: 5, healFraction: 0.05, every: 1 } },
   earthbind: { id: 'earthbind', name: 'Jordbindingstotem', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'nature', speed: 0, look: 'totem', pulse: { radius: 4, slowSeconds: 2, every: 1 } },
   magma: { id: 'magma_totem', name: 'Magmatotem', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'fire', speed: 0, look: 'totem', pulse: { radius: 2.5, damage: 6, every: 2 } },
-  consecration: { id: 'consecration', name: 'Innvielse', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'holy', speed: 0, look: 'spirit', pulse: { radius: 2.4, damage: 4, every: 1 } },
+  consecration: { id: 'consecration', name: 'Innvielse', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'holy', speed: 0, look: 'spirit', pulse: { radius: 2.4, damage: 4, slowSeconds: 1.5, every: 1 } },
   deathAndDecay: { id: 'death_and_decay', name: 'Død og forråtnelse', kind: 'totem', damage: 0, attackEvery: 1, range: 0, school: 'shadow', speed: 0, look: 'spirit', pulse: { radius: 2.5, damage: 5, every: 1 } },
 } satisfies Record<string, AllyDef>;
 

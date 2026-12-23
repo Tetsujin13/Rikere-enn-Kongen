@@ -5,7 +5,7 @@
 //  - Hold the left mouse: look around without turning the hero; the camera
 //    swings back behind the hero when you walk.
 //  - Both buttons: run forward (controls.ts).
-//  - Wheel or + / −: zoom 2–18 m. A pinch zooms and turns on a tablet.
+//  - Wheel or + / −: zoom 2–28 m. A pinch zooms and turns on a tablet.
 // Walls and ceilings between the hero and the camera pull it in quickly; it
 // eases back out when the way is clear again.
 
@@ -14,12 +14,12 @@ import * as THREE from 'three';
 /** Kept for the controls: there is only one camera now. */
 export type CameraMode = 'third';
 
-const KEY = 'rek.camera.v3';
+const KEY = 'rek.camera.v4';
 const DRAG_PX = 5;
 /** Height the camera looks at (the hero's shoulders), metres. */
 export const SHOULDER = 1.5;
 const MIN_ZOOM = 2;
-const MAX_ZOOM = 18;
+const MAX_ZOOM = 28;
 const MIN_PITCH = -0.35;
 const MAX_PITCH = 1.25;
 
@@ -29,9 +29,19 @@ export type CameraCollider = (from: THREE.Vector3, to: THREE.Vector3) => number;
 function load(): { zoom: number; pitch: number } {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { zoom?: number; pitch?: number };
-    return { zoom: s.zoom ?? 7, pitch: s.pitch ?? 0.31 };
+    return { zoom: s.zoom ?? 9, pitch: s.pitch ?? 0.3 };
   } catch {
-    return { zoom: 7, pitch: 0.31 };
+    return { zoom: 9, pitch: 0.3 };
+  }
+}
+
+/** Hides and frees the cursor while steering. Not allowed everywhere (some embedded pages): then plain dragging works. */
+function lockPointer(el: HTMLElement): void {
+  try {
+    const r = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
+    r?.catch?.(() => undefined);
+  } catch {
+    // Not allowed here.
   }
 }
 
@@ -46,6 +56,8 @@ export class CameraRig {
   /** Left-drag: free look; the camera swings back when you move. */
   private freeLook = false;
   private zoom: number;
+  /** Zoom glides to where the wheel put it. */
+  private zoomNow: number;
   /** The distance actually used after walls pulled the camera in. */
   private dist: number;
   private focus = new THREE.Vector3();
@@ -61,6 +73,7 @@ export class CameraRig {
   ) {
     const s = load();
     this.zoom = s.zoom;
+    this.zoomNow = s.zoom;
     this.pitch = s.pitch;
     this.dist = s.zoom;
     const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, type: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
@@ -75,17 +88,20 @@ export class CameraRig {
       // Touch on the joystick or buttons never reaches the canvas.
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, button: e.button });
       if (this.pointers.size === 1) this.dragging = false;
-      if (e.button === 2) this.rightHeld = true;
-      if (e.button === 0 && e.pointerType === 'mouse') this.leftHeld = true;
       if (this.pointers.size === 2) this.pinch = this.pinchState();
     });
     on(window, 'pointermove', (e) => {
       const p = this.pointers.get(e.pointerId);
       if (!p) return;
-      const dx = e.clientX - p.x;
-      const dy = e.clientY - p.y;
-      p.x = e.clientX;
-      p.y = e.clientY;
+      // With the pointer locked the cursor stands still and only the movement is reported.
+      const locked = document.pointerLockElement === canvas;
+      const clamp = (v: number) => Math.max(-160, Math.min(160, v));
+      const dx = locked ? clamp(e.movementX) : e.clientX - p.x;
+      const dy = locked ? clamp(e.movementY) : e.clientY - p.y;
+      if (!locked) {
+        p.x = e.clientX;
+        p.y = e.clientY;
+      }
       if (this.pointers.size >= 2) {
         const now = this.pinchState();
         if (this.pinch && now) {
@@ -96,19 +112,34 @@ export class CameraRig {
         this.dragging = true;
         return;
       }
-      if (!this.dragging && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > DRAG_PX) this.dragging = true;
+      if (!this.dragging && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > DRAG_PX) {
+        this.dragging = true;
+        // Like WoW: the cursor disappears while you steer, so it never runs into the edge of the screen.
+        if (e.pointerType === 'mouse') lockPointer(canvas);
+      }
       if (!this.dragging) return;
       // A finger or any mouse button turns the camera; only the right button turns the hero too.
-      this.yaw -= dx * 0.0075;
-      this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch + dy * 0.0055));
+      this.yaw -= dx * 0.0055;
+      this.pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, this.pitch + dy * 0.0045));
       if (p.button !== 2 && !this.rightHeld) this.freeLook = true;
     });
+    // Which mouse buttons are down. A pointer only reports its first button going down and its
+    // last one coming up; the mouse events tell about each, so holding both works.
+    const buttons = (e: MouseEvent) => {
+      this.rightHeld = (e.buttons & 2) !== 0;
+      this.leftHeld = (e.buttons & 1) !== 0;
+    };
+    on(canvas, 'mousedown', buttons);
+    on(window, 'mouseup', (e) => {
+      if (this.rightHeld || this.leftHeld) buttons(e);
+    });
     const up = (e: PointerEvent) => {
-      if (e.button === 2) this.rightHeld = false;
-      if (e.button === 0) this.leftHeld = false;
       this.pointers.delete(e.pointerId);
       if (this.pointers.size < 2) this.pinch = null;
-      if (this.pointers.size === 0) this.save();
+      if (this.pointers.size === 0) {
+        this.save();
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+      }
     };
     on(window, 'pointerup', up);
     on(window, 'pointercancel', up);
@@ -138,7 +169,8 @@ export class CameraRig {
     while (d < -Math.PI) d += Math.PI * 2;
     // WoW only swings the camera round while you move.
     if (!moving) return;
-    this.yaw += d * Math.min(1, dt * 4);
+    // Eased by time, not by frame, so it's equally smooth at any frame rate.
+    this.yaw += d * (1 - Math.exp(-dt * 5));
   }
 
   /** True if the last press turned into a camera drag (so it isn't a click). */
@@ -179,15 +211,16 @@ export class CameraRig {
 
   update(heroX: number, heroY: number, dt: number, snap = false): void {
     const want = new THREE.Vector3(heroX, SHOULDER, heroY);
-    if (snap) this.focus.copy(want);
-    else this.focus.lerp(want, Math.min(1, dt * 20));
+    // Fixed to the hero: any lag here reads as the hero stuttering.
+    this.focus.copy(want);
+    this.zoomNow = snap ? this.zoom : this.zoomNow + (this.zoom - this.zoomNow) * (1 - Math.exp(-dt * 14));
     const dir = new THREE.Vector3(0, Math.sin(this.pitch), Math.cos(this.pitch)).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw));
     // Walls and ceilings in the way pull the camera in at once; it eases out again.
-    const ideal = this.focus.clone().addScaledVector(dir, this.zoom);
+    const ideal = this.focus.clone().addScaledVector(dir, this.zoomNow);
     const free = this.collider ? this.collider(this.focus, ideal) : 1;
-    const allowed = Math.max(0.6, this.zoom * free - 0.35);
+    const allowed = Math.max(0.6, this.zoomNow * free - (free < 1 ? 0.35 : 0));
     if (snap || allowed < this.dist) this.dist = allowed;
-    else this.dist += (allowed - this.dist) * Math.min(1, dt * 3);
+    else this.dist += (allowed - this.dist) * (1 - Math.exp(-dt * 6));
     const pos = this.focus.clone().addScaledVector(dir, this.dist);
     pos.y = Math.max(0.3, pos.y);
     this.camera.position.copy(pos);

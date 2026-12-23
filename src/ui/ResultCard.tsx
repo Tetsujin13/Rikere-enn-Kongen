@@ -148,7 +148,7 @@ export function ResultCard({
             </div>
             <ul className="star-list">
               {item(o.reachedTreasure, 'Beseiret sluttbossen og nådde skatten innen tidsgrensen')}
-              {item(o.beatTarget, `Slo eierens tid (${formatClock(o.targetTimeMs)})`)}
+              {item(o.beatTarget, `${plan.loadouts ? 'Slo måltiden' : 'Slo eierens tid'} (${formatClock(o.targetTimeMs)})`)}
               {item(o.noDeaths, 'Ingen dødsfall')}
             </ul>
           </>
@@ -179,7 +179,7 @@ export function ResultCard({
         <LootLine loot={loot} />
         {questsDone.length > 0 && <p className="level-up">📜 Oppdrag fullført: {questsDone.map((q) => q.def.title).join(', ')} – hent belønningen under Oppdrag.</p>}
         {merchant && profile && <MerchantPanel profile={profile} seed={merchant.seed} raidId={merchant.raidId} />}
-        {plan.mode === 'raid' && !plan.recordKey?.startsWith('ai:') && !plan.recordKey?.startsWith('castle:') && <p className="dim small">Øvingsslott – ingen gull.</p>}
+        {plan.mode === 'raid' && !plan.recordKey?.startsWith('ai:') && !plan.recordKey?.startsWith('castle:') && <p className="dim small">{plan.loadouts ? 'Øving med lånt helt – ingen gull, erfaring eller utstyr.' : 'Øvingsslott – ingen gull.'}</p>}
         <CheckLine check={check} />
         <button className="primary" onClick={onAgain}>
           {plan.mode === 'validate' && validated ? 'Valider på nytt' : 'Prøv igjen'}

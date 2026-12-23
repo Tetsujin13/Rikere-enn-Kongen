@@ -66,6 +66,9 @@ export interface HeroState {
   /** Off-hand swing timer (dual wield). */
   offTimer: number;
   /** Global cooldown, ticks. */
+  /** Where the player steers: along the walk, else the way the hero looks. */
+  headX: number;
+  headY: number;
   gcd: number;
   /** Cooldown ticks per action bar slot. */
   cooldowns: number[];
@@ -290,6 +293,8 @@ export type SimEventBody =
   | { type: 'outOfRange' }
   | { type: 'noTarget' }
   | { type: 'notReady' }
+  /** A spell with a cast time was pressed while running. */
+  | { type: 'needStill' }
   | { type: 'spellHit'; id: number; school: string; amount: number; crit: boolean; trap?: boolean }
   | { type: 'allySummoned'; id: number }
   | { type: 'formChanged'; form: Form }

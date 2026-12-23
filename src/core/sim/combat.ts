@@ -4,7 +4,7 @@
 // druid forms, talent procs, and the dual-spec swap.
 
 import { BLOCK_REDUCTION, GLANCING_DAMAGE, isBehind, monsterDefense, rollAttack } from '../combat/table';
-import { HERO_RADIUS, MONSTERS } from '../content';
+import { HERO_RADIUS } from '../content';
 import type { BarSpell } from '../combat/loadout';
 import type { Form, Fx, Gain, Proc, Resource } from '../combat/types';
 import { TICK_SECONDS, ticks } from '../rules';
@@ -36,7 +36,7 @@ function trapOf(sim: RaidSim, ref: TargetRef | null): TrapState | null {
 /** Where a target is and how big; null if it's gone. */
 export function targetSpot(sim: RaidSim, ref: TargetRef | null): { x: number; y: number; r: number } | null {
   const m = monsterOf(sim, ref);
-  if (m) return { x: m.x, y: m.y, r: MONSTERS[m.type].radius };
+  if (m) return { x: m.x, y: m.y, r: sim.defs[m.type].radius };
   const t = trapOf(sim, ref);
   if (t) return { x: t.tx + 0.5, y: t.ty + 0.5, r: 0.45 };
   return null;
@@ -57,7 +57,7 @@ export function nearestEnemy(sim: RaidSim, range: number): TargetRef | null {
     const dx = m.x - h.x;
     const dy = m.y - h.y;
     const d = Math.sqrt(dx * dx + dy * dy);
-    if (d > range + MONSTERS[m.type].radius) continue;
+    if (d > range + sim.defs[m.type].radius) continue;
     if (!hasLineOfSight(sim.grid, h.x, h.y, m.x, m.y)) continue;
     const facing = d > 1e-6 ? (dx * h.fx + dy * h.fy) / d : 1;
     const score = d - facing * 1.5 - (m.aware ? 1 : 0);
@@ -286,7 +286,7 @@ function monstersNear(sim: RaidSim, x: number, y: number, radius: number): Monst
   const out: MonsterState[] = [];
   for (const m of sim.monsters) {
     if (m.mode === 'dead' || m.reserve) continue;
-    const r = radius + MONSTERS[m.type].radius;
+    const r = radius + sim.defs[m.type].radius;
     if ((m.x - x) ** 2 + (m.y - y) ** 2 <= r * r) out.push(m);
   }
   return out;
@@ -310,7 +310,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
       heroHit(sim, ctx.target, amount, fx.school ?? 'physical', false, events, { auto: ctx.auto });
       if (fx.cleave) {
         let n = 0;
-        for (const m of monstersNear(sim, spot.x, spot.y, 1.6)) {
+        for (const m of monstersNear(sim, spot.x, spot.y, sim.distances.cleave)) {
           if (ctx.target.kind === 'monster' && m.id === ctx.target.id) continue;
           if (n++ >= fx.cleave) break;
           heroHit(sim, { kind: 'monster', id: m.id }, amount * 0.6, fx.school ?? 'physical', false, events);
@@ -358,7 +358,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
         if (base > 0) heroHit(sim, { kind: 'monster', id: m.id }, base * ctx.mult, fx.school, ctx.spell, events, { fromX: c.x, fromY: c.y });
         if (m.mode === 'dead') continue;
         control(m, fx);
-        if (fx.knock && !m.boss && m.mode !== 'dormant' && MONSTERS[m.type].behaviour.kind !== 'guard') {
+        if (fx.knock && !m.boss && m.mode !== 'dormant' && sim.defs[m.type].behaviour.kind !== 'guard') {
           const dx = m.x - c.x;
           const dy = m.y - c.y;
           const d = Math.sqrt(dx * dx + dy * dy);
@@ -424,7 +424,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
       const dy = spot.y - h.y;
       const d = Math.sqrt(dx * dx + dy * dy);
       const travel = Math.max(0, d - spot.r - 0.6);
-      const n = Math.max(1, Math.ceil(travel / 0.6));
+      const n = Math.max(1, Math.ceil(travel / sim.distances.chargeStep));
       h.charge = { ticks: n, stepX: (dx / d) * (travel / n), stepY: (dy / d) * (travel / n), stun: fx.stun ?? 0 };
       h.invulnerableTicks = Math.max(h.invulnerableTicks, n);
       return;
@@ -432,10 +432,13 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
     case 'blink': {
       const fromX = h.x;
       const fromY = h.y;
-      const n = Math.ceil(fx.distance / 0.25);
+      // Forward along your steering (never into the enemy you're looking at); backwards away from your target.
+      const n = Math.ceil(Math.abs(fx.distance) / 0.25);
+      const dirX = sim.wow && fx.distance > 0 ? h.headX : h.fx;
+      const dirY = sim.wow && fx.distance > 0 ? h.headY : h.fy;
       for (let i = 0; i < n; i++) {
-        const nx = h.x + (h.fx * fx.distance) / n;
-        const ny = h.y + (h.fy * fx.distance) / n;
+        const nx = h.x + (dirX * fx.distance) / n;
+        const ny = h.y + (dirY * fx.distance) / n;
         if (circleHitsWall(sim.grid, nx, ny, HERO_RADIUS)) break;
         h.x = nx;
         h.y = ny;
@@ -535,7 +538,7 @@ function inRange(sim: RaidSim, s: BarSpell, ref: TargetRef | null): boolean {
   if (!spot) return false;
   const h = sim.hero;
   const d = Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r;
-  const reach = s.range === 'melee' ? 1.25 : s.range;
+  const reach = s.range === 'melee' ? sim.distances.melee : s.range;
   if (d > reach) return false;
   return s.range === 'melee' || hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y);
 }
@@ -564,15 +567,23 @@ export function spellInRange(sim: RaidSim, slot: number, ref: TargetRef | null):
 }
 
 /** Tries to start the spell in a slot now. Returns true if it started (or was handled). */
-function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean): 'started' | 'later' | 'failed' {
+function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean, moving: boolean): 'started' | 'later' | 'failed' {
   const h = sim.hero;
   const s = sim.loadout.bar[slot];
   if (!s) return 'failed';
   if (h.dashTicks > 0 || h.charge || h.swapTicks > 0) return 'later';
   if (h.cast || (!s.offGcd && h.gcd > 0)) return 'later';
-  if ((h.cooldowns[slot] ?? 0) > 0) {
+  const wait = h.cooldowns[slot] ?? 0;
+  if (wait > 0) {
+    // Almost ready: queue it, just like at the end of the global cooldown.
+    if (wait <= ticks(QUEUE_WINDOW)) return 'later';
     if (!quiet) events.push({ type: 'notReady' });
     return 'failed';
+  }
+  if (sim.wow && moving && s.cast > 0 && !s.mobile) {
+    // Spells with a cast time need you to stand still; a queued one starts the moment you stop.
+    if (!quiet) events.push({ type: 'needStill' });
+    return 'later';
   }
   if (s.forms && !s.forms.includes(h.form)) {
     // Druid: abilities of another form shift you into it first.
@@ -583,7 +594,7 @@ function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean
   let target = h.target;
   if (needsTarget(s)) {
     if (!targetSpot(sim, target)) {
-      target = nearestEnemy(sim, s.range === 'melee' ? 2.5 : (s.range as number));
+      target = nearestEnemy(sim, s.range === 'melee' ? sim.distances.meleeSeek : (s.range as number));
       if (target) setTarget(sim, target, events);
     }
     if (!target) {
@@ -663,7 +674,7 @@ function stepAutoAttack(sim: RaidSim, events: SimEvent[]): void {
   if (!spot) return;
   const a = sim.auto;
   const d = Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r;
-  const reach = a.ranged ? a.range : 1.25;
+  const reach = a.ranged ? a.range : sim.distances.melee;
   if (d > reach || (a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y))) return;
   const target = h.target!;
   const speed = ticks(a.speed / sim.heroAttackSpeed());
@@ -719,14 +730,15 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
   // "Attack": start auto-attacking (picks the nearest enemy if nothing is selected).
   if (input.attack) {
     if (!h.target) {
-      const near = nearestEnemy(sim, Math.max(sim.auto.range, 3));
+      const near = nearestEnemy(sim, Math.max(sim.auto.range, sim.distances.meleeSeek));
       if (near) setTarget(sim, near, events);
     }
     if (h.target) h.autoAttack = true;
   }
   // Face the target (strafing like in WoW).
+  // On the move you look where you run, so kiting feels right; the shot still goes to the target.
   const spot = targetSpot(sim, h.target);
-  if (spot && !h.charge) {
+  if (spot && !h.charge && !(sim.wow && moving)) {
     const dx = spot.x - h.x;
     const dy = spot.y - h.y;
     const d = Math.sqrt(dx * dx + dy * dy);
@@ -753,9 +765,9 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
   // Ability pressed: start now, or queue it if the GCD/cast is nearly done.
   const pressed = input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
   if (pressed >= 0 && h.swapTicks === 0) {
-    const r = tryStart(sim, pressed, events, false);
+    const r = tryStart(sim, pressed, events, false, moving);
     if (r === 'later') {
-      const left = Math.max(h.gcd, h.cast ? h.cast.ticks : 0);
+      const left = Math.max(h.gcd, h.cast ? h.cast.ticks : 0, h.cooldowns[pressed] ?? 0);
       if (left <= ticks(QUEUE_WINDOW)) {
         h.queued = pressed;
         h.queuedTicks = ticks(QUEUE_WINDOW) + 2;
@@ -764,7 +776,7 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
   }
   if (h.queued >= 0) {
     if (--h.queuedTicks <= 0) h.queued = -1;
-    else if (tryStart(sim, h.queued, events, true) !== 'later') h.queued = -1;
+    else if (tryStart(sim, h.queued, events, true, moving) !== 'later') h.queued = -1;
   }
 
   stepAutoAttack(sim, events);
@@ -843,9 +855,9 @@ function stepAlly(sim: RaidSim, a: AllyState, events: SimEvent[]): void {
   if (!ref) {
     let best = Infinity;
     for (const m of sim.monsters) {
-      if (m.mode === 'dead' || m.reserve || !m.aware) return;
+      if (m.mode === 'dead' || m.reserve || !m.aware) continue;
       const dd = (m.x - a.x) ** 2 + (m.y - a.y) ** 2;
-      if (dd < best && dd < 64) {
+      if (dd < best && dd < (sim.wow ? 900 : 64)) {
         best = dd;
         ref = { kind: 'monster', id: m.id };
       }
@@ -867,8 +879,8 @@ function stepAlly(sim: RaidSim, a: AllyState, events: SimEvent[]): void {
     const dx = h.x - a.x;
     const dy = h.y - a.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist > 1.6) moveBody(sim.grid, a, (dx / dist) * step, (dy / dist) * step, 0.3);
-    if (dist > 12) {
+    if (dist > sim.distances.petFollow) moveBody(sim.grid, a, (dx / dist) * step, (dy / dist) * step, 0.3);
+    if (dist > sim.distances.petLeash) {
       a.x = h.x;
       a.y = h.y;
     }
