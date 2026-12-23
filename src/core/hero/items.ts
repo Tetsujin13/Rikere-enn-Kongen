@@ -99,7 +99,7 @@ export function budgetUsed(mods: StatMods): number {
 
 // ------------------------------------------------------------ catalogue
 
-interface BaseItem {
+export interface BaseItem {
   id: string;
   slot: ItemSlot;
   name: string;
@@ -135,6 +135,8 @@ const BASES: BaseItem[] = [
   { id: 'whetstone', slot: 'trinket', name: 'Slipestein', stats: { damage: 2, str: 1 }, teaches: ['brute'] },
 ];
 
+/** Everything the smithy knows how to make besides weapons and shields. */
+export const ARMOUR_BASES: readonly BaseItem[] = BASES;
 const BASE_BY_ID: Record<string, BaseItem> = Object.fromEntries(BASES.map((b) => [b.id, b]));
 
 const SUFFIXES: Record<Rarity, string[]> = {
@@ -175,11 +177,11 @@ const STEP: Partial<Record<StatKey, number>> = {
 const PCT_STEP = 0.01;
 
 /** Rolls an armour or jewellery piece from a base, spending the budget on its stats. */
-export function rollItem(rng: Rng, level: number, rarity: Rarity, baseId?: string): Omit<Item, 'uid'> {
+export function rollItem(rng: Rng, level: number, rarity: Rarity, baseId?: string, made?: { fill: number; focus: StatKey | null }): Omit<Item, 'uid'> {
   const base = baseId ? (BASE_BY_ID[baseId] as BaseItem) : pick(rng, BASES);
-  const budget = statBudget(level, rarity) * (0.85 + rng.next() * 0.15);
+  const budget = statBudget(level, rarity) * (made ? made.fill : 0.85 + rng.next() * 0.15);
   const keys = Object.keys(base.stats) as StatKey[];
-  const weights = keys.map((k) => base.stats[k] ?? 0);
+  const weights = keys.map((k) => (base.stats[k] ?? 0) * (made?.focus === k ? 4 : 1));
   const total = weights.reduce((a, b) => a + b, 0);
   const mods: StatMods = {};
   let spent = 0;
@@ -250,7 +252,7 @@ export function itemMods(items: readonly Item[]): StatMods {
 /** Plausibility for the server: no item stronger than its level and rarity allow. */
 export function itemProblem(item: Item, heroLevel: number): string | null {
   if (item.level > heroLevel + 2) return `${item.name} har for høyt nivå.`;
-  if (budgetUsed(item.mods) > statBudget(item.level, item.rarity) * 1.05 + 0.5) return `${item.name} er for sterk.`;
+  if (budgetUsed(item.mods) > statBudget(item.level, item.rarity) * (item.tags?.includes('forged') ? 1.16 : 1.05) + 0.5) return `${item.name} er for sterk.`;
   return null;
 }
 

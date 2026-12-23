@@ -29,12 +29,28 @@ class Human(Clay):
             o[b] = k
         # Cloth and muscle over the shoulder follow the arm.
         a = sm(s.sh[0] * .62, s.sh[0] * 1.15, p[:, 0]) * (y > s.s3[1] - .02); [o.__setitem__(b, o[b] * (1 - a)) for b in o]; o['clavicle_l'] = a * (1 - sm(s.sh[0] * .9, s.sh[0] * 1.25, p[:, 0])); o['upperarm_l'] = a - o['clavicle_l']; return o
-    def skirtw(s, p, top=None, side=.07):
+    def skirtw(s, p, top=None, side=.07, hold=.86):
         """A hanging skirt: held by the hips, swung by the legs."""
-        top = top or s.pel[1] + .02; y = p[:, 1]; k = sm(top, s.kn[1] + .08, y) * .86; side = sm(-side, side, p[:, 0]); low = sm(s.kn[1] + .06, s.an[1] + .1, y) * .5
+        top = top or s.pel[1] + .02; y = p[:, 1]; k = sm(top, s.kn[1] + .08, y) * hold; side = sm(-side, side, p[:, 0]); low = sm(s.kn[1] + .06, s.an[1] + .1, y) * .5
         return {'pelvis': 1 - k, 'thigh_l': k * side * (1 - low), 'calf_l': k * side * low, 'thigh_r': k * (1 - side) * (1 - low), 'calf_r': k * (1 - side) * low}
+    def tabw(s, p, nm):
+        """A loose strip on its own joints."""
+        y = p[:, 1]; b = ['pelvis'] + [f'{nm}_{i}' for i in range(1, 5)]; ys = [s.j(q)[1] for q in b[1:]]; at = [ys[0] + .02] + [ys[0] - .05] + ys[1:]; o = {}
+        for i in range(5):
+            k = np.ones(len(y), F)
+            if i: k *= np.clip((at[i - 1] - y) / (at[i - 1] - at[i]), 0, 1)
+            if i < 4: k *= np.clip((y - at[i + 1]) / (at[i] - at[i + 1]), 0, 1)
+            o[b[i]] = k
+        return o
     def capew(s, p):
-        y = p[:, 1]; a = sm(s.s3[1] + .05, s.s1[1], y); b = sm(s.s1[1], s.kn[1], y) * .5; side = sm(-.12, .12, p[:, 0]); return {'spine_03': 1 - a, 'spine_01': a * (1 - b), 'thigh_l': a * b * side, 'thigh_r': a * b * (1 - side)}
+        # Hangs on its own chain of joints, which the game swings.
+        y = p[:, 1]; ys = [s.j('cape_%d' % i)[1] for i in range(1, 6)]; o = {}; b = ['spine_03'] + ['cape_%d' % i for i in range(1, 6)]; at = [ys[0] + .05] + [ys[0] - .06] + ys[1:]
+        for i in range(6):
+            k = np.ones(len(y), F)
+            if i: k *= np.clip((at[i - 1] - y) / (at[i - 1] - at[i]), 0, 1)
+            if i < 5: k *= np.clip((y - at[i + 1]) / (at[i] - at[i + 1]), 0, 1)
+            o[b[i]] = k
+        return o
     # ---------------------------------------------------------------- the body itself
     def rings(s, grow=0.0, lo=None, hi=None, folds=0.0):
         """The trunk as rings; clothes use the same ones, a little larger."""
@@ -89,25 +105,25 @@ class Human(Clay):
     # ---------------------------------------------------------------- faces
     def head(s, skin, eye=0x4a7aa8, brow=0x4a3020, jaw=.5, nose=.5, cheeks=.4, brows=.4, lips=None, ears='person', glow=0, age=0.0, stubble=None, sclera=0xe9e2d6, tusks=0, scar=False, lid=.0, mouth=True, wide=1.0):
         r, c = s.r, s.c; fe = s.female; s.group('head', .3 * r); s.defw = HEADW; B = T(c, None, r); old = s.base; s.base = old @ B; U = r # shapes below in head units
-        dark = tone(skin, .8); red = np.clip(rgb(skin) * (F([1.08, .92, .9]) if fe else F([1.1, .87, .85])), 0, 1); K = lambda q: q * r
-        s.ell((0, .24, -.14), (.80 * wide, .84, .96), skin); s.ell((0, -.16, .22), (.64 * wide, .8, .66), skin, k=K(.25)); s.ell((0, -.56 - .05 * jaw, .32), ((.40 + .2 * jaw) * wide, .36, .46), (dark, skin), k=K(.25)); s.ell((0, -.84 - .06 * jaw, .54), (.15 + .1 * jaw, .15, .16), skin, k=K(.2))
+        dark = tone(skin, .8); red = np.clip(rgb(skin) * (F([1.04, .95, .935]) if fe else F([1.05, .92, .9])), 0, 1); K = lambda q: q * r
+        s.ell((0, .24, -.14), (.80 * wide, .84, .96), skin); s.ell((0, -.16, .22), ((.555 if fe else .6) * wide, .8, .66), skin, k=K(.25)); s.ell((0, -.56 - .05 * jaw, .32), (((.31 if fe else .37) + .2 * jaw) * wide, .36, .46), (mixc(dark, skin, .5), skin), k=K(.25)); s.ell((0, -.84 - .06 * jaw, .54), (.15 + .1 * jaw, .15, .16), skin, k=K(.2))
         if jaw > .3: s.ell((.42 * wide, -.5, .1), (.13 + .1 * jaw, .26, .3), skin, k=K(.2))
-        s.ell((.44 * wide, -.13, .56), (.2 + .06 * cheeks, .15 + .04 * cheeks, .22), red, k=K(.18)); s.cone((.04, .2, .86), (.5 * wide, .2, .6), .07 + .06 * brows, .06 + .05 * brows, skin, k=K(.14))
+        s.ell((.46 * wide, -.09, .53), (.17 + .05 * cheeks, .12 + .03 * cheeks, .2), red, k=K(.18)); s.cone((.04, .2, .86), (.5 * wide, .2, .6), .045 + .06 * brows, .04 + .05 * brows, skin, k=K(.14)) if not fe else None
         s.cut(s.ell, (.3 * wide, .0, .95), (.2, .12, .16), tone(skin, .92), k=K(.14), carvepaint=True); n = nose
         s.cone((0, .14, .84), (0, -.2, 1.0 + .16 * n), .075, .085 + .05 * n, skin, k=K(.12)); s.ell((0, -.23, 1.0 + .17 * n), (.1 + .05 * n, .09 + .04 * n, .1 + .04 * n), red, k=K(.06)); s.ell((.1 + .03 * n, -.26, .95 + .06 * n), (.06 + .03 * n, .055, .08), red, k=K(.06)); s.cut(s.ell, (.06 + .02 * n, -.325, .97 + .09 * n), (.035, .03, .05), tone(skin, .35), k=K(.03), carvepaint=True)
         if mouth:
-            lp = lips if lips is not None else np.clip(rgb(skin) * F([1.05, .74, .72]), 0, 1); full = .042 if fe else .03; s.ell((0, -.5, .74), (.3, .19, .22), skin, k=K(.2)); s.tube([(.23, -.5, .8), (.1, -.475, .93), (0, -.49, .955)], [.012, full, full * .9], lp, k=K(.03)); s.tube([(.21, -.52, .81), (.09, -.57, .92), (0, -.575, .94)], [.012, full * 1.1, full * 1.2], lp, k=K(.03)); s.cut(s.tube, [(.21, -.512, .86), (.1, -.522, .985), (0, -.53, 1.005)], [.007, .014, .015], tone(skin, .3), k=K(.02), carvepaint=True)
+            lp = lips if lips is not None else np.clip(rgb(skin) * F([1.05, .74, .72]), 0, 1); full = .042 if fe else .03; s.ell((0, -.5, .74), (.25, .19, .22), skin, k=K(.2)); m = .175 if fe else .21; s.tube([(m, -.487, .82), (.09, -.475, .93), (0, -.488, .955)], [.012, full, full * .9], lp, k=K(.03)); s.tube([(m - .02, -.515, .83), (.08, -.565, .92), (0, -.572, .94)], [.012, full * 1.1, full * 1.2], lp, k=K(.03)); s.cut(s.tube, [(m, -.498, .88), (.09, -.52, .985), (0, -.525, 1.005)], [.004, .009, .01], np.clip(rgb(skin) * F([.5, .34, .32]), 0, 1), k=K(.02), carvepaint=True)
         # Lids first, then the eye itself behind them.
-        up = tone(skin, .82 if not fe else .74); s.tube([(.13, .02, .84), (.3 * wide, .115 - lid, .885), (.47 * wide, .03, .74)], [.03, .046, .03], up, k=K(.05)); s.tube([(.14, -.02, .84), (.3 * wide, -.085 + lid * .4, .855), (.46 * wide, .0, .74)], [.02, .026, .022], dark, k=K(.05))
-        if fe: s.group('lash', .0); s.tube([(.14, .012, .885), (.3 * wide, .078 - lid, .935), (.5 * wide, .05, .77)], [.008, .016, .01], 0x20161c, w=HEADW)
-        s.group('eyes', 0); e = v3(.295 * wide, .008, .7); s.ell(e, .182, sclera, glow=glow, w=HEADW); g = max(glow, .0)
+        up = tone(skin, .82 if not fe else .74); s.tube([(.13, .02, .84), (.3 * wide, .12 - lid, .885), (.47 * wide, .05 if fe else .03, .74)], [.024 if fe else .03, .036 if fe else .046, .024 if fe else .03], up, k=K(.05)); s.tube([(.14, -.03, .835), (.3 * wide, -.09 + lid * .4, .862), (.47 * wide, .005, .74)], [.014, .02, .016], tone(skin, .93), k=K(.06))
+        if fe: s.group('lash', .0); s.tube([(.14, .012, .885), (.3 * wide, .082 - lid, .935), (.51 * wide, .085, .76)], [.007, .015, .009], 0x20161c, w=HEADW)
+        s.group('eyes', 0); e = v3(.295 * wide, .008, .7); s.ell(e, .18, sclera, glow=glow, w=HEADW); g = max(glow, .0)
         s.paint('eyes', s.ell, e + v3(-.012, 0, .165), (.082, .086, .05), (tone(eye, 1.35), tone(eye, .7)), soft=.012 * r, glow=max(.12, glow)); s.paint('eyes', s.ell, e + v3(-.012, 0, .18), (.038, .042, .05), 0x08060c, soft=.01 * r) if not glow else None; s.paint('eyes', s.ell, e + v3(.022, .04, .17), (.02, .02, .05), 0xffffff, soft=.008 * r, glow=.6, mir=True) if not glow else None
-        if brow is not None: s.group('brow', .004); s.tube([(.1, .175 + .02 * (1 - brows), .93), (.3 * wide, .27 - .05 * brows, .90), (.53 * wide, .2, .68)], [.045, .055 if not fe else .035, .018], brow, relief=(2, .02 * r, 14, .3), w=HEADW, k=K(.03))
+        if brow is not None: s.group('brow', .004); s.tube([(.1, .225 - .035 * brows, .925), (.3 * wide, .30 - .05 * brows, .90), (.53 * wide, .22, .68)], [.036 if not fe else .02, .044 if not fe else .024, .012], brow, relief=(2, .02 * r, 14, .3), w=HEADW, k=K(.03))
         s.group('head')
         if stubble is not None: s.paint('head', s.ell, (0, -.66, .42), (.66, .42, .66), lerp(rgb(skin), rgb(stubble), .45), soft=.25 * r)
         for q in range(int(age * 4)): s.cut(s.tube, [(.12, .36 + q * .09, .86 - q * .05), (0, .34 + q * .09, .9 - q * .05)], [.008, .012], dark, k=K(.03))
         if age > .3: s.cut(s.tube, [(.17, -.22, .92), (.28, -.42, .82), (.3, -.56, .72)], [.01, .018, .008], dark, k=K(.05))
-        s.paint('head', s.ell, (.42 * wide, -.2, .7), (.2, .17, .3), red, soft=.13 * r)
+        s.paint('head', s.ell, (.42 * wide, -.2, .7), (.16, .13, .3), np.clip(rgb(skin) * F([1.06, .88, .86]), 0, 1), soft=.16 * r)
         if scar: s.x.base = B; s.x.groups.setdefault('scar', 0); s.x.base = np.eye(4)
         if ears == 'person': s.group('ear', K(.05)); s.ell((.78 * wide, -.02, -.04), (.07, .2, .13), skin, R=rot(0, .35, -.12), w=HEADW); s.torus((.83 * wide, .0, -.05), .13, .035, red, R=rot(0, .35, PI / 2 - .12) @ rot(0, 0, 0), w=HEADW); s.cut(s.ell, (.87 * wide, -.02, .0), (.05, .1, .07), dark, k=K(.04), carvepaint=True)
         if ears == 'long':
@@ -181,6 +197,10 @@ class Human(Clay):
         if to > 1: s.ell(s.el + v3(0, 0, -.01), (.05, .055 * b + .012, .058 * b + .012), c, w={'upperarm_l': .5, 'lowerarm_l': .5}, k=.03, relief=relief)
         if cuff is not None:
             s.group(name + 'cuff', .0); x = s.sh[0] + pos(to); R = rad(to); s.cyl((x - .035, s.sh[1], s.sh[2] + flare * .035 * -1), (x + .004, s.sh[1], s.sh[2] - flare * .035), R + .004, R + .007, (tone(cuff, .9), cuff), rnd=.006, sz=1.04 + flare * .2 * to, w='lowerarm_l' if to > 1 else 'upperarm_l', metal=0)
+        if flare > .3: # a wide sleeve is hollow, and lined
+            o = v3(s.sh[0] + pos(to), s.sh[1], s.sh[2] - flare * .035); sz = 1.04 + flare * .2 * to; q = rad(to)
+            for g in (name, name + 'cuff'):
+                if g in s.groups: s.group(g); s.cut(s.cone, o + v3(.05, 0, 0), o - v3(.2, 0, 0), q * .78, .03, tone(cuff if cuff is not None else c, .34), flat=sz, ref=(0, 0, 1), k=.004, carvepaint=True)
         return s
     def trousers(s, c, to=None, grow=.012, relief=CLOTH, puff=0.0):
         b = s.bulk * s.legk; s.group('trousers', .03); th, kn, an = s.th, s.kn, s.an; to = to if to is not None else an[1] + .08; g = grow
@@ -203,7 +223,7 @@ class Human(Clay):
     def shinw(s, p): a = sm(s.an[1] + .035, s.an[1] - .015, p[:, 1]); return {'calf_l': 1 - a, 'foot_l': a}
     def gloves(s, c, cuff=None, long=.35, trim=None):
         b = s.bulk * s.armk * (.88 if s.female else 1.04); s.hand(c, b * 1.08); s.group('glove', .02); at = T(s.ha, frame((-1, 0, 0), (0, 0, 1))); l = (s.ha[0] - s.el[0]) * long + .02
-        s.loft([(-.012, .037 * b, .04 * b), (.02, .038 * b, .041 * b), (l * .6, .046 * b, .049 * b), (l, .056 * b, .06 * b)], at, c=(tone(c, .9), c if cuff is None else cuff), w=[(0, 'hand_l'), (.3, 'lowerarm_l'), (1, 'lowerarm_l')], relief=LEATHER_R, rnd=.008)
+        s.loft([(-.012, .037 * b, .04 * b), (.02, .038 * b, .041 * b), (l * .6, (.046 if long > .25 else .041) * b, (.049 if long > .25 else .043) * b), (l, (.056 if long > .25 else .042) * b, (.06 if long > .25 else .044) * b)], at, c=(tone(c, .9), c if cuff is None else cuff), w=[(0, 'hand_l'), (.3, 'lowerarm_l'), (1, 'lowerarm_l')], relief=LEATHER_R, rnd=.008)
         if trim is not None: s.group('glovetrim', 0); s.torus(s.ha + v3(-l, 0, 0), .056 * b, .009, trim, R=frame((1, 0, 0)), w='lowerarm_l', metal=1)
         return s
     def belt(s, c, buckle=0xd8b060, y=None, h=.036, grow=.03, gem=None, studs=0, pouches=0, shape='plate'):
@@ -220,10 +240,10 @@ class Human(Clay):
         return s
     def skirt(s, c, to, hem=None, flare=1.0, folds=9, fold=.075, top=None, arc=None, ragged=0, grow=.022, name='skirt', lining=None, relief=CLOTH, hemh=.035, shell=.016, w=None):
         """A skirt from the belt down to height `to`."""
-        top = top if top is not None else s.pel[1] + .05; rx, rz, cz = s.at_y(top, grow); s.group(name, .01); f = flare * .16; L_ = top - to; W = w or (lambda p: s.skirtw(p))
+        top = top if top is not None else s.pel[1] + .05; rx, rz, cz = s.at_y(top, grow); s.group(name, .01); f = flare * .16; L_ = top - to; _ = 0
         # Clears the thighs.
-        hipx = s.th[0] + .1 * s.bulk * s.legk + grow; m = []
-        for t in (0, .12, .3, .55, .8, 1.0): y = top - L_ * t; e = f * (t ** .85) * (L_ / .85) ** .6; m.append((y, max(rx, hipx * min(1, t * 5) if t > 0 else 0) + e, max(rz, .115 * s.bulk + grow) + e * .92, 0, cz - .004 * t, fold * min(1, t * 2.2), 2.1))
+        hipx = s.th[0] + .112 * s.bulk * s.legk + grow; m = []; W = w or (lambda p: s.skirtw(p, hold=.7 if to < .2 else .86))
+        for t in (0, .12, .3, .55, .8, 1.0): y = top - L_ * t; e = f * (t ** .85) * (L_ / .85) ** .6; m.append((y, max(rx, hipx * min(1, t * 5) if t > 0 else 0) + e, max(rz, (.115 + .03 * min(1, t * 4)) * s.bulk + grow) + e * .92, 0, cz - .004 * t, fold * min(1, t * 2.2), 2.1))
         s.loft(m, c=(tone(c, .72), c), shell=shell, folds=folds, arc=arc, w=W, relief=relief, rnd=.005)
         if ragged:
             for i in range(ragged): a = (i + .5) / ragged * PI; q = m[-1]; h = (.05 + .07 * ((i * 7 % 5) / 5)) * min(1, L_ / .5); s.cut(s.cone, (math.sin(a) * q[1], to - .02, cz + math.cos(a) * q[2]), (math.sin(a) * q[1] * .97, to + h, cz + math.cos(a) * q[2] * .97), .035, .008, c, ref=(math.sin(a), 0, math.cos(a)), k=.004)
@@ -233,11 +253,12 @@ class Human(Clay):
     def tabard(s, c, to, hem=None, wide=.42, flare=1.0, both=True, emblem=None, top=None, grow=.034, ecol=None):
         """A strip hanging in front (and behind)."""
         flare = flare + (.14 if flare > .9 else .05)
-        for q, nm in ((0, 'tabf'),) + (((PI, 'tabb'),) if both else ()): s.skirt(c, to, hem, flare, folds=5, fold=.028, arc=(q - wide, q + wide), grow=grow, name=nm, top=top, hemh=.028, shell=.012, w=lambda p: s.skirtw(p, side=.3))
+        if to <= .22: grow += .022
+        for q, nm in ((0, 'tabf'),) + (((PI, 'tabb'),) if both else ()): s.skirt(c, to, hem, flare, folds=5, fold=.028, arc=(q - wide, q + wide), grow=grow, name=nm, top=top, hemh=.028, shell=.012, w=(lambda p, nm=nm: s.tabw(p, nm)) if to > .22 else None)
         if emblem: # painted on the front piece
             y = lerp(top or s.pel[1], to, .55); rx, rz, cz = s.at_y(s.pel[1], grow); e = ecol or hem; s.group('tabf'); emblem(s, v3(0, y, 0), e)
         return s
-    def cape(s, c, to, lining=None, hem=None, wide=1.0, ragged=0, clasp=0xd8b060, folds=9, fold=.055, collar=0):
+    def cape(s, c, to, lining=None, hem=None, wide=1.0, ragged=0, clasp=0xd8b060, folds=11, fold=.085, collar=0):
         s.group('cape', .012); top = s.nk[1] - .005; sh = s.sh[0]; a = .98 * wide; ys = [top, top - .06, s.s3[1], s.s1[1], s.kn[1] + .1, to]; ys = [y for y in ys if y > to + .03] + [to]; rows = []
         for y in ys: t = (top - y) / (top - s.an[1]); rows.append((y, sh * .5 + sh * .62 * min(1, (top - y) / .09) + .13 * t, .1 * s.bulk + .075 * min(1, (top - y) / .09) + .18 * t, 0, -.035 - .03 * t, fold * min(1, t * 5), 2.2))
         s.loft(rows, c=(tone(c, .7), c), shell=.014, folds=folds, arc=(PI - a * 1.25, PI + a * 1.25), w=s.capew, relief=CLOTH, rnd=.005)
@@ -267,30 +288,62 @@ class Human(Clay):
         return s
     # ---------------------------------------------------------------- armour
     def cuirass(s, c, trim, grow=.03, ribs=True, gem=None, abs_=True, metal=1, line=True, lo=None, relief=DENT):
-        s.group('cuirass', .014); lo = lo if lo is not None else s.s1[1] - .02; hi = s.nk[1] - .045; b = s.bulk; cc = (tone(c, .82), tone(c, 1.05)); s.loft(s.rings(grow, lo, hi), c=cc, w=s.trunk, rnd=.014, metal=metal, relief=relief)
-        y3 = s.s3[1]
-        if s.female: s.ell((s.sh[0] * .42, y3 + .012, .102 * b), np.ones(3) * (.07 * b + grow * .9), cc, w='spine_03', k=.02, metal=metal, relief=relief)
-        else: s.ell((s.sh[0] * .45, y3 + .045, .095 * b * s.chest), (s.sh[0] * .52 + grow * .7, .08 * b + grow * .7, .062 * b + grow), cc, R=rot(-.15, .22, -.12), w='spine_03', k=.012, metal=metal, relief=relief)
-        if abs_:
-            for i in range(3): y = lerp(s.s1[1] + .02, y3 - .055, i / 2); p = s.front(.042 * b, y, grow); s.ell(p - v3(0, 0, .012), (.045 * b, .031, .022), cc, w=s.trunk, k=.006, metal=metal)
-        if ribs:
-            for i in range(3): y = y3 - .075 - i * .045; p0, p1 = s.front(.1 * b, y, grow), v3(s.at_y(y, grow)[0] * .98, y + .045, 0); s.cut(s.tube, [p0 + v3(0, 0, .006), lerp(p0, p1, .5) + v3(.02, 0, .035), p1 + v3(.006, 0, .02)], [.0028, .0036, .0022], tone(c, .55), k=.006, carvepaint=True)
-        s.group('ctrim', .0); q = s.rings(grow); T_ = dict(c=trim, metal=1, w=s.trunk)
-        s.loft([(lo - .004, *(np.array(s.at_y(lo, grow)[:2]) + .006), 0, s.at_y(lo)[2], 0, 2.35), (lo + .02, *(np.array(s.at_y(lo + .02, grow)[:2]) + .007), 0, s.at_y(lo + .02)[2], 0, 2.35)], **{**T_, 'c': (tone(trim, .8), trim)}, rnd=.005); N = [s.front(x, y, grow + .004) for x, y in ((0, hi - .065), (s.sh[0] * .25, hi - .045), (s.sh[0] * .5, hi - .005))]; s.tube(N, [.012, .012, .012], trim, metal=1, w=s.trunk, k=.0)
-        if line: s.tube([s.front(0, hi - .065, grow + .003), s.front(0, y3, grow - .002), s.front(0, lo + .03, grow + .004)], [.011, .009, .011], trim, metal=1, w=s.trunk, k=0)
-        s.tube([v3(s.sh[0] * .5, hi - .0, .07 * b), v3(s.sh[0] * .56, hi + .045, .0), v3(s.sh[0] * .5, hi + .0, -.09 * b)], [.018, .02, .018], tone(trim, .8), w=s.trunk, k=0, flat=1, relief=LEATHER_R)
-        if gem is not None: p = s.front(0, y3 + .045, grow + .012); s.group('gem', 0); s.torus(p, .032, .009, trim, R=rot(PI / 2), metal=1, w='spine_03'); s.ell(p, (.028, .032, .018), gem, glow=.85, w='spine_03')
+        """Metal: a breastplate over a row of lames. Leather (metal < .5): a sewn and laced jerkin."""
+        lo = lo if lo is not None else s.s1[1] - .02; hi = s.nk[1] - .045; b = s.bulk; cc = (tone(c, .78), tone(c, 1.05)); y3 = s.s3[1]; W = s.trunk; T_ = dict(metal=1, w=W, k=0); mid = y3 - (.05 if metal >= .5 else .0); O = dict(w=W, metal=metal, relief=relief)
+        def band(y0, y1, g, col, th=.0, name='ctrim', **q): s.group(name, 0); a0, a1 = s.at_y(y0, grow + g), s.at_y(y1, grow + g); s.loft([(y0, a0[0] + th, a0[1] + th, 0, a0[2], 0, 2.35), (y1, a1[0], a1[1], 0, a1[2], 0, 2.35)], c=col, rnd=.004, w=W, **q)
+        s.group('cuirass', .014)
+        if metal >= .5:
+            s.loft(s.rings(grow + .006, mid - .012, hi), c=cc, rnd=.012, **O)
+            if s.female: s.ell((s.sh[0] * .42, y3 + .012, .102 * b), np.ones(3) * (.07 * b + grow * .9), cc, k=.03, **O)
+            else: s.ell((s.sh[0] * .4, y3 + .035, .092 * b * s.chest), (s.sh[0] * .56 + grow * .7, .1 * b + grow * .6, .062 * b + grow), cc, R=rot(-.12, .2, -.1), k=.03, **O)
+            s.cone(s.front(0, hi - .075, grow - .004), s.front(0, mid + .0, grow + .006), .013, .016, tone(c, 1.1), k=.03, **O)
+            # A panel hammered into each half, and the shoulder blades behind.
+            P = [s.front(x, y, grow + .03) for x, y in ((s.sh[0] * .16, y3 + .085), (s.sh[0] * .62, y3 + .075), (s.sh[0] * .74, y3 + .01), (s.sh[0] * .5, y3 - .035), (s.sh[0] * .14, y3 - .02), (s.sh[0] * .16, y3 + .085))]; s.groove(P, tone(c, .5), .0045)
+            s.ell((s.sh[0] * .46, y3 + .03, -.1 * b), (s.sh[0] * .42, .12, .045 * b + grow), cc, R=rot(.1, -.25, .12), k=.02, **O); s.groove([s.back(.035, y3 + .1, grow + .02), s.back(.02, mid + .05, grow + .02)], tone(c, .5), .0045); s.groove([s.back(s.sh[0] * .25, y3 + .09, grow + .03), s.back(s.sh[0] * .7, y3 + .06, grow + .03), s.back(s.sh[0] * .5, y3 - .02, grow + .03), s.back(s.sh[0] * .2, y3 + .0, grow + .03)], tone(c, .5), .0045)
+            n = 4 if mid - lo > .15 else 3; step = (mid - lo) / n
+            for i in range(n): # each lame tucks in under the one above
+                y0 = mid - (i + 1) * step; s.group('lame%d' % (i % 2), 0); g = .004 - .0012 * (i % 2); a0, a1, a2 = s.at_y(y0 - .006, grow + g + .008), s.at_y(y0 + step * .4, grow + g + .003), s.at_y(y0 + step + .004, grow + g - .006); s.loft([(y0 - .006, a0[0], a0[1], 0, a0[2], 0, 2.35), (y0 + step * .4, a1[0], a1[1], 0, a1[2], 0, 2.35), (y0 + step + .004, a2[0], a2[1], 0, a2[2], 0, 2.35)], c=(tone(c, 1.12), tone(c, .72)), rnd=.005, **O)
+                for a in (.62, 1.45): s.group('rivet', 0); y = y0 + step * .34; q = s.at_y(y, grow + g + .008); s.ell((math.sin(a) * q[0], y, q[2] + math.cos(a) * q[1]), .0075, tone(trim, 1.05), metal=1, w=W, k=0)
+            band(mid - .02, mid + .002, .014, (tone(trim, .8), trim), .003, metal=1)
+            for x in (.3, .58): s.group('rivet', 0); q = s.front(s.sh[0] * x, mid - .009, grow + .018); s.ell(q, .0065, tone(trim, 1.2), metal=1, w=W, k=0)
+        else:
+            s.loft(s.rings(grow, lo, hi), c=cc, rnd=.012, **O)
+            if s.female: s.ell((s.sh[0] * .42, y3 + .012, .102 * b), np.ones(3) * (.07 * b + grow * .9), cc, k=.03, **O)
+            else: s.ell((s.sh[0] * .42, y3 + .04, .092 * b * s.chest), (s.sh[0] * .52 + grow * .7, .085 * b + grow * .7, .058 * b + grow), cc, R=rot(-.14, .2, -.1), k=.03, **O)
+            D = dict(k=.006, carvepaint=True); sew = lambda pts: s.groove(pts, tone(c, .45), .0036)
+            sew([s.front(s.sh[0] * .5, hi - .02, grow + .004), s.front(s.sh[0] * .42, y3 - .06, grow + .002), s.front(s.sh[0] * .36, lo + .02, grow + .002)]); sew([s.back(s.sh[0] * .45, hi - .02, grow + .002), s.back(s.sh[0] * .3, y3 - .06, grow + .002), s.back(s.sh[0] * .3, lo + .02, grow + .002)])
+            for i in range(8): # stitches beside the seam
+                f = (i + .5) / 8; y = lerp(hi - .03, lo + .03, f); x = s.sh[0] * float(np.interp(f, [0, .6, 1], [.5, .42, .36])); p = s.front(x + .012, y, grow + .003); s.group('stitch', 0); s.cone(p - v3(.005, 0, 0), p + v3(.005, 0, 0), .0024, .0024, tone(c, 1.9), w=W, k=0)
+            if line: # laced up the front
+                s.cut(s.tube, [s.front(0, hi - .06, grow + .003), s.front(0, y3 - .02, grow + .004), s.front(0, lo + .02, grow + .004)], [.008] * 3, tone(c, .35), k=.006, carvepaint=True); n = 6
+                for i in range(n): y = lerp(hi - .085, lo + .05, i / (n - 1)); p, q = s.front(.024, y, grow + .005), s.front(0, y - .018, grow + .01); s.group('lace', 0); s.cone(p, q, .0045, .0045, tone(trim, .75), w=W, k=0); s.torus(p, .008, .003, trim, R=rot(PI / 2), metal=1, w=W, k=0)
+        s.group('ctrim', 0); band(lo - .006, lo + .018, .017 if metal >= .5 else .008, (tone(trim, .8), trim), metal=1 if metal >= .5 else 0)
+        N = [s.front(x, y, grow + .008) for x, y in ((0, hi - .065), (s.sh[0] * .25, hi - .045), (s.sh[0] * .5, hi - .005))]; s.tube(N, [.011, .011, .011], trim, **T_); s.tube([q + v3(0, -.02, .004) for q in N], [.0045] * 3, tone(trim, .8), **T_)
+        s.tube([v3(s.sh[0] * .5, hi - .0, .07 * b), v3(s.sh[0] * .56, hi + .045, .0), v3(s.sh[0] * .5, hi + .0, -.09 * b)], [.018, .02, .018], tone(trim, .7), w=W, k=0, flat=1, relief=LEATHER_R)
+        if gem is not None: # the device on the breast: a set stone with swept wings
+            p = s.front(0, y3 + .045, grow + .018); s.group('gem', 0); s.torus(p, .032, .009, trim, R=rot(PI / 2), metal=1, w='spine_03'); s.ell(p, (.028, .032, .018), gem, glow=.85, w='spine_03'); s.group('wings', .004)
+            for i, (x, y) in enumerate(((.125, .07), (.118, .022))): q = [s.skinof(s.front(a, y3 + .045 + e, grow + .03), .002) for a, e in ((.026, y * .18), (x * .55, y * .45 - .006), (x, y))]; s.tube(q, [.013, .019, .004], (tone(trim, .85), tone(trim, 1.2)), metal=1, w='spine_03', k=.004, flat=.55, ref=(0, 0, 1))
         return s
+    def groove(s, pts, c, r=.004, n=4):
+        """A line cut into whatever surface is there."""
+        q = [np.asarray(p, float) for p in pts]; q = [s.skinof(lerp(q[i], q[i + 1], t / n)) for i in range(len(q) - 1) for t in range(n)] + [s.skinof(q[-1])]; s.cut(s.tube, q, [r] * len(q), c, k=.004, carvepaint=True, n=1)
+    def skinof(s, p, off=.0):
+        """The point pulled back onto the clay as it stands."""
+        P, A = s.arrays(); q = np.ascontiguousarray(np.array([p], F)); n = np.zeros_like(q); L.settle(ptr(P), len(P), ptr(A), 1, ptr(q), ptr(n), ctypes.c_float(.002), 12); return q[0].astype(float) + n[0] * off
     def pauldron(s, c, trim, size=1.0, layers=3, spikes=0, spike=None, ridge=True, gem=None, metal=1, up=.0, kind='round', relief=DENT, horn=None, skull=False):
         """Stacked plates over the shoulder; the top one moves with the collarbone."""
-        k = size * s.bulk ** .5; o = s.sh + v3(.012 + .012 * k, .018 + up, .0); tl = -.42
+        k = size * .86 * s.bulk ** .5; o = s.sh + v3(.0 + .012 * k, .022 + up, .0); tl = -.42
         for i in range(layers - 1, -1, -1):
-            sc = k * (1 - .1 * i); w = {'clavicle_l': .45 - .15 * i, 'upperarm_l': .55 + .15 * i} if i < 2 else 'upperarm_l'; R = rot(0, 0, tl - .5 * i); p = o + v3(.032 * i * k, -.034 * i * k, 0); at = T(p, R); s.group(f'paul{i}', .008); cc = (tone(c, .72), tone(c, 1.12))
-            if kind == 'round': prof = [(.001, .115), (.05, .108), (.09, .082), (.118, .036), (.126, -.012)]
-            elif kind == 'flare': prof = [(.001, .10), (.05, .1), (.09, .078), (.122, .05), (.155, .046)]
-            else: prof = [(.001, .15), (.03, .125), (.07, .085), (.112, .035), (.13, -.012)]
-            prof = curve([(x * sc, y * sc) for x, y in prof], 3); m = at.copy(); m[:3, 2] *= 1.16; s.lathe(prof, m, cc, shell=.009 * k ** .5, metal=metal, w=w, relief=relief)
-            e = prof[-1]; s.group(f'ptrim{i}', 0); q = at.copy(); q[:3, 3] = (at @ np.array([0, e[1], 0, 1]))[:3]; q[:3, 2] *= 1.16; s._add(TORUS, q, [e[0], .0105 * k ** .5, 0, 1], ((-e[0] - .02, -.02, -e[0] - .02), (e[0] + .02, .02, e[0] + .02)), trim, metal=1, w=w)
+            sc = k * (1 - .1 * i); w = 'pauld_l' if i == 0 else 'lame_l'; R = rot(0, 0, tl - .5 * i); p = o + v3(.032 * i * k, -.034 * i * k, 0); at = T(p, R); s.group(f'paul{i}', .008); cc = (tone(c, .72), tone(c, 1.12))
+            if kind == 'round': prof = [(.001, .098), (.045, .094), (.082, .076), (.11, .04), (.12, -.004), (.128, -.018)]
+            elif kind == 'flare': prof = [(.001, .09), (.05, .088), (.088, .068), (.116, .04), (.145, .034)]
+            else: prof = [(.001, .135), (.03, .112), (.066, .08), (.106, .036), (.12, -.004), (.128, -.016)]
+            # Solid, with a padded hollow underneath: seen from any side it is a thick plate.
+            prof = curve([(x * sc, y * sc) for x, y in prof], 3); m = at.copy(); m[:3, 2] *= 1.16; e = prof[-1]; s.lathe(prof + [(e[0] * .93, e[1] - .004 * k), (e[0] * .8, e[1] + .012 * sc), (.001, e[1] + .02 * sc)], m, cc, rnd=.004, metal=metal, w=w, relief=relief)
+            s.cut(s.ell, (at @ np.array([0, e[1] - .012, 0, 1]))[:3], (e[0] * .86, .03 * sc, e[0]), 0x2a1a16, R=R, k=.006, carvepaint=True)
+            # A line hammered inside the rim, and a raised field over it.
+            q3 = prof[-5]; m2 = at.copy(); m2[:3, 3] = (at @ np.array([0, q3[1], 0, 1]))[:3]; m2[:3, 2] *= 1.16; s._add(TORUS, m2, [q3[0], .0034 * k, 0, 1], ((-q3[0] - .01, -.01, -q3[0] - .01), (q3[0] + .01, .01, q3[0] + .01)), tone(c, .5), op=1, k=.004, carvepaint=True) if metal or i == 0 else None
+            s.group(f'ptrim{i}', 0); q = at.copy(); q[:3, 3] = (at @ np.array([0, e[1], 0, 1]))[:3]; q[:3, 2] *= 1.16; s._add(TORUS, q, [e[0], .0105 * k ** .5, 0, 1], ((-e[0] - .02, -.02, -e[0] - .02), (e[0] + .02, .02, e[0] + .02)), trim, metal=1, w=w)
             for j in range(9): a = (j / 8 - .5) * 3.0; e2 = prof[-3]; s.ell((at @ np.array([math.cos(a) * e2[0] * 1.02, e2[1] + .004, math.sin(a) * e2[0] * 1.18, 1]))[:3], .0085 * k ** .5, tone(trim, 1.1), metal=1, w=w, k=0) if metal or i == 0 else None
             if i == 0:
                 if ridge: s.tube([(at @ np.array([0, .118 * sc if kind != 'point' else .15 * sc, 0, 1]))[:3]] + [(at @ np.array([x * 1.03 + .004, y + .006, 0, 1]))[:3] for x, y in prof[2:]], [.013 * k ** .5] * len(prof[1:]), trim, metal=1, w=w, k=0)
@@ -310,7 +363,7 @@ class Human(Clay):
         s.loft([(l * .16, .06 * b, .064 * b), (l * .4, .058 * b, .062 * b), (l * .75, .05 * b, .053 * b), (l * .96, .05 * b, .054 * b)], at, c=cc, w='lowerarm_l', metal=metal, relief=relief, rnd=.006); s.group('btrim', 0)
         for t, r in ((.16, .0615), (.96, .0525)): s.loft([(l * t - .012, r * b + .004, r * b * 1.06 + .004), (l * t + .012, r * b + .004, r * b * 1.06 + .004)], at, c=trim, w='lowerarm_l', metal=1, rnd=.006)
         s.tube([s.el + v3(l * .2, .062 * b, 0), s.el + v3(l * .55, .058 * b, 0), s.el + v3(l * .92, .052 * b, 0)], [.009, .011, .009], trim, metal=1, w='lowerarm_l', k=0)
-        if elbow and metal: s.group('elbow', 0); s.lathe([(.001, .05 * b), (.03 * b, .042 * b), (.052 * b, .012 * b), (.056 * b, -.01)], T(s.el + v3(.0, .012, -.028 * b), rot(-1.2)), c, shell=.008, metal=metal, w={'upperarm_l': .5, 'lowerarm_l': .5}); s.cone(s.el + v3(0, .025, -.05 * b), s.el + v3(-.01, .045, -.1 * b), .02, .003, trim, metal=1, w={'upperarm_l': .5, 'lowerarm_l': .5})
+        if elbow and metal: s.group('elbow', 0); s.lathe([(.001, .05 * b), (.03 * b, .042 * b), (.052 * b, .012 * b), (.056 * b, -.01)], T(s.el + v3(.0, .012, -.028 * b), rot(-1.2)), c, shell=.008, metal=metal, w='lowerarm_l'); s.cone(s.el + v3(0, .025, -.05 * b), s.el + v3(-.01, .045, -.1 * b), .02, .003, trim, metal=1, w='lowerarm_l')
         for i in range(spikes): p = s.el + v3(l * (.35 + .22 * i), .058 * b, -.008); s.group('bspike', 0); s.cone(p, p + v3(-.02, .07 * k, -.02), .015, .002, trim, metal=1, w='lowerarm_l')
         if gem is not None: p = s.el + v3(l * .55, .064 * b, 0); s.group('bgem', 0); s.ell(p, (.02, .012, .016), gem, glow=.9, w='lowerarm_l')
         return s
@@ -319,7 +372,7 @@ class Human(Clay):
         s.cone((x, an[1] + .07, z + .06 * b), (x, kn[1] - .08, z + .102 * b), .012, .014, tone(c, 1.15), w='calf_l', metal=metal, k=.02); s.group('gtrim', 0)
         for y, r, dz in ((an[1] + .05, .052, .008), (kn[1] - .055, .069, .034)): s.loft([(y - .012, r * b + .005, r * b * 1.08 + .005, x, z + dz), (y + .012, r * b + .005, r * b * 1.08 + .005, x, z + dz)], c=trim, w='calf_l', metal=1, rnd=.006)
         if knee:
-            W = {'thigh_l': .5, 'calf_l': .5}; s.group('knee', 0); at = T(kn + v3(.0, .012, .028 * b), rot(1.35)); m = at.copy(); m[:3, 2] *= 1.25; s.lathe([(.001, .062 * b), (.035 * b, .05 * b), (.058 * b, .02 * b), (.066 * b, -.01)], m, cc, shell=.009, metal=metal, w=W, relief=relief); s.torus(kn + v3(0, .012, .03 * b), .066 * b, .009, trim, R=rot(1.35), metal=1, w=W); s.cone(kn + v3(0, .06 * b, .085 * b), kn + v3(0, -.05 * b, .092 * b), .009, .009, trim, metal=1, w=W)
+            W = 'calf_l'; s.group('knee', 0); at = T(kn + v3(.0, .012, .028 * b), rot(1.35)); m = at.copy(); m[:3, 2] *= 1.25; s.lathe([(.001, .062 * b), (.035 * b, .05 * b), (.058 * b, .02 * b), (.066 * b, -.01)], m, cc, shell=.009, metal=metal, w=W, relief=relief); s.torus(kn + v3(0, .012, .03 * b), .066 * b, .009, trim, R=rot(1.35), metal=1, w=W); s.cone(kn + v3(0, .06 * b, .085 * b), kn + v3(0, -.05 * b, .092 * b), .009, .009, trim, metal=1, w=W)
             if spike: s.cone(kn + v3(0, .015, .085 * b), kn + v3(0, .045, .15 * b), .02, .002, trim, metal=1, w=W)
         if thigh: s.group('cuisse', 0); th = s.th; s.loft([(kn[1] + .08, .078 * b, .08 * b, kn[0] + .008, -.02), (lerp(kn[1], th[1], .55), .096 * b, .096 * b, kn[0] + .012, -.018), (th[1] - .09, .104 * b, .104 * b, kn[0] + .012, -.02)], c=cc, arc=(-1.7, 1.9), shell=.014, w='thigh_l', metal=metal, relief=relief); s.loft([(kn[1] + .075, .081 * b, .083 * b, kn[0] + .008, -.02), (kn[1] + .095, .083 * b, .084 * b, kn[0] + .008, -.02)], c=trim, arc=(-1.72, 1.92), shell=.02, w='thigh_l', metal=1)
         return s

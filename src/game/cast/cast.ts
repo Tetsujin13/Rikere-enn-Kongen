@@ -7,6 +7,7 @@ import type { Actor, Style } from '../actors';
 import { animate } from '../humans';
 import { graphics } from '../post';
 import { figureOf, figurePaint } from './figures';
+import { createBody } from './body';
 import { clipFor, PERSON, poseFor, type Build } from './rig';
 import { figureLight } from './sculpt';
 
@@ -16,7 +17,6 @@ function sculpted(id: string): Actor | null {
   if (!f || !f.skinned) return null;
   const build: Build = { ...PERSON, ...f.build };
   const pose = poseFor(build);
-  if (!pose) return null;
   const rig = pose.rig();
   const model = new THREE.Group();
   model.add(rig.root);
@@ -34,6 +34,10 @@ function sculpted(id: string): Actor | null {
   inner.add(model);
   root.add(inner);
   const style: Style = f.style === 'feral' ? 'unarmed' : f.style === 'float' ? 'caster' : f.style;
+  if (f.style !== 'feral' && f.style !== 'float') {
+    const height = (pose.joint('Head').y + 0.27) * f.size;
+    return createBody({ rig, pose, model, root, materials: [m], style, size: f.size, stoop: f.stoop, light, height, clip: (n) => clipFor(n, build), ...(id.startsWith('hero_') ? { manner: id.slice(5) } : {}) });
+  }
   const actor = animate(root, model, style, [m], [], build.legs * f.size, {
     clip: (n) => clipFor(n, build),
     bones: rig.bones,
@@ -53,6 +57,12 @@ export const heroFigure = (id: ClassId): string => `hero_${id}`;
 
 export const createMob = (id: MobId): Actor | null => (BEETLES[id] ? beetle(BEETLES[id]) : sculpted(mobFigure(id)));
 export const createCastHero = (id: ClassId): Actor | null => sculpted(heroFigure(id));
+
+/** The people in your own castle. */
+export const FOLK_IDS = ['smed', 'kjopmann', 'gruvesjef', 'byggmester', 'vaapenmester', 'skriver', 'herold'] as const;
+export type FolkId = (typeof FOLK_IDS)[number];
+export const folkFigure = (id: FolkId): string => `folk_${id}`;
+export const createFolk = (id: FolkId): Actor | null => sculpted(folkFigure(id));
 
 /** The beetles: a shell full of trouble on six quick legs, moved by hand. */
 function beetle(kind: string): Actor | null {

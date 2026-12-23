@@ -48,6 +48,9 @@ export const LOOKS: Record<TilesetId, Look> = {
   slagg: { style: 'cave', wall: 'lava_wall', trim: 'lava_trim', stone: 'lava_stone', floor: 'lava_floor', roof: 'lava_wall', boards: 'lava_trim', wallPer: 7, floorPer: 7, pool: 'lava', poolMuch: 0.62, fog: 0x5a2a22, near: 20, far: 115, sky: 0xf0c4b0, bounce: 0xc06a44, hemi: 2.5, sun: 0xffb070, sunPower: 1.0, air: { kind: 'embers', color: 0xff8a30, many: 420 } },
 };
 
+/** The cloister's stone out in the evening sun: your own castle's yard. */
+export const YARD: Partial<Look> = { over: 'skog_grass', overMuch: 0.06, fog: 0x9aa4b8, near: 45, far: 190, sky: 0xcfdcf4, bounce: 0xa08a68, hemi: 1.25, sun: 0xffdca4, sunPower: 1.9, dome: { low: 0xf6dcb0, mid: 0x7cb2e4, top: 0x2f66b8, sun: 0xffecc0, clouds: 0.7 }, air: { kind: 'leaves', color: 0xf0a040, many: 90 } };
+
 /** Colours of light for each set. */
 export const LIGHT: Record<TilesetId, { flame: number; lamp: number; second: number }> = {
   solkloster: { flame: 0xffc36a, lamp: 0xffc48a, second: 0x8fc4ff },

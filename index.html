@@ -18,6 +18,7 @@
             <div class="uf-name"></div>
             <div class="uf-hp"><i></i><span></span></div>
             <div class="uf-pow"><i></i></div>
+            <div class="uf-stam" title="Stamina: rulling og sprint"><i></i></div>
             <div class="buff-bar"></div>
           </div>
           <div class="unit foe hidden">
@@ -36,17 +37,18 @@
         </div>
         <div class="boss-bar hidden"><div class="boss-name"></div><div class="boss-hp"><i></i></div></div>
         <div class="speech hidden"><img alt="" /><b></b><span></span></div>
+        <div class="breath gone"><i></i></div>
         <div class="cast-bar hidden"><i class="ico"></i><div class="cast-track"><div class="cast-fill"></div></div><span class="cast-name"></span></div>
         <div class="dock">
           <div class="orb life"><div class="orb-glass"><i class="orb-fluid"></i><i class="orb-shield"></i></div><span class="orb-frame"></span><b></b></div>
           <div class="plank">
             <div class="res-pips"></div>
-            <div class="run-xp"><i></i><span>0</span></div>
+            <div class="run-xp" title="Glød: starter på 1 i hver hule og slukner når du er ferdig. Hvert trinn gir ett kort."><i></i><span>0</span></div>
             <div class="ability-bar"></div>
           </div>
           <div class="orb power"><div class="orb-glass"><i class="orb-fluid"></i></div><span class="orb-frame"></span><b></b></div>
         </div>
-        <div class="hud-help">W/S: gå · A/D: snu · Q/E: til siden · høyre mus: styr · begge knappene: løp · Tab: neste fiende · høyreklikk: angrip</div>
+        <div class="hud-help">W/S: gå · A/D: snu · Q/E: til siden · mellomrom + W/A/S/D: rull · hold Shift: sprint · høyre mus: styr · Tab: neste fiende · høyreklikk: angrip</div>
         <div class="swap-cast hidden"><span>Bytter utstyr</span><div class="swap-fill"></div></div>
         <div class="banner hidden"></div>
         <div class="spell-tip hidden"></div>
@@ -55,7 +57,7 @@
           <div id="stick-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
           <div id="buttons">
             <button id="btn-potion" class="action small">Drikk<span class="count">3</span></button>
-            <button id="btn-dash" class="action small">Dash<span class="cd"></span></button>
+            <button id="btn-dash" class="action small">Rull<span class="cd"></span></button>
             <button id="btn-target" class="action small">Mål</button>
             <button id="btn-attack" class="action big">Angrip</button>
           </div>

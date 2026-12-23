@@ -111,8 +111,8 @@ export function ResultCard({
                 <dd>{o.deaths}</dd>
               </div>
               <div>
-                <dt>Nivå i raidet</dt>
-                <dd>{run?.level ?? 0}</dd>
+                <dt>Glød</dt>
+                <dd>{(run?.level ?? 0) + 1}</dd>
               </div>
             </dl>
             {cards.length > 0 && (

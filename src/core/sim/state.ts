@@ -98,6 +98,17 @@ export interface HeroState {
   /** Last tick the hero dealt or took damage (out of combat after a few seconds). */
   lastCombatTick: number;
   dashCooldown: number;
+  /** Breath for rolling and sprinting. */
+  stamina: number;
+  maxStamina: number;
+  /** Ticks until it starts coming back. */
+  staminaRest: number;
+  /** Sprinting this tick. */
+  sprinting: boolean;
+  /** Ran dry: no sprint before it has caught its breath. */
+  winded: boolean;
+  /** Ticks after an ability before the hero runs on. */
+  sprintLock: number;
   dashTicks: number;
   dashX: number;
   dashY: number;

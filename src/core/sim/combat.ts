@@ -622,9 +622,9 @@ function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean
     if (!quiet) events.push({ type: 'noKraft' });
     return 'failed';
   }
-  pay(sim, spellCard(sim, s, 'hurtig') > 0 ? cheaper(s, 1 - 0.15 * spellCard(sim, s, 'hurtig')) : s);
+  pay(sim, spellCard(sim, s, 'hurtig') > 0 ? cheaper(s, 1 - 0.25 * spellCard(sim, s, 'hurtig')) : s);
   if (!s.offGcd) h.gcd = ticks(Math.max(0.75, sim.loadout.gcd / sim.heroAttackSpeed()));
-  h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - 0.15 * spellCard(sim, s, 'hurtig')) * Math.max(0.5, 1 - (h.run.mods.cooldown ?? 0)));
+  h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - 0.25 * spellCard(sim, s, 'hurtig')) * Math.max(0.5, 1 - (h.run.mods.cooldown ?? 0)));
   if (needsTarget(s) && target) h.autoAttack = true;
   events.push({ type: 'skill' });
   events.push({ type: 'ability', id: s.id, slot });
@@ -681,7 +681,7 @@ function stepAutoAttack(sim: RaidSim, events: SimEvent[]): void {
   const h = sim.hero;
   if (h.swingTimer > 0) h.swingTimer--;
   if (h.offTimer > 0) h.offTimer--;
-  if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.swapTicks > 0) return;
+  if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.sprinting || h.swapTicks > 0) return;
   const spot = targetSpot(sim, h.target);
   if (!spot) return;
   const a = sim.auto;

@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import type { Style } from '../actors';
+import { decode91 } from '../base91';
 import { litFigure, type FigureLight } from './sculpt';
 import type { Build } from './rig';
 
@@ -12,6 +13,8 @@ export interface Figure {
   geometry: THREE.BufferGeometry;
   map: THREE.Texture;
   mask: THREE.Texture;
+  /** Relief: how the surface leans along u (left half) and v (right half). */
+  relief: THREE.Texture | null;
   build: Partial<Build>;
   size: number;
   style: Style | 'feral' | 'float';
@@ -35,6 +38,7 @@ interface Head {
   col: number;
   msk: number;
   skin?: number;
+  nrm?: number;
   parts?: [string, number, number, number, number][];
 }
 
@@ -68,7 +72,7 @@ export function loadFigure(id: string): Promise<Figure | null> {
 export const loadFigures = (ids: Iterable<string>): Promise<unknown> => Promise.all([...new Set(ids)].map(loadFigure));
 
 interface Page {
-  /** Figures carried by the page itself, as base64. */
+  /** Figures carried by the page itself, as text (see base91.ts). */
   __REK_FIGS__?: Record<string, string>;
   /** The page has them beside it as scripts (figs/<id>.js), which also work from a plain folder. */
   __REK_FIGS_BESIDE__?: boolean;
@@ -91,10 +95,7 @@ async function bytes(id: string): Promise<ArrayBuffer> {
   const inline = page.__REK_FIGS__?.[id];
   if (inline) {
     if (page.__REK_FIGS_BESIDE__) delete page.__REK_FIGS__![id];
-    const s = atob(inline);
-    const b = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-    return b.buffer;
+    return decode91(inline).buffer;
   }
   const r = await fetch(new URL(`./figures/${id}.fig`, document.baseURI).href);
   if (!r.ok) throw new Error(String(r.status));
@@ -117,7 +118,7 @@ async function read(id: string): Promise<Figure> {
   const h = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n))) as Head;
   let at = 4 + n;
   const take = (len: number) => new Uint8Array(all, (at += len) - len, len);
-  const packed = take(h.geo), col = take(h.col), msk = take(h.msk);
+  const packed = take(h.geo), col = take(h.col), msk = take(h.msk), nrm = h.nrm ? take(h.nrm) : null;
   const raw = new Uint8Array(await new Response(new Blob([packed as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const { nv, nt } = h;
   let o = 0;
@@ -195,8 +196,8 @@ async function read(id: string): Promise<Figure> {
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   g.userData.shared = true;
-  const [map, mask] = await Promise.all([picture(col, true), picture(msk, false)]);
-  return { id, geometry: g, map, mask, build: h.build ?? {}, size: h.size ?? 1, style: h.style ?? 'unarmed', stoop: h.stoop ?? 0, top: h.top ?? 1.8, skinned: !!h.skin, parts };
+  const [map, mask, relief] = await Promise.all([picture(col, true), picture(msk, false), nrm ? picture(nrm, false) : null]);
+  return { id, geometry: g, map, mask, relief, build: h.build ?? {}, size: h.size ?? 1, style: h.style ?? 'unarmed', stoop: h.stoop ?? 0, top: h.top ?? 1.8, skinned: !!h.skin, parts };
 }
 
 /** Painted colour, with metal and light where the mask says so. */
@@ -212,7 +213,32 @@ export function figurePaint(f: Figure, light: FigureLight): THREE.MeshStandardMa
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mk.r * 0.35;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * smoothstep(0.25, 0.9, mk.g) * 1.7;');
   };
-  m.customProgramCacheKey = () => 'fig';
+  if (f.relief) {
+    const flat = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, r) => {
+      flat.call(m, shader, r);
+      shader.uniforms.uRelief = { value: f.relief };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('uniform sampler2D uMask;', `uniform sampler2D uMask;
+uniform sampler2D uRelief;
+vec3 leaning(vec3 N, vec3 eye, vec2 uv, vec2 lean, float side) {
+  vec3 q0 = dFdx(eye), q1 = dFdy(eye);
+  vec2 s0 = dFdx(uv), s1 = dFdy(uv);
+  vec3 a = cross(q1, N), b = cross(N, q0);
+  vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y;
+  float d = max(dot(T, T), dot(B, B));
+  float k = d == 0.0 ? 0.0 : inversesqrt(d);
+  return normalize((T * lean.x + B * lean.y) * k * side + N * sqrt(max(0.05, 1.0 - dot(lean, lean))));
+}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  vec2 h = vec2(vMapUv.x * 0.5, vMapUv.y);
+  vec2 lean = vec2(texture2D(uRelief, h).r, texture2D(uRelief, h + vec2(0.5, 0.0)).r) * 2.0 - 1.0;
+  normal = leaning(normal, -vViewPosition, vMapUv, lean, 1.0);
+}`);
+    };
+  }
+  m.customProgramCacheKey = () => (f.relief ? 'figr' : 'fig');
   litFigure(m, light);
   return m;
 }

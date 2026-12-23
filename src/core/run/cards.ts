@@ -26,14 +26,14 @@ export interface Lift {
   max: number;
 }
 export const LIFTS: Record<LiftId, Lift> = {
-  styrke: { name: 'Rå styrke', text: '+12 % skade med alt', mods: { damage: 0.12, spellPower: 0.12 }, max: 5 },
-  hurtighet: { name: 'Raske hender', text: '+10 % angreps- og kastefart', mods: { attackSpeed: 0.1 }, max: 5 },
-  blikk: { name: 'Falkeblikk', text: '+7 % sjanse for kritisk treff', mods: { crit: 0.07 }, max: 5 },
-  hud: { name: 'Jernhud', text: '6 % mindre skade', mods: { armor: 0.06 }, max: 5 },
-  hjerte: { name: 'Stort hjerte', text: '+12 % liv, og fyller på like mye', mods: { health: 0.12 }, max: 5 },
-  fot: { name: 'Lette føtter', text: '+6 % løpefart', mods: { speed: 0.06 }, max: 3 },
-  torst: { name: 'Blodtørst', text: '4 % av skaden blir til liv', mods: { lifesteal: 0.04 }, max: 3 },
-  flyt: { name: 'Klart hode', text: 'Evnene er klare 8 % fortere', mods: { cooldown: 0.08 }, max: 5 },
+  styrke: { name: 'Rå styrke', text: '+22 % skade med alt', mods: { damage: 0.22, spellPower: 0.22 }, max: 3 },
+  hurtighet: { name: 'Raske hender', text: '+18 % angreps- og kastefart', mods: { attackSpeed: 0.18 }, max: 3 },
+  blikk: { name: 'Falkeblikk', text: '+12 % sjanse for kritisk treff', mods: { crit: 0.12 }, max: 3 },
+  hud: { name: 'Jernhud', text: '12 % mindre skade', mods: { armor: 0.12 }, max: 3 },
+  hjerte: { name: 'Stort hjerte', text: '+22 % liv, og fyller på like mye', mods: { health: 0.22 }, max: 3 },
+  fot: { name: 'Lette føtter', text: '+10 % løpefart', mods: { speed: 0.1 }, max: 2 },
+  torst: { name: 'Blodtørst', text: '7 % av skaden blir til liv', mods: { lifesteal: 0.07 }, max: 2 },
+  flyt: { name: 'Klart hode', text: 'Evnene er klare 14 % fortere', mods: { cooldown: 0.14 }, max: 3 },
 };
 
 export interface Auto {
@@ -47,16 +47,16 @@ export interface Auto {
   classes: readonly ClassId[];
 }
 export const AUTOS: Record<AutoId, Auto> = {
-  kniver: { name: 'Svirrende kniver', text: 'Kniver går i ring rundt deg. Én til per nivå.', school: 'physical', max: 5, partner: 'fot', evo: { name: 'Knivstormen', text: 'Dobbelt så mange, i to ringer.' }, classes: ['warrior', 'rogue', 'hunter', 'paladin'] },
-  lyn: { name: 'Kjedelyn', text: 'Slår ned i en fiende og hopper videre. Ett hopp til per nivå.', school: 'nature', max: 5, partner: 'blikk', evo: { name: 'Uvær', text: 'Tre lyn om gangen.' }, classes: ['shaman', 'druid', 'mage', 'paladin'] },
-  frostpuls: { name: 'Frostpuls', text: 'En kald ring som skader og sinker alle nær deg.', school: 'frost', max: 5, partner: 'hud', evo: { name: 'Fimbulvinter', text: 'Ringen fryser dem fast.' }, classes: ['mage', 'deathknight', 'shaman', 'priest'] },
-  ildregn: { name: 'Ildregn', text: 'Glødende stein faller på fiendene. Én til per annet nivå.', school: 'fire', max: 5, partner: 'styrke', evo: { name: 'Dommedag', text: 'Dobbelt så mange, dobbelt så store.' }, classes: ['mage', 'warlock', 'shaman', 'warrior'] },
-  aander: { name: 'Hjelpende ånder', text: 'Ånder flyr ut og finner fiendene selv. Én til per nivå.', school: 'shadow', max: 5, partner: 'hurtighet', evo: { name: 'Åndetoget', text: 'De kommer dobbelt så ofte.' }, classes: ['warlock', 'priest', 'deathknight', 'hunter', 'druid'] },
-  torner: { name: 'Tornerustning', text: 'Den som slår deg, stikker seg. Alle rundt også.', school: 'nature', max: 5, partner: 'hjerte', evo: { name: 'Pinnsvinet', text: 'Tornene skyter ut hvert andre sekund.' }, classes: ['druid', 'warrior', 'paladin', 'deathknight'] },
-  lysbronn: { name: 'Lysbrønn', text: 'En puls som leger deg og svir de andre.', school: 'holy', max: 5, partner: 'torst', evo: { name: 'Soloppgang', text: 'Dobbelt så stor, dobbelt så sterk.' }, classes: ['paladin', 'priest', 'druid'] },
-  glodspor: { name: 'Glødende spor', text: 'Det brenner der du har løpt.', school: 'fire', max: 5, partner: 'flyt', evo: { name: 'Ildvei', text: 'Sporet er dobbelt så bredt.' }, classes: ['rogue', 'hunter', 'warlock', 'warrior'] },
-  giftsky: { name: 'Giftsky', text: 'Alle nær deg puster inn noe de burde latt være.', school: 'nature', max: 5, partner: 'torst', evo: { name: 'Pesten', text: 'Skyen er dobbelt så stor.' }, classes: ['rogue', 'warlock', 'deathknight', 'hunter'] },
-  hammer: { name: 'Tordenhammer', text: 'En hammer slår ned foran deg og bedøver.', school: 'holy', max: 5, partner: 'hud', evo: { name: 'Smiens dom', text: 'Tre hammere i vifte.' }, classes: ['paladin', 'shaman', 'warrior'] },
+  kniver: { name: 'Svirrende kniver', text: 'Kniver går i ring rundt deg. Flere for hvert kort.', school: 'physical', max: 3, partner: 'fot', evo: { name: 'Knivstormen', text: 'Dobbelt så mange, i to ringer.' }, classes: ['warrior', 'rogue', 'hunter', 'paladin'] },
+  lyn: { name: 'Kjedelyn', text: 'Slår ned i en fiende og hopper videre. Flere hopp for hvert kort.', school: 'nature', max: 3, partner: 'blikk', evo: { name: 'Uvær', text: 'Tre lyn om gangen.' }, classes: ['shaman', 'druid', 'mage', 'paladin'] },
+  frostpuls: { name: 'Frostpuls', text: 'En kald ring som skader og sinker alle nær deg.', school: 'frost', max: 3, partner: 'hud', evo: { name: 'Fimbulvinter', text: 'Ringen fryser dem fast.' }, classes: ['mage', 'deathknight', 'shaman', 'priest'] },
+  ildregn: { name: 'Ildregn', text: 'Glødende stein faller på fiendene. Flere for hvert kort.', school: 'fire', max: 3, partner: 'styrke', evo: { name: 'Dommedag', text: 'Dobbelt så mange, dobbelt så store.' }, classes: ['mage', 'warlock', 'shaman', 'warrior'] },
+  aander: { name: 'Hjelpende ånder', text: 'Ånder flyr ut og finner fiendene selv. Flere for hvert kort.', school: 'shadow', max: 3, partner: 'hurtighet', evo: { name: 'Åndetoget', text: 'De kommer dobbelt så ofte.' }, classes: ['warlock', 'priest', 'deathknight', 'hunter', 'druid'] },
+  torner: { name: 'Tornerustning', text: 'Den som slår deg, stikker seg. Alle rundt også.', school: 'nature', max: 3, partner: 'hjerte', evo: { name: 'Pinnsvinet', text: 'Tornene skyter ut hvert andre sekund.' }, classes: ['druid', 'warrior', 'paladin', 'deathknight'] },
+  lysbronn: { name: 'Lysbrønn', text: 'En puls som leger deg og svir de andre.', school: 'holy', max: 3, partner: 'torst', evo: { name: 'Soloppgang', text: 'Dobbelt så stor, dobbelt så sterk.' }, classes: ['paladin', 'priest', 'druid'] },
+  glodspor: { name: 'Glødende spor', text: 'Det brenner der du har løpt.', school: 'fire', max: 3, partner: 'flyt', evo: { name: 'Ildvei', text: 'Sporet er dobbelt så bredt.' }, classes: ['rogue', 'hunter', 'warlock', 'warrior'] },
+  giftsky: { name: 'Giftsky', text: 'Alle nær deg puster inn noe de burde latt være.', school: 'nature', max: 3, partner: 'torst', evo: { name: 'Pesten', text: 'Skyen er dobbelt så stor.' }, classes: ['rogue', 'warlock', 'deathknight', 'hunter'] },
+  hammer: { name: 'Tordenhammer', text: 'En hammer slår ned foran deg og bedøver.', school: 'holy', max: 3, partner: 'hud', evo: { name: 'Smiens dom', text: 'Tre hammere i vifte.' }, classes: ['paladin', 'shaman', 'warrior'] },
 };
 export const AUTO_IDS = Object.keys(AUTOS) as AutoId[];
 export const LIFT_IDS = Object.keys(LIFTS) as LiftId[];
@@ -64,11 +64,11 @@ export const LIFT_IDS = Object.keys(LIFTS) as LiftId[];
 export const MAX_AUTOS = 4;
 
 export const TWEAKS: Record<SpellTweak, { name: string; max: number }> = {
-  kraft: { name: 'Sterkere', max: 3 },
-  ekko: { name: 'Ekko', max: 3 },
-  spredning: { name: 'Spredning', max: 3 },
-  bredde: { name: 'Bredere', max: 3 },
-  hurtig: { name: 'Hurtigere', max: 3 },
+  kraft: { name: 'Sterkere', max: 2 },
+  ekko: { name: 'Ekko', max: 2 },
+  spredning: { name: 'Spredning', max: 2 },
+  bredde: { name: 'Bredere', max: 2 },
+  hurtig: { name: 'Hurtigere', max: 2 },
   mester: { name: 'Mesterlig', max: 1 },
 };
 
@@ -121,11 +121,11 @@ export function tweaksFor(s: BarSpell): SpellTweak[] {
 }
 
 const TEXT: Record<SpellTweak, (r: number) => string> = {
-  kraft: () => '+30 % virkning',
-  ekko: (r) => `${r * 20} % sjanse for at den går av to ganger`,
-  spredning: (r) => `Treffer ${r} fiende${r > 1 ? 'r' : ''} til i nærheten, med 60 % styrke`,
-  bredde: () => '+25 % rekkevidde på området',
-  hurtig: () => 'Klar 15 % fortere, og koster mindre',
+  kraft: () => '+50 % virkning',
+  ekko: (r) => `${r * 35} % sjanse for at den går av to ganger`,
+  spredning: (r) => `Treffer ${r * 2} fiender til i nærheten, med 60 % styrke`,
+  bredde: () => '+40 % rekkevidde på området',
+  hurtig: () => 'Klar 25 % fortere, og koster mindre',
   mester: () => 'Hvert treff smeller i alle innen 4 meter',
 };
 
@@ -141,7 +141,7 @@ export function cardOf(id: string, c: Cards, bar: readonly BarSpell[]): Card | n
   if (kind === 'l') {
     const l = LIFTS[a as LiftId];
     if (!l || rank > l.max) return null;
-    return { id, kind: 'stat', name: l.name, text: l.text, rarity: rank >= 4 ? 'sjelden' : 'vanlig', rank, max: l.max, icon: `lift-${a}` };
+    return { id, kind: 'stat', name: l.name, text: l.text, rarity: rank >= 2 ? 'sjelden' : 'vanlig', rank, max: l.max, icon: `lift-${a}` };
   }
   if (kind === 'a') {
     const x = AUTOS[a as AutoId];
@@ -159,10 +159,10 @@ export function cardOf(id: string, c: Cards, bar: readonly BarSpell[]): Card | n
     if (!s || !t || rank > t.max) return null;
     const school = (flat(s).find((f) => 'school' in f && !!f.school) as { school?: School } | undefined)?.school ?? 'physical';
     if (b === 'mester') {
-      if (spellRanks(c, a) < 5) return null;
+      if (spellRanks(c, a) < 3) return null;
       return { id, kind: 'spell', name: `Mesterlig ${s.name.toLowerCase()}`, text: TEXT.mester(1), rarity: 'legende', rank: 1, max: 1, icon: s.icon, school };
     }
-    return { id, kind: 'spell', name: `${s.name}: ${t.name.toLowerCase()}`, text: TEXT[b as SpellTweak](rank), rarity: rank === 3 ? 'episk' : rank === 2 ? 'sjelden' : 'vanlig', rank, max: t.max, icon: s.icon, school };
+    return { id, kind: 'spell', name: `${s.name}: ${t.name.toLowerCase()}`, text: TEXT[b as SpellTweak](rank), rarity: rank === 2 ? 'episk' : spellRanks(c, a) > 0 ? 'sjelden' : 'vanlig', rank, max: t.max, icon: s.icon, school };
   }
   return null;
 }
@@ -208,8 +208,15 @@ export function drawCards(c: Cards, bar: readonly BarSpell[], classId: ClassId, 
   return out;
 }
 
-/** Experience from one level to the next. */
-export const runXpFor = (level: number): number => 10 + level * 3;
+/**
+ * «Glød»: what fills the bar during a run. It starts at 1 in every dungeon and
+ * goes out when the run ends. About seven steps in a full clear, each with one card.
+ */
+export const runXpFor = (level: number): number => 30 + level * 14;
+/** Each step also makes the hero a little stronger by itself. */
+export const PER_GLOW: StatMods = { damage: 0.05, spellPower: 0.05, health: 0.04 };
+/** Powers have three ranks; what each is worth in the old five. */
+export const autoRank = (n: number): number => [0, 2, 3, 5][Math.min(3, n)]!;
 export const KILL_XP = { small: 9, mid: 13, big: 30, boss: 70, elite: 2.4 } as const;
 
 /** A sensible pick for the autopilot: finish what is started, then powers, then the rest. */

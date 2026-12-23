@@ -132,7 +132,7 @@ export interface CastleLayout {
   /** How it looks (default: the plain dungeon kit). */
   look?: TilesetId;
   /** Rooms and corridors, carved in order. Areas with the same `room` are one room. */
-  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height above its floor in metres (default 5). */ ceiling?: number; /** Height of the floor (the low end of a slope). */ floor?: number; /** Slopes: metres climbed towards `up`, on steps or as a bare hill. */ rise?: number; up?: Side4; steps?: boolean }[];
+  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height above its floor in metres (default 5). */ ceiling?: number; /** Height of the floor (the low end of a slope). */ floor?: number; /** Slopes: metres climbed towards `up`, on steps or as a bare hill. */ rise?: number; up?: Side4; steps?: boolean; /** No roof: open sky over it. */ open?: boolean }[];
   /** Top-left corner of each 2 × 2 m pillar. */
   pillars?: TilePos[];
   start: TilePos;

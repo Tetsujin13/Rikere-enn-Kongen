@@ -1,18 +1,16 @@
-// The free KayKit models (CC0, Kay Lousberg) packed by scripts/build-models.mjs.
-// They load in the background at start; until then (or if they can't load)
-// the game uses its own simple shapes, so nothing ever waits on a download.
+// The recorded movements (Universal Animation Library, CC0): walking, running,
+// rolling, falling. Everything you see is sculpted by scripts/forge and read
+// by cast/figures.ts; only the clips come from here.
 
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // The decoder written in plain JavaScript: hosted pages may forbid WebAssembly.
 import { MeshoptDecoder } from '../../node_modules/meshoptimizer/meshopt_decoder_reference.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { addGrime } from './surface';
 import { loadTextures } from './textures';
-import { graphics } from './post';
 
-type Pack = 'dungeon' | 'characters' | 'gear' | 'anims' | 'heroes' | 'heroanims';
-const PACKS: Pack[] = ['dungeon', 'characters', 'gear', 'anims', 'heroes', 'heroanims'];
+type Pack = 'heroanims';
+const PACKS: Pack[] = ['heroanims'];
 
 /** One mesh of a piece, with its transform inside the piece baked in. For instancing. */
 export interface PiecePart {
@@ -56,8 +54,8 @@ function baseUrl(): string {
 async function packUrls(): Promise<Record<Pack, string>> {
   // The single-file build carries the packs inside the page.
   const inline = (window as unknown as { __REK_MODELS__?: Partial<Record<Pack, string>> }).__REK_MODELS__;
-  if (inline?.dungeon && inline.characters && inline.gear && inline.anims) return inline as Record<Pack, string>;
-  const plain = { dungeon: 'dungeon.glb', characters: 'characters.glb', gear: 'gear.glb', anims: 'anims.glb', heroes: 'heroes.glb', heroanims: 'heroanims.glb' };
+  if (inline?.heroanims) return inline as Record<Pack, string>;
+  const plain = { heroanims: 'heroanims.glb' };
   const urls = Object.fromEntries(Object.entries(plain).map(([k, v]) => [k, baseUrl() + v])) as Record<Pack, string>;
   try {
     const res = await fetch(`${baseUrl()}manifest.json`);
@@ -124,63 +122,24 @@ export function loadAssets(): Promise<boolean> {
     return { name: 'pictures-as-img' };
   });
   loading = packUrls()
-    // The grown-up heroes are optional: without them the KayKit adventurers stand in.
     .then((urls) => loadTextures().then(() => urls))
-    .then((urls) => Promise.all(PACKS.map((pack) => (urls[pack] ? read(loader, urls[pack]) : Promise.reject(new Error(pack))).catch((e: unknown) => (pack === 'heroes' || pack === 'heroanims' ? null : Promise.reject(e))))))
+    .then((urls) => Promise.all(PACKS.map((pack) => read(loader, urls[pack]))))
     .then(
-    ([dungeon, characters, gear, anims, heroes, heroanims]) => {
-      const loaded = [dungeon!, characters!, gear!, anims!, ...(heroes && heroanims ? [heroes, heroanims] : [])];
-      // The loader makes names unique per file ("hips_3"); every character has
-      // its own bones, so give them back their real names, and the clips too.
+    ([moves]) => {
+      // The loader makes names unique ("hips_3"): give the tracks their real names back.
       const realNames = new Map<string, string>();
-      for (const g of loaded) {
-        g.scene.traverse((o) => {
-          const original = o.userData.name as string | undefined;
-          if (!original) return;
-          const real = THREE.PropertyBinding.sanitizeNodeName(original);
-          realNames.set(o.name, real);
-          o.name = real;
-        });
-      }
-      for (const c of [...anims!.animations, ...(heroanims?.animations ?? [])]) {
+      moves!.scene.traverse((o) => {
+        const original = o.userData.name as string | undefined;
+        if (original) realNames.set(o.name, THREE.PropertyBinding.sanitizeNodeName(original));
+      });
+      for (const c of moves!.animations) {
         for (const track of c.tracks) {
           const dot = track.name.indexOf('.');
           const node = track.name.slice(0, dot);
           track.name = (realNames.get(node) ?? node) + track.name.slice(dot);
         }
+        clips.set(`h:${c.name}`, c);
       }
-      for (const g of [dungeon!, characters!, gear!, ...(heroes ? [heroes] : [])]) {
-        for (const child of g.scene.children) {
-          child.updateMatrixWorld(true);
-          pieces.set(child.name, child);
-        }
-      }
-      for (const clip of anims!.animations) clips.set(clip.name, clip);
-      // The hero clips live on another rig: keep them apart ("h:" + name).
-      for (const clip of heroanims?.animations ?? []) clips.set(`h:${clip.name}`, clip);
-      grownUps = !!heroes && !!heroanims;
-      // Shared palette textures: crisp but smooth up close.
-      for (const p of pieces.values()) {
-        p.traverse((o) => {
-          if (!(o instanceof THREE.Mesh)) return;
-          o.castShadow = true;
-          o.receiveShadow = true;
-          const m = o.material as THREE.MeshStandardMaterial;
-          if (m.map) m.map.anisotropy = 4;
-          shared.add(o.geometry);
-          shared.add(m);
-          if (m.map) shared.add(m.map);
-        });
-      }
-      // Weather the dungeon stone and the island ground (see surface.ts); not on low graphics.
-      const done = new Set<THREE.Material>();
-      if (graphics.quality === 'high') dungeon!.scene.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        const m = o.material as THREE.Material;
-        if (done.has(m)) return;
-        done.add(m);
-        addGrime(m, { grime: 0.6, bump: 1, tone: 0.84, damp: 0.35 });
-      });
       state = 'ready';
       for (const fn of listeners) fn();
       return true;
@@ -192,12 +151,6 @@ export function loadAssets(): Promise<boolean> {
     },
   );
   return loading;
-}
-
-let grownUps = false;
-/** Are the grown-up hero models in? */
-export function hasHeroModels(): boolean {
-  return grownUps;
 }
 
 export function hasPiece(name: string): boolean {

@@ -12,14 +12,16 @@ const CLASSES: ClassId[] = ['warrior', 'paladin', 'deathknight', 'shaman', 'hunt
 const start = (i = 0, c: ClassId = 'mage', seed = 5) => new RaidSim(toCastle(SAMPLES[i]!), { profile: 'standard', seed, loadouts: [practiceLoadout(c)], monsterLevel: 30, timeLimitSeconds: 900 });
 
 describe('growing during a run', () => {
-  it('starts at level 0 with nothing, and grows from kills', () => {
+  it('starts from nothing, and grows from kills', () => {
     const sim = start();
     expect(sim.hero.run.level).toBe(0);
     const bot = new KiteBot(sim);
     while (sim.status === 'running') sim.step(bot.input());
     expect(sim.status).toBe('won');
-    expect(sim.hero.run.level).toBeGreaterThan(8);
-    expect(Object.values(sim.hero.run.cards).reduce((a, b) => a + b, 0)).toBeGreaterThan(8);
+    // A handful of choices in a run, not a flood of them.
+    expect(sim.hero.run.level).toBeGreaterThanOrEqual(5);
+    expect(sim.hero.run.level).toBeLessThanOrEqual(8);
+    expect(Object.values(sim.hero.run.cards).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(11);
   });
 
   it('replays bit for bit, picks and all', () => {

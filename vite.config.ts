@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { encode91 } from './src/game/base91';
 
 /**
  * Builds that need no server: the model packs and pictures are baked into the
@@ -10,14 +11,14 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
  * enough to publish as an artifact, and only what a raid needs is fetched).
  */
 function inlineModels(whole: boolean): Plugin {
-  const figures = () => readdirSync('public/figures').filter((n: string) => n.endsWith('.fig')).map((f) => [f.replace('.fig', ''), readFileSync(`public/figures/${f}`).toString('base64')] as const);
+  const figures = () => readdirSync('public/figures').filter((n: string) => n.endsWith('.fig')).map((f) => [f.replace('.fig', ''), encode91(readFileSync(`public/figures/${f}`))] as const);
   return {
     name: 'inline-models',
     closeBundle() {
       if (whole) return;
       rmSync('dist-single/figs', { recursive: true, force: true });
       mkdirSync('dist-single/figs', { recursive: true });
-      for (const [id, b64] of figures()) writeFileSync(`dist-single/figs/${id}.js`, `(window.__REK_FIGS__??={})[${JSON.stringify(id)}]="${b64}";`);
+      for (const [id, text] of figures()) writeFileSync(`dist-single/figs/${id}.js`, `(window.__REK_FIGS__??={})[${JSON.stringify(id)}]="${text}";`);
     },
     transformIndexHtml() {
       const packs: Record<string, string> = {};

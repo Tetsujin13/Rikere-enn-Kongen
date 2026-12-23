@@ -49,7 +49,7 @@ def _factor(n, b):
     if n == 'pelvis': return (1, b['legs'], b['legs'])
     if n.startswith('spine') or n == 'neck_01' or n.startswith('clavicle'): return (b['spine'],) * 3
     if n == 'Head': return (b['neck'],) * 3
-    if n.startswith('upperarm'): return (b['shoulders'],) * 3
+    if n.startswith(('upperarm', 'pauld', 'lame')): return (b['shoulders'],) * 3
     if n.startswith('lowerarm') or n.startswith('hand'): return (b['arms'],) * 3
     if n.startswith('thigh'): return (b['hips'], 1, 1)
     if n.startswith('calf') or n.startswith('foot'): return (b['legs'],) * 3
@@ -131,6 +131,10 @@ class Clay:
         """Colours the surface of a group wherever a shape touches it: s.paint('head', s.ell, at, r, c)."""
         return fn(*a, op=2, k=soft, on=on, metal=o.pop('metal', -1), glow=o.pop('glow', -1), **o)
     def cut(s, fn, *a, **o): return fn(*a, op=1, **o)
+    def split(s, pattern):
+        """The shapes of the groups that match, as a clay of their own; the rest stays here."""
+        import re, copy
+        ids = {i for n, i in s.groups.items() if re.match(pattern, n)}; o = copy.copy(s); hit = [int(q['group']) in ids or (int(q['op']) == 2 and int(q['paintgroup']) in ids) for q in s.P]; o.P = [q for q, h in zip(s.P, hit) if h]; o.w = [q for q, h in zip(s.w, hit) if h]; r = copy.copy(s); r.P = [q for q, h in zip(s.P, hit) if not h]; r.w = [q for q, h in zip(s.w, hit) if not h]; return r, o
     def arrays(s): return np.array(s.P, PRIM), (np.concatenate(s.aux) if s.aux else np.zeros(1)).astype(F)
 
 def blendw(a, b, t):
@@ -196,11 +200,14 @@ def noise3(p, s, seed=0):
     r = np.random.default_rng(seed); o = 0
     for _ in range(5): d = r.normal(size=3) * s; o = o + np.sin(p @ d.astype(F) + r.random() * 6.28 + 1.7 * np.sin(p @ (r.normal(size=3) * s * .6).astype(F)))
     return (o / 3.2).astype(F)
+g0 = lambda g: np.clip(g * 3, 0, 1)
 def paint(raw, pos, look):
     """raw: r g b metal glow ao wide curv n(3) group → sRGB colour."""
     c = raw[:, :3].copy(); metal, glow, ao, wide, curv = (raw[:, i] for i in range(3, 8)); n = raw[:, 8:11]; H = look.get('height', 1.8)
     if 'top' in look: # what has settled on everything that faces up: moss, snow, sand, ash
         tc, amount, lim = look['top']; u = n[:, 1] + .22 * noise3(pos, 9, 5) + .12 * noise3(pos, 40, 6); k = smooth(lim, lim + .22, u) * amount * (glow < .3); f = noise3(pos * F([1, .3, 1]), 120, 7); c += (rgb(tc) * (1 + .22 * f)[:, None] - c) * k[:, None]; metal = metal * (1 - k)
+    if look.get('face') is not None: # a face is lit kindly
+        f = raw[:, 11] == look['face']; ao = np.where(f, 1 - (1 - ao) * .5, ao); wide = np.where(f, 1 - (1 - wide) * .6, wide); curv = np.where(f, np.maximum(curv, curv * .55), curv)
     warm, cool = rgb(look.get('light', 0xfff0d0)), rgb(look.get('shadow', 0x3a2c58))
     # Uneven colour, as from a brush that is running dry.
     a, b = noise3(pos, 26, 1), noise3(pos * F([1, .35, 1]), 90, 2); c *= (1 + .07 * a + .05 * b)[:, None]; c += (a * .018)[:, None] * F([1, .1, -1])
@@ -212,12 +219,23 @@ def paint(raw, pos, look):
     out = c * v[:, None]; sat = out.mean(1, keepdims=True)
     shade = 1 - np.clip(ao * .45 + wide * .62, 0, 1); shade = np.clip(shade * 1.25, 0, .92)
     dark = out * (cool * .75 + .12) * 1.1 + cool * .015; out = out + (dark - out) * shade[:, None]
-    out = sat * -.12 + out * 1.12 # a touch more colour
+    out = sat * -.02 + out * 1.02
+    # Dust and mud from the ground up, and a little soot in every hollow.
+    if look.get('bump'): mud = np.clip(smooth(.42, .0, y) * (.34 + .3 * a) * (1 - g0(glow)), 0, .5)[:, None]; out = out * (1 - mud) + F([.27, .2, .14]) * (.55 + .6 * L1[:, None]) * mud
     crease = np.clip(-curv * 1.7 - .06, 0, 1) * .46; out = out * (1 - crease[:, None] * (1 - cool * .55))
     edge = np.clip(curv * 1.5 - .1, 0, 1) * (.5 + .5 * smooth(-.5, .5, n[:, 1])) * (.72 + .28 * b); k = edge * (.38 + .34 * metal); lite = np.clip(c * 1.45 + warm * (.1 + .16 * metal)[:, None], 0, 1); out = out + (lite - out) * np.clip(k, 0, 1)[:, None]
     g = np.clip(glow, 0, 1)[:, None]; out = out * (1 - g) + np.clip(c * (1 + .25 * smooth(-.2, .8, n[:, 2]))[:, None], 0, 1) * g
     return np.clip(out, 0, 1)
 
+def tangents(v, f, uv, who, n):
+    """The frame the shader makes out of a triangle's texture directions, for each texel."""
+    a, b, c = (v[f[:, i]] for i in range(3)); s, t, r = (uv[f[:, i]] for i in range(3)); e1, e2 = b - a, c - a
+    d1, d2 = t - s, r - s; det = d1[:, 0] * d2[:, 1] - d2[:, 0] * d1[:, 1]; det = np.where(np.abs(det) < 1e-12, 1e-12, det)[:, None]
+    fn = np.cross(e1, e2); q = (fn ** 2).sum(1, keepdims=True) + 1e-20
+    # The way u and v grow along the surface.
+    gu = (np.cross(e2, fn) * d1[:, :1] + np.cross(fn, e1) * d2[:, :1]) / q; gv = (np.cross(e2, fn) * d1[:, 1:] + np.cross(fn, e1) * d2[:, 1:]) / q; out = []
+    for g in (gu, gv): g = g[who]; g = g - n * (g * n).sum(1, keepdims=True); out.append(g)
+    k = 1 / (np.maximum(np.linalg.norm(out[0], axis=1), np.linalg.norm(out[1], axis=1))[:, None] + 1e-9); return out[0] * k, out[1] * k
 def bake(parts, size, look):
     """parts: [(clay, v, n, f, texel scale)] → one atlas. Returns uv'd meshes, colour and mask."""
     import xatlas
@@ -225,19 +243,21 @@ def bake(parts, size, look):
     for clay, v, n, f, s in parts: at.add_mesh(v * s, f.astype(np.uint32), n)
     co = xatlas.ChartOptions(); co.max_iterations = 2; co.normal_deviation_weight = 1.6; co.max_cost = 3.0
     po = xatlas.PackOptions(); po.resolution = size; po.padding = 3; po.bilinear = True; po.create_image = False
-    at.generate(co, po); W, Hh = at.width, at.height; big = max(W, Hh); out = []; col = np.zeros((size, size, 3), F); msk = np.zeros((size, size, 3), F); m = np.zeros((size, size), np.uint8)
+    at.generate(co, po); W, Hh = at.width, at.height; big = max(W, Hh); out = []; col = np.zeros((size, size, 3), F); msk = np.zeros((size, size, 3), F); m = np.zeros((size, size), np.uint8); bump = np.zeros((size, size, 2), F)
     if at.atlas_count > 1:  # did not fit: let xatlas choose, then squeeze
         po.resolution = 0; at = xatlas.Atlas(); [at.add_mesh(v * s, f.astype(np.uint32), n) for _, v, n, f, s in parts]; at.generate(co, po); big = max(at.width, at.height)
     for i, (clay, v, n, f, s) in enumerate(parts):
         vm, fi, uv = at[i]; uv = uv * F([at.width, at.height]) / big; v2, n2 = np.ascontiguousarray(v[vm], F), np.ascontiguousarray(n[vm], F); fi = np.ascontiguousarray(fi.astype(np.int32)); uv = np.ascontiguousarray(uv, F)
-        pp, nn, mk = np.zeros((size, size, 3), F), np.zeros((size, size, 3), F), np.zeros((size, size), np.uint8); L.raster(len(fi), ptr(fi), ptr(uv), ptr(v2), ptr(n2), size, ptr(pp), ptr(nn), ptr(mk))
+        pp, nn, mk, wh = np.zeros((size, size, 3), F), np.zeros((size, size, 3), F), np.zeros((size, size), np.uint8), np.zeros((size, size), np.int32); L.raster(len(fi), ptr(fi), ptr(uv), ptr(v2), ptr(n2), size, ptr(pp), ptr(nn), ptr(mk), ptr(wh))
         ok = (mk > 0) & (m < mk); p, q = np.ascontiguousarray(pp[ok]), nn[ok]; q = np.ascontiguousarray(q / (np.linalg.norm(q, axis=1, keepdims=True) + 1e-9)); P, A = clay.arrays(); raw = np.empty((len(p), 12), F); L.bake(ptr(P), len(P), ptr(A), len(p), ptr(p), ptr(q), ptr(raw))
+        if look.get('all') is not None and clay.mirror: P2, A2 = look['all']; sh = np.empty(len(p), F); L.shadow(ptr(P2), len(P2), ptr(A2), len(p), ptr(p), ptr(q), ptr(sh)); raw[:, 5] = np.minimum(raw[:, 5], .3 + .7 * sh); raw[:, 6] = np.minimum(raw[:, 6], .35 + .65 * sh)
         col[ok] = paint(raw, p, look); msk[ok, 0] = raw[:, 3]; msk[ok, 1] = raw[:, 4]; m = np.maximum(m, mk); out.append((vm, fi, uv))
+        tu, tv = tangents(v2, fi, uv, wh[ok], q); d = raw[:, 8:11]; bump[ok, 0] = (d * tu).sum(1) / ((tu ** 2).sum(1) + 1e-6); bump[ok, 1] = (d * tv).sum(1) / ((tv ** 2).sum(1) + 1e-6)
     # Fill the gaps between the islands with their nearest colour, then brush.
     from scipy.ndimage import distance_transform_edt
-    ix = distance_transform_edt(m == 0, return_distances=False, return_indices=True); col = col[ix[0], ix[1]]; msk = msk[ix[0], ix[1]]
+    ix = distance_transform_edt(m == 0, return_distances=False, return_indices=True); col = col[ix[0], ix[1]]; msk = msk[ix[0], ix[1]]; bump = bump[ix[0], ix[1]]
     im = (np.clip(col, 0, 1) * 255).astype(np.uint8); br = cv2.edgePreservingFilter(im, flags=1, sigma_s=5, sigma_r=.16); im = cv2.addWeighted(im, .45, br, .55, 0); sharp = cv2.GaussianBlur(im, (0, 0), 1.6); im = cv2.addWeighted(im, 1.45, sharp, -.45, 0)
-    return out, im, msk
+    return out, im, msk, np.clip(bump, -.95, .95)
 
 def octo(n):
     n = n / (np.abs(n).sum(1, keepdims=True) + 1e-9); x, y = n[:, 0].copy(), n[:, 1].copy(); b = n[:, 2] < 0; x2, y2 = (1 - np.abs(y)) * np.sign(x + 1e-12), (1 - np.abs(x)) * np.sign(y + 1e-12); x[b], y[b] = x2[b], y2[b]; return np.stack([x, y], 1)
@@ -247,7 +267,7 @@ def optimise(f, nv):
         out = np.zeros(f.size, np.uint32); mo.optimize_vertex_cache(out, f.astype(np.uint32).ravel(), f.size, nv); return out.reshape(-1, 3).astype(np.int32)
     except Exception: return f
 
-def write(path, meshes, im, msk, meta, q=82, keep_order=False):
+def write(path, meshes, im, msk, meta, q=82, keep_order=False, bump=None):
     """One file: header, corners, triangles, two pictures. Coordinates are 16-bit."""
     V = np.concatenate([m['v'] for m in meshes]); N = np.concatenate([m['n'] for m in meshes]); U = np.concatenate([m['uv'] for m in meshes]); off = np.cumsum([0] + [len(m['v']) for m in meshes]); Fi = np.concatenate([m['f'] + o for m, o in zip(meshes, off)])
     # Corners in the order triangles use them: packs better.
@@ -255,28 +275,37 @@ def write(path, meshes, im, msk, meta, q=82, keep_order=False):
     else: Fi = optimise(Fi, len(V)); order = np.full(len(V), -1); u, first = np.unique(Fi.ravel(), return_index=True); seq = u[np.argsort(first)]; order[seq] = np.arange(len(seq)); V, N, U = V[seq], N[seq], U[seq]; Fi = order[Fi]
     lo, hi = V.min(0), V.max(0); span = float((hi - lo).max()); q16 = np.round((V - lo) / span * 65535).astype(np.uint16); no = np.round(octo(N) * 127).astype(np.int8); uv = np.round(np.clip(U, 0, 1) * 65535).astype(np.uint16)
     ok1, c = cv2.imencode('.webp', im[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, q]); mm = cv2.resize((np.clip(msk, 0, 1) * 255).astype(np.uint8), None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA); ok2, k = cv2.imencode('.webp', mm[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, 70])
+    nm = b''
+    if bump is not None: # the relief: how far the surface leans, along u in the left half and along v in the right
+        b = (np.concatenate([bump[..., 0], bump[..., 1]], 1) * 127.5 + 127.5); b = cv2.resize(b, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA) if bump.shape[0] > 1100 else b; nm = cv2.imencode('.webp', np.repeat(np.clip(b + .5, 0, 255).astype(np.uint8)[..., None], 3, 2), [cv2.IMWRITE_WEBP_QUALITY, 58])[1].tobytes()
     cols = [q16.T, uv.T]; geo = b''.join([np.ascontiguousarray(np.diff(a.astype(np.int32), axis=1, prepend=0).astype(np.uint16)).view(np.uint8).reshape(a.shape[0], -1, 2).transpose(0, 2, 1).tobytes() for a in cols]); geo += np.diff(no.astype(np.int32), axis=0, prepend=0).astype(np.int8).T.tobytes()
     meta = dict(meta); meta.update(nv=len(V), nt=len(Fi), lo=[round(float(x), 5) for x in lo], span=round(span, 6))
     if 'si' in meshes[0]:
         si = np.concatenate([m['si'] for m in meshes])[seq]; sw = np.round(np.concatenate([m['sw'] for m in meshes])[seq] * 255).astype(np.uint8); geo += si.T.tobytes() + sw.T.tobytes(); meta['skin'] = 1
     idx = np.diff(Fi.ravel(), prepend=0).astype(np.int32); idx = ((idx + 32768) & 65535) - 32768; z = ((idx << 1) ^ (idx >> 31)).astype(np.uint16); assert len(V) < 65536; geo += z.view(np.uint8).reshape(-1, 2).T.tobytes()
-    g = gzip.compress(geo, 9, mtime=0); meta.update(geo=len(g), col=len(c), msk=len(k)); h = json.dumps(meta, separators=(',', ':')).encode(); os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, 'wb').write(struct.pack('<I', len(h)) + h + g + c.tobytes() + k.tobytes()); return len(V), len(Fi), (4 + len(h) + len(g)) // 1024, len(c) // 1024, len(k) // 1024
+    g = gzip.compress(geo, 9, mtime=0); meta.update(geo=len(g), col=len(c), msk=len(k), **(dict(nrm=len(nm)) if nm else {})); h = json.dumps(meta, separators=(',', ':')).encode(); os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(struct.pack('<I', len(h)) + h + g + c.tobytes() + k.tobytes() + nm); return len(V), len(Fi), (4 + len(h) + len(g)) // 1024, len(c) // 1024, (len(k) + len(nm)) // 1024
 
 def figure(name, body, extra, look, tris=(5200, 2600, 1500), size=1024, h=.0052, headh=.0034):
     """body: mirrored clay of the whole figure; extra: clay for one-sided things (may be None)."""
-    pose = body.pose; P, _ = body.arrays(); hi = P['hi'][P['op'] == 0].max(0) + .02; lo = P['lo'][P['op'] == 0].min(0) - .02; cut = pose('neck_01')[1] + .015 * look.get('neckcut', 1); parts = []
+    pose = body.pose; P, _ = body.arrays(); look = {**look, 'all': body.arrays(), 'face': body.groups.get('head')} if look.get('bump') else look; hi = P['hi'][P['op'] == 0].max(0) + .02; lo = P['lo'][P['op'] == 0].min(0) - .02; cut = pose('neck_01')[1] + .015 * look.get('neckcut', 1); parts = []
+    if look.get('split', True): # what moves by itself is made by itself: plates, cloth
+        for pat, share in ((r'(paul|ptrim|pspike|phorn|pgem|pskull|elbow|knee|furpad|lf\d|leaf)', .26), (r'(cape|clasp)', .16), (r'tab[fb]$', .1), (r'(skirt|sk\d|tas)', .24)):
+            body, o = body.split(pat); E, _ = o.arrays(); u = E['op'] == 0
+            if not u.any(): continue
+            a, z = E['lo'][u].min(0) - .02, E['hi'][u].max(0) + .02; a[0] = 0; e = mesh(o, a, z, h, int(tris[0] * share)); parts.append((o, *e, 1.0))
+        hi = body.arrays()[0]; hi = hi['hi'][hi['op'] == 0].max(0) + .02; P, _ = body.arrays()
     b = mesh(body, (0, lo[1], lo[2]), (hi[0], cut, hi[2]), h, tris[0]); b[0][:] -= b[1] * (np.clip((b[0][:, 1:2] - cut + .014) / .014, 0, 1) * .003); parts.append((body, *b, 1.0))
     hm = P['lo'][:, 1] > cut - .25; hh = P[(P['op'] == 0) & (P['hi'][:, 1] > cut)]; hx = min(float(hh['hi'][:, 0].max()) + .02, pose('upperarm_l')[0] * 1.6 + .25)
     t = mesh(body, (0, cut - .03, lo[2]), (hx, hi[1], hi[2]), headh, tris[1]); t[0][:] -= t[1] * (np.clip((cut - .012 - t[0][:, 1:2]) / .014, 0, 1) * .006); parts.append((body, *t, look.get('facescale', 1.9)))
     if extra is not None and len(extra.P):
         E, _ = extra.arrays(); u = E['op'] == 0; e = mesh(extra, E['lo'][u].min(0) - .02, E['hi'][u].max(0) + .02, look.get('extrah', .006), tris[2]); parts.append((extra, *e, look.get('extrascale', .8)))
-    uvd, im, msk = bake(parts, size, look); ms = []
+    uvd, im, msk, bump = bake(parts, size, look); ms = []
     for (clay, v, n, f, s), (vm, fi, uv) in zip(parts, uvd):
         si, sw = weights(clay, v); d = dict(v=v[vm], n=n[vm], uv=uv, f=fi, si=si[vm], sw=sw[vm]); ms.append(d)
         if clay.mirror:
             names = pose.order; sw_ix = np.array([names.index(other(q)) for q in names], np.uint8); ms.append(dict(v=v[vm] * F([-1, 1, 1]), n=n[vm] * F([-1, 1, 1]), uv=uv, f=fi[:, ::-1], si=sw_ix[si[vm]], sw=sw[vm]))
-    meta = dict(build={k: round(float(q), 4) for k, q in pose.build.items() if q != 1}, top=round(float(hi[1]), 3), **look.get('meta', {})); r = write(os.path.join(ROOT, 'public', 'figures', name + '.fig'), ms, im, msk, meta)
+    meta = dict(build={k: round(float(q), 4) for k, q in pose.build.items() if q != 1}, top=round(float(hi[1]), 3), **look.get('meta', {})); r = write(os.path.join(ROOT, 'public', 'figures', name + '.fig'), ms, im, msk, meta, bump=bump if look.get('bump') else None)
     if os.environ.get('PREVIEW'): cv2.imwrite(f"{os.environ['PREVIEW']}/{name}_atlas.jpg", im[..., ::-1]); shots(f"{os.environ['PREVIEW']}/{name}.png", ms, im, msk)
     print(f'{name}: {r[0]} corners, {r[1]} triangles, shape {r[2]} kB, paint {r[3]}+{r[4]} kB', flush=True)
 
@@ -297,7 +326,7 @@ def propkit(name, items, size=2048, q=84):
         tpu *= .96
     col = np.zeros((size, size, 3), F); msk = np.zeros((size, size, 3), F); m = np.zeros((size, size), np.uint8); ms = []; meta = []; v0 = t0 = 0
     for i, ((clay, v, n, f, s), (nm, unit, look)) in enumerate(zip(parts, info)):
-        vm, fi, uv = at[i]; uv = uv * F([at.width, at.height]) / size; v2, n2 = np.ascontiguousarray(v[vm], F), np.ascontiguousarray(n[vm], F); fi = optimise(np.ascontiguousarray(fi.astype(np.int32)), len(vm)); fi = np.ascontiguousarray(fi); uv = np.ascontiguousarray(uv, F); pp, nn, mk = np.zeros((size, size, 3), F), np.zeros((size, size, 3), F), np.zeros((size, size), np.uint8); L.raster(len(fi), ptr(fi), ptr(uv), ptr(v2), ptr(n2), size, ptr(pp), ptr(nn), ptr(mk)); ok = (mk > 0) & (m < mk); p, qn = np.ascontiguousarray(pp[ok]), nn[ok]; qn = np.ascontiguousarray(qn / (np.linalg.norm(qn, axis=1, keepdims=True) + 1e-9)); P, A = clay.arrays(); raw = np.empty((len(p), 12), F); L.bake(ptr(P), len(P), ptr(A), len(p), ptr(p), ptr(qn), ptr(raw)); hh = float(v[:, 1].max()) or 1; col[ok] = paint(raw, p, {'height': hh * 1.2, **look}); msk[ok, 0] = raw[:, 3]; msk[ok, 1] = raw[:, 4]; m = np.maximum(m, mk)
+        vm, fi, uv = at[i]; uv = uv * F([at.width, at.height]) / size; v2, n2 = np.ascontiguousarray(v[vm], F), np.ascontiguousarray(n[vm], F); fi = optimise(np.ascontiguousarray(fi.astype(np.int32)), len(vm)); fi = np.ascontiguousarray(fi); uv = np.ascontiguousarray(uv, F); pp, nn, mk, wh = np.zeros((size, size, 3), F), np.zeros((size, size, 3), F), np.zeros((size, size), np.uint8), np.zeros((size, size), np.int32); L.raster(len(fi), ptr(fi), ptr(uv), ptr(v2), ptr(n2), size, ptr(pp), ptr(nn), ptr(mk), ptr(wh)); ok = (mk > 0) & (m < mk); p, qn = np.ascontiguousarray(pp[ok]), nn[ok]; qn = np.ascontiguousarray(qn / (np.linalg.norm(qn, axis=1, keepdims=True) + 1e-9)); P, A = clay.arrays(); raw = np.empty((len(p), 12), F); L.bake(ptr(P), len(P), ptr(A), len(p), ptr(p), ptr(qn), ptr(raw)); hh = float(v[:, 1].max()) or 1; col[ok] = paint(raw, p, {'height': hh * 1.2, **look}); msk[ok, 0] = raw[:, 3]; msk[ok, 1] = raw[:, 4]; m = np.maximum(m, mk)
         ms.append(dict(v=v2 * unit, n=n2, uv=uv, f=fi)); meta.append([nm, v0, len(v2), t0, len(fi)]); v0 += len(v2); t0 += len(fi)
     from scipy.ndimage import distance_transform_edt
     ix = distance_transform_edt(m == 0, return_distances=False, return_indices=True); col = col[ix[0], ix[1]]; msk = msk[ix[0], ix[1]]; im = (np.clip(col, 0, 1) * 255).astype(np.uint8); br = cv2.edgePreservingFilter(im, flags=1, sigma_s=5, sigma_r=.16); im = cv2.addWeighted(im, .45, br, .55, 0); sharp = cv2.GaussianBlur(im, (0, 0), 1.6); im = cv2.addWeighted(im, 1.45, sharp, -.45, 0)

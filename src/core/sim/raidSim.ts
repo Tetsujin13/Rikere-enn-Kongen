@@ -5,7 +5,7 @@
 
 import { gainHand, gainRunXp, newRun, thorns } from './runLogic';
 import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } from '../castleMap';
-import { ELITE, HERO_RADIUS, MONSTERS, TRAPS } from '../content';
+import { DASH, ELITE, HERO_RADIUS, MONSTERS, STAMINA, TRAPS } from '../content';
 import { defaultLoadout, type Loadout } from '../hero/hero';
 import { MOB_IDS, mobDef } from '../mobs';
 import { createRng, hashString, type Rng } from '../rng';
@@ -381,6 +381,12 @@ export class RaidSim {
       lastHurtTick: -1000,
       lastCombatTick: -1000,
       dashCooldown: 0,
+      stamina: STAMINA.byClass[lo.classId] ?? STAMINA.max,
+      maxStamina: STAMINA.byClass[lo.classId] ?? STAMINA.max,
+      staminaRest: 0,
+      sprinting: false,
+      winded: false,
+      sprintLock: 0,
       dashTicks: 0,
       dashX: 0,
       dashY: 0,
@@ -538,7 +544,7 @@ export class RaidSim {
     const parts: (number | string | boolean)[] = [this.tick, this.status, this.deaths, this.roomGold, this.rng.state()];
     for (const h of this.heroes) {
       const r = h.res;
-      parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(','), h.cast?.ticks ?? -1, h.target?.kind ?? '', h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+      parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(','), h.cast?.ticks ?? -1, h.target?.kind ?? '', h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.stamina, h.sprinting, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
       parts.push(h.run.level, h.run.xp, h.run.waiting, h.run.hand?.join(',') ?? '', Object.entries(h.run.cards).join(';'));
       parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(','), r.combo, r.shards);
     }
@@ -841,6 +847,11 @@ export class RaidSim {
 
   heroSpeed(): number {
     return this.loadout.stats.speed * (1 + this.buffSum('speed'));
+  }
+
+  /** What a roll costs: light feet pay less. */
+  rollCost(): number {
+    return (STAMINA.roll * this.loadout.stats.dashCooldown) / DASH.cooldown;
   }
 
   heroAttackSpeed(): number {

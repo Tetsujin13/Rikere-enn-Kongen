@@ -37,7 +37,7 @@ export interface Distances {
 }
 
 export const OLD_DISTANCES: Distances = { melee: 1.25, meleeSeek: 2.5, cleave: 1.6, dash: DASH.distance, dashSeconds: DASH.duration, chargeStep: 0.6, eliteSlam: ELITE.slamRadius, petFollow: 1.6, petLeash: 12, calm: 10, hurtGrace: HURT_INVULNERABLE };
-export const WOW_DISTANCES: Distances = { melee: 3.6, meleeSeek: 8, cleave: 5, dash: 8, dashSeconds: 0.3, chargeStep: 1.3, eliteSlam: 6, petFollow: 2.6, petLeash: 40, calm: 30, hurtGrace: 0 };
+export const WOW_DISTANCES: Distances = { melee: 3.6, meleeSeek: 8, cleave: 5, dash: 5.8, dashSeconds: 0.55, chargeStep: 1.3, eliteSlam: 6, petFollow: 2.6, petLeash: 40, calm: 30, hurtGrace: 0 };
 
 /** Old running speed → 7 m/s. */
 const SPEED = 7 / 4.5;

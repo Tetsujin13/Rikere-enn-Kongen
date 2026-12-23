@@ -31,6 +31,8 @@ export interface DungeonRoom {
   /** Slopes: metres climbed towards `up`. */
   rise?: number;
   up?: Side4;
+  /** No roof: open sky over it (your own castle). */
+  open?: boolean;
 }
 
 export interface DungeonGroup {
@@ -211,7 +213,7 @@ export function toCastle(d: Dungeon): Castle {
   }
   const layout: CastleLayout = {
     look: d.tileset,
-    areas: d.rooms.map((r, i) => ({ x: r.x, y: r.y, w: r.w, h: r.h, room: i, ceiling: r.ceiling, floor: levels[i]!, ...(r.rise ? { rise: r.rise, up: r.up ?? 'N', steps: r.kind === 'trapp' } : {}) })),
+    areas: d.rooms.map((r, i) => ({ x: r.x, y: r.y, w: r.w, h: r.h, room: i, ceiling: r.ceiling, floor: levels[i]!, ...(r.rise ? { rise: r.rise, up: r.up ?? 'N', steps: r.kind === 'trapp' } : {}), ...(r.open ? { open: true } : {}) })),
     pillars,
     start: d.start,
     vault: d.vault,

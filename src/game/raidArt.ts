@@ -20,6 +20,7 @@ export function artFor(castle: Castle, classes: readonly ClassId[], loadouts: re
   const set = castle.layout?.look;
   if (set) for (const k of kitsFor(set)) out.add(k);
   else out.add('kit_felles');
+  if (castle.layout?.decor?.some((d) => d.piece === 'esse')) out.add('kit_slagg');
   const skins = new Set<MobId>();
   for (const p of castle.layout?.placements ?? []) if (p.kind === 'monster' && p.skin) skins.add(p.skin);
   // A boss may call for the small ones of its own people.

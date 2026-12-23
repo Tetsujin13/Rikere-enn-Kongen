@@ -292,7 +292,7 @@ function eyes(root: THREE.Object3D, y: number, z: number, spread: number, size =
 }
 
 export function createMonster(type: MonsterId, skin?: MobId): MonsterModel {
-  const actor = assets.ready ? createMonsterActor(type, skin) : null;
+  const actor = assets.ready ? createMonsterActor(skin) : null;
   if (actor) {
     const body = new THREE.Object3D();
     actor.root.add(body);

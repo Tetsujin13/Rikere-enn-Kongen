@@ -5,6 +5,26 @@
 import type { ClassId, MonsterId, TrapId } from './types';
 
 /** Shared by all classes in M2. Moves to the ability system in M7. */
+/** Getting out of the way: rolling and sprinting share one store of breath. */
+export const STAMINA = {
+  max: 100,
+  /** Light feet have more of it, robes a little less. */
+  byClass: { rogue: 130, hunter: 115, druid: 115, warrior: 110, shaman: 105, priest: 90, mage: 90, warlock: 90 } as Partial<Record<string, number>>,
+  roll: 30,
+  /** Seconds between two rolls. */
+  rollEvery: 0.75,
+  /** Of the roll itself, so long nothing can touch you. */
+  rollSafe: 0.42,
+  sprintSpeed: 1.4,
+  /** Per second, in a fight and out of one. */
+  sprint: { fight: 20, calm: 8 },
+  refill: { fight: 17, calm: 34 },
+  /** Seconds of rest before it comes back. */
+  rest: 0.6,
+  /** Run dry, and you have to catch your breath up to here before you can sprint again. */
+  winded: 25,
+} as const;
+
 export const DASH = {
   distance: 4,
   duration: 0.2,

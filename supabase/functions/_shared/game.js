@@ -599,6 +599,14 @@ var DECOR = {
 	teppe: {
 		name: "Teppe",
 		solid: false
+	},
+	bod: {
+		name: "Markedsbod",
+		solid: true
+	},
+	esse: {
+		name: "Esse og ambolt",
+		solid: true
 	}
 };
 Object.keys(DECOR);
@@ -1276,6 +1284,40 @@ function floodDistances(walk, width, height, sx, sy, jumps) {
 }
 // src/core/content.ts
 /** Shared by all classes in M2. Moves to the ability system in M7. */
+/** Getting out of the way: rolling and sprinting share one store of breath. */
+var STAMINA = {
+	max: 100,
+	/** Light feet have more of it, robes a little less. */
+	byClass: {
+		rogue: 130,
+		hunter: 115,
+		druid: 115,
+		warrior: 110,
+		shaman: 105,
+		priest: 90,
+		mage: 90,
+		warlock: 90
+	},
+	roll: 30,
+	/** Seconds between two rolls. */
+	rollEvery: .75,
+	/** Of the roll itself, so long nothing can touch you. */
+	rollSafe: .42,
+	sprintSpeed: 1.4,
+	/** Per second, in a fight and out of one. */
+	sprint: {
+		fight: 20,
+		calm: 8
+	},
+	refill: {
+		fight: 17,
+		calm: 34
+	},
+	/** Seconds of rest before it comes back. */
+	rest: .6,
+	/** Run dry, and you have to catch your breath up to here before you can sprint again. */
+	winded: 25
+};
 var DASH = {
 	distance: 4,
 	duration: .2,
@@ -2443,66 +2485,148 @@ function scaleFx$1(list, mult, weapon = false) {
 		}
 	});
 }
+// src/core/hero/stats.ts
+function addMods(into, mods, times = 1) {
+	for (const k of Object.keys(mods)) into[k] = (into[k] ?? 0) + (mods[k] ?? 0) * times;
+	return into;
+}
+var CLASS_MAIN = {
+	warrior: "str",
+	paladin: "str",
+	deathknight: "str",
+	shaman: "int",
+	hunter: "agi",
+	rogue: "agi",
+	druid: "int",
+	priest: "int",
+	mage: "int",
+	warlock: "int"
+};
+/** Attribute points gained per level after the first. */
+var GROWTH = {
+	main: 2,
+	sta: 2,
+	other: 1
+};
+var BASE_KRAFT = {
+	max: 100,
+	regen: 4
+};
+/**
+* How much of an attribute (or flat health/mana) it takes for the same effect
+* at a level: like WoW's ratings, numbers grow with level but don't run away.
+* Level 1 = 1, level 100 ≈ 16.
+*/
+function attributeDivisor(level) {
+	return 1 + (Math.max(1, level) - 1) * .15;
+}
+/** Base health and damage grow 4 % per level (level 100 ≈ 49×); monsters grow the same way. */
+function levelScale(level) {
+	return Math.pow(1.04, Math.max(1, Math.min(100, level)) - 1);
+}
+/** Final stats for a class, from summed modifiers (level, talents, gear, passives). */
+function resolveStats(classId, mods, level = 1) {
+	const cls = CLASSES[classId];
+	const k = attributeDivisor(level);
+	const main = CLASS_MAIN[classId];
+	const str = (mods.str ?? 0) / k;
+	const agi = (mods.agi ?? 0) / k;
+	const int = (mods.int ?? 0) / k;
+	const sta = (mods.sta ?? 0) / k;
+	const mainValue = main === "str" ? str : main === "agi" ? agi : int;
+	return {
+		maxHp: Math.round((cls.maxHp + sta * 3 + str * .5 + (mods.maxHp ?? 0) / k) * levelScale(level) * (1 + (mods.health ?? 0))),
+		damageMult: 1 + mainValue * .01 + (mods.damage ?? 0),
+		attackSpeedMult: 1 + agi * .003 + (mods.attackSpeed ?? 0),
+		speed: cls.speed * (1 + Math.min(.5, mods.speed ?? 0)),
+		armor: Math.min(.6, Math.max(0, mods.armor ?? 0)),
+		crit: Math.min(.6, agi * .001 + mainValue * .001 + (mods.crit ?? 0)),
+		critMult: 1.5 + (mods.critDamage ?? 0),
+		kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0) / k),
+		kraftRegen: BASE_KRAFT.regen + (mods.kraftRegen ?? 0),
+		cooldownMult: 1 - Math.min(.4, mods.cooldown ?? 0),
+		lifesteal: Math.min(.3, mods.lifesteal ?? 0),
+		potions: POTIONS.perRaid + Math.floor(mods.potions ?? 0),
+		potionHeal: POTIONS.heal + (mods.potionHeal ?? 0),
+		dashCooldown: Math.max(1.5, DASH.cooldown + (mods.dashCooldown ?? 0)),
+		goldFind: 1 + (mods.goldFind ?? 0),
+		spellPower: 1 + mainValue * .01 + (mods.spellPower ?? 0),
+		xpBonus: 1 + (mods.xpBonus ?? 0),
+		apBonus: 1 + (mods.apBonus ?? 0)
+	};
+}
+function levelMods(classId, level) {
+	const n = Math.max(0, level - 1);
+	const main = CLASS_MAIN[classId];
+	const mods = {
+		str: n * GROWTH.other,
+		agi: n * GROWTH.other,
+		int: n * GROWTH.other,
+		sta: n * GROWTH.sta
+	};
+	mods[main] = n * GROWTH.main;
+	return mods;
+}
 // src/core/run/cards.ts
 var LIFTS = {
 	styrke: {
 		name: "Rå styrke",
-		text: "+12 % skade med alt",
+		text: "+22 % skade med alt",
 		mods: {
-			damage: .12,
-			spellPower: .12
+			damage: .22,
+			spellPower: .22
 		},
-		max: 5
+		max: 3
 	},
 	hurtighet: {
 		name: "Raske hender",
-		text: "+10 % angreps- og kastefart",
-		mods: { attackSpeed: .1 },
-		max: 5
+		text: "+18 % angreps- og kastefart",
+		mods: { attackSpeed: .18 },
+		max: 3
 	},
 	blikk: {
 		name: "Falkeblikk",
-		text: "+7 % sjanse for kritisk treff",
-		mods: { crit: .07 },
-		max: 5
+		text: "+12 % sjanse for kritisk treff",
+		mods: { crit: .12 },
+		max: 3
 	},
 	hud: {
 		name: "Jernhud",
-		text: "6 % mindre skade",
-		mods: { armor: .06 },
-		max: 5
+		text: "12 % mindre skade",
+		mods: { armor: .12 },
+		max: 3
 	},
 	hjerte: {
 		name: "Stort hjerte",
-		text: "+12 % liv, og fyller på like mye",
-		mods: { health: .12 },
-		max: 5
+		text: "+22 % liv, og fyller på like mye",
+		mods: { health: .22 },
+		max: 3
 	},
 	fot: {
 		name: "Lette føtter",
-		text: "+6 % løpefart",
-		mods: { speed: .06 },
-		max: 3
+		text: "+10 % løpefart",
+		mods: { speed: .1 },
+		max: 2
 	},
 	torst: {
 		name: "Blodtørst",
-		text: "4 % av skaden blir til liv",
-		mods: { lifesteal: .04 },
-		max: 3
+		text: "7 % av skaden blir til liv",
+		mods: { lifesteal: .07 },
+		max: 2
 	},
 	flyt: {
 		name: "Klart hode",
-		text: "Evnene er klare 8 % fortere",
-		mods: { cooldown: .08 },
-		max: 5
+		text: "Evnene er klare 14 % fortere",
+		mods: { cooldown: .14 },
+		max: 3
 	}
 };
 var AUTOS = {
 	kniver: {
 		name: "Svirrende kniver",
-		text: "Kniver går i ring rundt deg. Én til per nivå.",
+		text: "Kniver går i ring rundt deg. Flere for hvert kort.",
 		school: "physical",
-		max: 5,
+		max: 3,
 		partner: "fot",
 		evo: {
 			name: "Knivstormen",
@@ -2517,9 +2641,9 @@ var AUTOS = {
 	},
 	lyn: {
 		name: "Kjedelyn",
-		text: "Slår ned i en fiende og hopper videre. Ett hopp til per nivå.",
+		text: "Slår ned i en fiende og hopper videre. Flere hopp for hvert kort.",
 		school: "nature",
-		max: 5,
+		max: 3,
 		partner: "blikk",
 		evo: {
 			name: "Uvær",
@@ -2536,7 +2660,7 @@ var AUTOS = {
 		name: "Frostpuls",
 		text: "En kald ring som skader og sinker alle nær deg.",
 		school: "frost",
-		max: 5,
+		max: 3,
 		partner: "hud",
 		evo: {
 			name: "Fimbulvinter",
@@ -2551,9 +2675,9 @@ var AUTOS = {
 	},
 	ildregn: {
 		name: "Ildregn",
-		text: "Glødende stein faller på fiendene. Én til per annet nivå.",
+		text: "Glødende stein faller på fiendene. Flere for hvert kort.",
 		school: "fire",
-		max: 5,
+		max: 3,
 		partner: "styrke",
 		evo: {
 			name: "Dommedag",
@@ -2568,9 +2692,9 @@ var AUTOS = {
 	},
 	aander: {
 		name: "Hjelpende ånder",
-		text: "Ånder flyr ut og finner fiendene selv. Én til per nivå.",
+		text: "Ånder flyr ut og finner fiendene selv. Flere for hvert kort.",
 		school: "shadow",
-		max: 5,
+		max: 3,
 		partner: "hurtighet",
 		evo: {
 			name: "Åndetoget",
@@ -2588,7 +2712,7 @@ var AUTOS = {
 		name: "Tornerustning",
 		text: "Den som slår deg, stikker seg. Alle rundt også.",
 		school: "nature",
-		max: 5,
+		max: 3,
 		partner: "hjerte",
 		evo: {
 			name: "Pinnsvinet",
@@ -2605,7 +2729,7 @@ var AUTOS = {
 		name: "Lysbrønn",
 		text: "En puls som leger deg og svir de andre.",
 		school: "holy",
-		max: 5,
+		max: 3,
 		partner: "torst",
 		evo: {
 			name: "Soloppgang",
@@ -2621,7 +2745,7 @@ var AUTOS = {
 		name: "Glødende spor",
 		text: "Det brenner der du har løpt.",
 		school: "fire",
-		max: 5,
+		max: 3,
 		partner: "flyt",
 		evo: {
 			name: "Ildvei",
@@ -2638,7 +2762,7 @@ var AUTOS = {
 		name: "Giftsky",
 		text: "Alle nær deg puster inn noe de burde latt være.",
 		school: "nature",
-		max: 5,
+		max: 3,
 		partner: "torst",
 		evo: {
 			name: "Pesten",
@@ -2655,7 +2779,7 @@ var AUTOS = {
 		name: "Tordenhammer",
 		text: "En hammer slår ned foran deg og bedøver.",
 		school: "holy",
-		max: 5,
+		max: 3,
 		partner: "hud",
 		evo: {
 			name: "Smiens dom",
@@ -2673,23 +2797,23 @@ var LIFT_IDS = Object.keys(LIFTS);
 var TWEAKS = {
 	kraft: {
 		name: "Sterkere",
-		max: 3
+		max: 2
 	},
 	ekko: {
 		name: "Ekko",
-		max: 3
+		max: 2
 	},
 	spredning: {
 		name: "Spredning",
-		max: 3
+		max: 2
 	},
 	bredde: {
 		name: "Bredere",
-		max: 3
+		max: 2
 	},
 	hurtig: {
 		name: "Hurtigere",
-		max: 3
+		max: 2
 	},
 	mester: {
 		name: "Mesterlig",
@@ -2730,11 +2854,11 @@ function tweaksFor(s) {
 	return out;
 }
 var TEXT = {
-	kraft: () => "+30 % virkning",
-	ekko: (r) => `${r * 20} % sjanse for at den går av to ganger`,
-	spredning: (r) => `Treffer ${r} fiende${r > 1 ? "r" : ""} til i nærheten, med 60 % styrke`,
-	bredde: () => "+25 % rekkevidde på området",
-	hurtig: () => "Klar 15 % fortere, og koster mindre",
+	kraft: () => "+50 % virkning",
+	ekko: (r) => `${r * 35} % sjanse for at den går av to ganger`,
+	spredning: (r) => `Treffer ${r * 2} fiender til i nærheten, med 60 % styrke`,
+	bredde: () => "+40 % rekkevidde på området",
+	hurtig: () => "Klar 25 % fortere, og koster mindre",
 	mester: () => "Hvert treff smeller i alle innen 4 meter"
 };
 /** Points put into one spell. */
@@ -2759,7 +2883,7 @@ function cardOf(id, c, bar) {
 			kind: "stat",
 			name: l.name,
 			text: l.text,
-			rarity: rank >= 4 ? "sjelden" : "vanlig",
+			rarity: rank >= 2 ? "sjelden" : "vanlig",
 			rank,
 			max: l.max,
 			icon: `lift-${a}`
@@ -2802,7 +2926,7 @@ function cardOf(id, c, bar) {
 		if (!s || !t || rank > t.max) return null;
 		const school = flat(s).find((f) => "school" in f && !!f.school)?.school ?? "physical";
 		if (b === "mester") {
-			if (spellRanks(c, a) < 5) return null;
+			if (spellRanks(c, a) < 3) return null;
 			return {
 				id,
 				kind: "spell",
@@ -2820,7 +2944,7 @@ function cardOf(id, c, bar) {
 			kind: "spell",
 			name: `${s.name}: ${t.name.toLowerCase()}`,
 			text: TEXT[b](rank),
-			rarity: rank === 3 ? "episk" : rank === 2 ? "sjelden" : "vanlig",
+			rarity: rank === 2 ? "episk" : spellRanks(c, a) > 0 ? "sjelden" : "vanlig",
 			rank,
 			max: t.max,
 			icon: s.icon,
@@ -2866,8 +2990,24 @@ function drawCards(c, bar, classId, seed, moment, count = 3) {
 	}
 	return out;
 }
-/** Experience from one level to the next. */
-var runXpFor = (level) => 10 + level * 3;
+/**
+* «Glød»: what fills the bar during a run. It starts at 1 in every dungeon and
+* goes out when the run ends. About seven steps in a full clear, each with one card.
+*/
+var runXpFor = (level) => 30 + level * 14;
+/** Each step also makes the hero a little stronger by itself. */
+var PER_GLOW = {
+	damage: .05,
+	spellPower: .05,
+	health: .04
+};
+/** Powers have three ranks; what each is worth in the old five. */
+var autoRank = (n) => [
+	0,
+	2,
+	3,
+	5
+][Math.min(3, n)];
 var KILL_XP = {
 	small: 9,
 	mid: 13,
@@ -2932,7 +3072,7 @@ function pick$1(sim, i, events) {
 	r.hand = null;
 	r.waiting--;
 	const before = r.mods.health ?? 0;
-	r.mods = liftMods(r.cards);
+	r.mods = addMods(liftMods(r.cards), PER_GLOW, r.level);
 	const more = (r.mods.health ?? 0) - before;
 	if (more > 0) {
 		const add = Math.round(sim.loadout.stats.maxHp * more);
@@ -2949,15 +3089,15 @@ function tuned(sim, s) {
 	const c = sim.hero.run.cards;
 	const kraft = c[`s:${s.id}:kraft`] ?? 0, bredde = c[`s:${s.id}:bredde`] ?? 0;
 	if (kraft === 0 && bredde === 0) return s.effects;
-	let fx = kraft > 0 ? scaleFx$1(s.effects, 1 + .3 * kraft, true) : s.effects;
+	let fx = kraft > 0 ? scaleFx$1(s.effects, 1 + .5 * kraft, true) : s.effects;
 	if (kraft > 0) fx = fx.map((f) => f.k === "heal" || f.k === "hot" || f.k === "absorb" ? {
 		...f,
-		fraction: f.fraction * (1 + .3 * kraft)
+		fraction: f.fraction * (1 + .5 * kraft)
 	} : f);
 	if (bredde > 0) {
 		const wide = (list) => list.map((f) => f.k === "aoe" || f.k === "meteor" ? {
 			...f,
-			radius: f.radius * (1 + .25 * bredde)
+			radius: f.radius * (1 + .4 * bredde)
 		} : f.k === "missile" ? {
 			...f,
 			then: wide(f.then)
@@ -2972,13 +3112,13 @@ function afterSpell(sim, s, target, again, events) {
 	const spread = spellCard(sim, s, "spredning");
 	if (spread > 0 && target?.kind === "monster") {
 		const m = sim.monsters[target.id];
-		if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread)) again({
+		if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread * 2)) again({
 			kind: "monster",
 			id: o.id
 		}, .6);
 	}
 	const echo = spellCard(sim, s, "ekko");
-	if (echo > 0 && sim.rng.next() < .2 * echo) {
+	if (echo > 0 && sim.rng.next() < .35 * echo) {
 		again(target, .7);
 		events.push({ type: "echo" });
 	}
@@ -3025,7 +3165,7 @@ function burst(sim, x, y, radius, amount, school, events, show = true, fx) {
 }
 /** Where the knives are right now: the simulation and the screen agree. */
 function knives(h, tick) {
-	const n = h.run.cards["a:kniver"] ?? 0;
+	const n = autoRank(h.run.cards["a:kniver"] ?? 0);
 	if (n === 0) return [];
 	const evo = (h.run.cards["e:kniver"] ?? 0) > 0;
 	const out = [];
@@ -3239,7 +3379,7 @@ function fire$1(sim, id, rank, evo, events) {
 }
 /** Being hit with thorns on. */
 function thorns(sim, events) {
-	const h = sim.hero, rank = h.run.cards["a:torner"] ?? 0;
+	const h = sim.hero, rank = autoRank(h.run.cards["a:torner"] ?? 0);
 	if (rank === 0 || h.dead || (h.run.timers.hurt ?? 0) > sim.tick) return;
 	h.run.timers.hurt = sim.tick + ticks(.4);
 	burst(sim, h.x, h.y, 3.2, power(sim) * (.45 + .16 * rank), "nature", events);
@@ -3258,7 +3398,7 @@ function stepRun(sim, ability, events) {
 	}
 	if (h.dead) return;
 	for (const id of Object.keys(AUTOS)) {
-		const rank = r.cards[`a:${id}`] ?? 0;
+		const rank = autoRank(r.cards[`a:${id}`] ?? 0);
 		if (rank === 0) continue;
 		const left = (r.timers[id] ?? ticks(.6)) - 1;
 		r.timers[id] = left;
@@ -3981,9 +4121,9 @@ function tryStart(sim, slot, events, quiet, moving) {
 		if (!quiet) events.push({ type: "noKraft" });
 		return "failed";
 	}
-	pay(sim, spellCard(sim, s, "hurtig") > 0 ? cheaper(s, 1 - .15 * spellCard(sim, s, "hurtig")) : s);
+	pay(sim, spellCard(sim, s, "hurtig") > 0 ? cheaper(s, 1 - .25 * spellCard(sim, s, "hurtig")) : s);
 	if (!s.offGcd) h.gcd = ticks(Math.max(.75, sim.loadout.gcd / sim.heroAttackSpeed()));
-	h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - .15 * spellCard(sim, s, "hurtig")) * Math.max(.5, 1 - (h.run.mods.cooldown ?? 0)));
+	h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - .25 * spellCard(sim, s, "hurtig")) * Math.max(.5, 1 - (h.run.mods.cooldown ?? 0)));
 	if (needsTarget(s) && target) h.autoAttack = true;
 	events.push({ type: "skill" });
 	events.push({
@@ -4055,7 +4195,7 @@ function stepAutoAttack(sim, events) {
 	const h = sim.hero;
 	if (h.swingTimer > 0) h.swingTimer--;
 	if (h.offTimer > 0) h.offTimer--;
-	if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.swapTicks > 0) return;
+	if (!h.autoAttack || h.cast || h.charge || h.dashTicks > 0 || h.sprinting || h.swapTicks > 0) return;
 	const spot = targetSpot(sim, h.target);
 	if (!spot) return;
 	const a = sim.auto;
@@ -4412,6 +4552,7 @@ var NO_INPUT = {
 	attack: false,
 	skill: false,
 	dash: false,
+	sprint: false,
 	potion: false,
 	ability: 0,
 	swap: false,
@@ -4437,6 +4578,7 @@ function makeInput(moveX, moveY, aimX, aimY, flags = {}) {
 		target: Math.max(0, Math.min(255, Math.floor(flags.target ?? 0))),
 		swap: flags.swap ?? false,
 		dash: flags.dash ?? false,
+		sprint: flags.sprint ?? false,
 		potion: flags.potion ?? false
 	};
 }
@@ -4445,6 +4587,7 @@ var FLAG_SKILL = 2;
 var FLAG_DASH = 4;
 var FLAG_POTION = 8;
 var FLAG_SWAP = 16;
+var FLAG_SPRINT = 32;
 var RECORD = 8;
 function decodeInputs(data) {
 	const bin = atob(data);
@@ -4462,6 +4605,7 @@ function decodeInputs(data) {
 			attack: (flags & FLAG_ATTACK) !== 0,
 			skill: (flags & FLAG_SKILL) !== 0,
 			dash: (flags & FLAG_DASH) !== 0,
+			sprint: (flags & FLAG_SPRINT) !== 0,
 			potion: (flags & FLAG_POTION) !== 0,
 			swap: (flags & FLAG_SWAP) !== 0,
 			ability: Math.min(15, bin.charCodeAt(i + 6)),
@@ -5601,7 +5745,8 @@ function toCastle(d) {
 				rise: r.rise,
 				up: r.up ?? "N",
 				steps: r.kind === "trapp"
-			} : {}
+			} : {},
+			...r.open ? { open: true } : {}
 		})),
 		pillars,
 		start: d.start,
@@ -6935,88 +7080,6 @@ function dungeonGold(dungeon, d, stars, roomGold, firstClear) {
 	][stars] ?? 0;
 	return Math.round((roomGold + vault * starShare * (firstClear ? 2 : 1)) * DIFFICULTY[d].gold);
 }
-// src/core/hero/stats.ts
-function addMods(into, mods, times = 1) {
-	for (const k of Object.keys(mods)) into[k] = (into[k] ?? 0) + (mods[k] ?? 0) * times;
-	return into;
-}
-var CLASS_MAIN = {
-	warrior: "str",
-	paladin: "str",
-	deathknight: "str",
-	shaman: "int",
-	hunter: "agi",
-	rogue: "agi",
-	druid: "int",
-	priest: "int",
-	mage: "int",
-	warlock: "int"
-};
-/** Attribute points gained per level after the first. */
-var GROWTH = {
-	main: 2,
-	sta: 2,
-	other: 1
-};
-var BASE_KRAFT = {
-	max: 100,
-	regen: 4
-};
-/**
-* How much of an attribute (or flat health/mana) it takes for the same effect
-* at a level: like WoW's ratings, numbers grow with level but don't run away.
-* Level 1 = 1, level 100 ≈ 16.
-*/
-function attributeDivisor(level) {
-	return 1 + (Math.max(1, level) - 1) * .15;
-}
-/** Base health and damage grow 4 % per level (level 100 ≈ 49×); monsters grow the same way. */
-function levelScale(level) {
-	return Math.pow(1.04, Math.max(1, Math.min(100, level)) - 1);
-}
-/** Final stats for a class, from summed modifiers (level, talents, gear, passives). */
-function resolveStats(classId, mods, level = 1) {
-	const cls = CLASSES[classId];
-	const k = attributeDivisor(level);
-	const main = CLASS_MAIN[classId];
-	const str = (mods.str ?? 0) / k;
-	const agi = (mods.agi ?? 0) / k;
-	const int = (mods.int ?? 0) / k;
-	const sta = (mods.sta ?? 0) / k;
-	const mainValue = main === "str" ? str : main === "agi" ? agi : int;
-	return {
-		maxHp: Math.round((cls.maxHp + sta * 3 + str * .5 + (mods.maxHp ?? 0) / k) * levelScale(level) * (1 + (mods.health ?? 0))),
-		damageMult: 1 + mainValue * .01 + (mods.damage ?? 0),
-		attackSpeedMult: 1 + agi * .003 + (mods.attackSpeed ?? 0),
-		speed: cls.speed * (1 + Math.min(.5, mods.speed ?? 0)),
-		armor: Math.min(.6, Math.max(0, mods.armor ?? 0)),
-		crit: Math.min(.6, agi * .001 + mainValue * .001 + (mods.crit ?? 0)),
-		critMult: 1.5 + (mods.critDamage ?? 0),
-		kraftMax: Math.round(BASE_KRAFT.max + int * 2 + (mods.kraftMax ?? 0) / k),
-		kraftRegen: BASE_KRAFT.regen + (mods.kraftRegen ?? 0),
-		cooldownMult: 1 - Math.min(.4, mods.cooldown ?? 0),
-		lifesteal: Math.min(.3, mods.lifesteal ?? 0),
-		potions: POTIONS.perRaid + Math.floor(mods.potions ?? 0),
-		potionHeal: POTIONS.heal + (mods.potionHeal ?? 0),
-		dashCooldown: Math.max(1.5, DASH.cooldown + (mods.dashCooldown ?? 0)),
-		goldFind: 1 + (mods.goldFind ?? 0),
-		spellPower: 1 + mainValue * .01 + (mods.spellPower ?? 0),
-		xpBonus: 1 + (mods.xpBonus ?? 0),
-		apBonus: 1 + (mods.apBonus ?? 0)
-	};
-}
-function levelMods(classId, level) {
-	const n = Math.max(0, level - 1);
-	const main = CLASS_MAIN[classId];
-	const mods = {
-		str: n * GROWTH.other,
-		agi: n * GROWTH.other,
-		int: n * GROWTH.other,
-		sta: n * GROWTH.sta
-	};
-	mods[main] = n * GROWTH.main;
-	return mods;
-}
 // src/core/hero/items.ts
 var EQUIP_SLOTS = [
 	"weapon",
@@ -7326,6 +7389,8 @@ var BASES = [
 		teaches: ["brute"]
 	}
 ];
+/** Everything the smithy knows how to make besides weapons and shields. */
+var ARMOUR_BASES = BASES;
 var BASE_BY_ID = Object.fromEntries(BASES.map((b) => [b.id, b]));
 var SUFFIXES = {
 	common: [
@@ -7381,11 +7446,11 @@ var STEP = {
 };
 var PCT_STEP = .01;
 /** Rolls an armour or jewellery piece from a base, spending the budget on its stats. */
-function rollItem(rng, level, rarity, baseId) {
+function rollItem(rng, level, rarity, baseId, made) {
 	const base = baseId ? BASE_BY_ID[baseId] : pick(rng, BASES);
-	const budget = statBudget(level, rarity) * (.85 + rng.next() * .15);
+	const budget = statBudget(level, rarity) * (made ? made.fill : .85 + rng.next() * .15);
 	const keys = Object.keys(base.stats);
-	const weights = keys.map((k) => base.stats[k] ?? 0);
+	const weights = keys.map((k) => (base.stats[k] ?? 0) * (made?.focus === k ? 4 : 1));
 	const total = weights.reduce((a, b) => a + b, 0);
 	const mods = {};
 	let spent = 0;
@@ -7504,7 +7569,7 @@ function itemMods(items) {
 /** Plausibility for the server: no item stronger than its level and rarity allow. */
 function itemProblem(item, heroLevel) {
 	if (item.level > heroLevel + 2) return `${item.name} har for høyt nivå.`;
-	if (budgetUsed(item.mods) > statBudget(item.level, item.rarity) * 1.05 + .5) return `${item.name} er for sterk.`;
+	if (budgetUsed(item.mods) > statBudget(item.level, item.rarity) * (item.tags?.includes("forged") ? 1.16 : 1.05) + .5) return `${item.name} er for sterk.`;
 	return null;
 }
 function newUid(rng) {
@@ -20431,7 +20496,7 @@ var ABILITIES = Object.fromEntries([
 			speed: .05
 		},
 		ap: 50,
-		description: "Kortere ventetid på dash og litt raskere gange."
+		description: "Rulling koster mindre Stamina, og du går litt raskere."
 	},
 	{
 		id: "fast_learner",
@@ -20919,17 +20984,24 @@ function stepHero(sim, input, events) {
 	if (input.swap && h.swapTicks === 0) startSwap(sim, events);
 	const swapping = h.swapTicks > 0;
 	let moved = false;
-	if (input.dash && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
+	const cost = sim.wow ? sim.rollCost() : 0;
+	if (h.sprintLock > 0) h.sprintLock--;
+	if (input.ability > 0 && input.ability <= 10) h.sprintLock = ticks(.5);
+	if (input.dash && h.stamina >= cost && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
 		const dx = mlen > .1 ? mx : h.fx;
 		const dy = mlen > .1 ? my : h.fy;
 		const dlen = Math.sqrt(dx * dx + dy * dy);
 		h.dashX = dx / dlen;
 		h.dashY = dy / dlen;
 		h.dashTicks = ticks(sim.distances.dashSeconds);
-		h.dashCooldown = ticks(stats.dashCooldown);
-		h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(sim.distances.dashSeconds));
+		h.dashCooldown = ticks(sim.wow ? STAMINA.rollEvery : stats.dashCooldown);
+		h.invulnerableTicks = Math.max(h.invulnerableTicks, ticks(sim.wow ? STAMINA.rollSafe : sim.distances.dashSeconds));
+		h.stamina -= cost;
+		h.staminaRest = ticks(STAMINA.rest);
 		events.push({ type: "dash" });
 	}
+	h.sprinting = sim.wow && input.sprint && !h.winded && h.stamina > 0 && h.sprintLock === 0 && h.dashTicks === 0 && h.rootTicks === 0 && !swapping && !h.charge && !h.cast && mlen > .3 && mx * h.fx + my * h.fy > .3 * mlen;
+	if (sim.wow) stepStamina(sim);
 	if (h.dashTicks > 0) {
 		h.dashTicks--;
 		const step = sim.distances.dash / ticks(sim.distances.dashSeconds);
@@ -20938,6 +21010,7 @@ function stepHero(sim, input, events) {
 	} else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > (sim.wow ? .008 : .05)) {
 		let speed = sim.heroSpeed();
 		if (h.slowTicks > 0) speed *= .5;
+		if (h.sprinting) speed *= STAMINA.sprintSpeed;
 		const step = speed * TICK_SECONDS;
 		const ox = h.x;
 		const oy = h.y;
@@ -20959,6 +21032,21 @@ function stepHero(sim, input, events) {
 			type: "roomEntered",
 			room
 		});
+	}
+}
+/** Breath goes down while sprinting and comes back after a moment's rest, faster when nobody is after you. */
+function stepStamina(sim) {
+	const h = sim.hero;
+	if (h.staminaRest > 0) h.staminaRest--;
+	if (!h.sprinting && (h.staminaRest > 0 || h.stamina >= h.maxStamina)) return;
+	const fight = sim.monsters.some((m) => m.aware && m.mode !== "dead" && m.mode !== "dormant" && (m.x - h.x) ** 2 + (m.y - h.y) ** 2 < sim.distances.calm ** 2);
+	if (h.sprinting) {
+		h.stamina = Math.max(0, h.stamina - (fight ? STAMINA.sprint.fight : STAMINA.sprint.calm) * TICK_SECONDS);
+		h.staminaRest = ticks(STAMINA.rest);
+		if (h.stamina === 0) h.winded = true;
+	} else {
+		h.stamina = Math.min(h.maxStamina, h.stamina + (fight ? STAMINA.refill.fight : STAMINA.refill.calm) * TICK_SECONDS);
+		if (h.stamina >= STAMINA.winded) h.winded = false;
 	}
 }
 // src/core/sim/bossLogic.ts
@@ -21937,8 +22025,8 @@ var WOW_DISTANCES = {
 	melee: 3.6,
 	meleeSeek: 8,
 	cleave: 5,
-	dash: 8,
-	dashSeconds: .3,
+	dash: 5.8,
+	dashSeconds: .55,
 	chargeStep: 1.3,
 	eliteSlam: 6,
 	petFollow: 2.6,
@@ -22452,6 +22540,12 @@ var RaidSim = class {
 			lastHurtTick: -1e3,
 			lastCombatTick: -1e3,
 			dashCooldown: 0,
+			stamina: STAMINA.byClass[lo.classId] ?? STAMINA.max,
+			maxStamina: STAMINA.byClass[lo.classId] ?? STAMINA.max,
+			staminaRest: 0,
+			sprinting: false,
+			winded: false,
+			sprintLock: 0,
 			dashTicks: 0,
 			dashX: 0,
 			dashY: 0,
@@ -22618,7 +22712,7 @@ var RaidSim = class {
 		];
 		for (const h of this.heroes) {
 			const r = h.res;
-			parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(","), h.cast?.ticks ?? -1, h.target?.kind ?? "", h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+			parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(","), h.cast?.ticks ?? -1, h.target?.kind ?? "", h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.stamina, h.sprinting, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
 			parts.push(h.run.level, h.run.xp, h.run.waiting, h.run.hand?.join(",") ?? "", Object.entries(h.run.cards).join(";"));
 			parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(","), r.combo, r.shards);
 		}
@@ -22914,6 +23008,10 @@ var RaidSim = class {
 	}
 	heroSpeed() {
 		return this.loadout.stats.speed * (1 + this.buffSum("speed"));
+	}
+	/** What a roll costs: light feet pay less. */
+	rollCost() {
+		return STAMINA.roll * this.loadout.stats.dashCooldown / DASH.cooldown;
 	}
 	heroAttackSpeed() {
 		return this.loadout.stats.attackSpeedMult + this.buffSum("attackSpeed");
@@ -25318,6 +25416,167 @@ async function partyAction(db, accountId, req) {
 	}
 	return state(db, me.id);
 }
+// src/core/hero/armoury.ts
+var GRADES = {
+	uncommon: {
+		smithy: 1,
+		hero: 1,
+		gold: (l) => 60 + l * 8,
+		plain: 4,
+		fine: 1,
+		crystal: 0,
+		keepsake: 0,
+		king: 0
+	},
+	rare: {
+		smithy: 2,
+		hero: 10,
+		gold: (l) => 250 + l * 20,
+		plain: 6,
+		fine: 4,
+		crystal: 1,
+		keepsake: 0,
+		king: 0
+	},
+	epic: {
+		smithy: 3,
+		hero: 25,
+		gold: (l) => 1200 + l * 40,
+		plain: 8,
+		fine: 8,
+		crystal: 3,
+		keepsake: 1,
+		king: 0
+	},
+	legendary: {
+		smithy: 5,
+		hero: 50,
+		gold: (l) => 6e3 + l * 100,
+		plain: 10,
+		fine: 12,
+		crystal: 6,
+		keepsake: 2,
+		king: 1
+	}
+};
+var STUFF = {
+	helm: "plate",
+	plate: "plate",
+	pauldrons: "plate",
+	bracers: "plate",
+	greaves: "plate",
+	belt: "plate",
+	chain: "plate",
+	hood: "leather",
+	jerkin: "leather",
+	sleeves: "leather",
+	sash: "leather",
+	trousers: "leather",
+	boots: "leather",
+	hat: "cloth",
+	robe: "cloth",
+	cuffs: "cloth",
+	slippers: "cloth",
+	amulet: "jewel",
+	ring: "jewel",
+	signet: "jewel",
+	charm: "jewel",
+	idol: "jewel",
+	whetstone: "jewel"
+};
+/** What each kind of thing is made of. */
+var MADE_OF = {
+	plate: {
+		plain: "scrap",
+		fine: "ember",
+		keepsake: "crown_shard"
+	},
+	leather: {
+		plain: "bone",
+		fine: "hair",
+		keepsake: "crown_shard"
+	},
+	cloth: {
+		plain: "snot",
+		fine: "herb",
+		keepsake: "slime_core"
+	},
+	jewel: {
+		plain: "scrap",
+		fine: "powder",
+		keepsake: "ash_heart"
+	}
+};
+var stuffOf = (base) => STUFF[base] ?? "plate";
+/** Pieces from the smithy are made for the one who ordered them. */
+var CRAFTED_BONUS = 1.15;
+function craftCost(base, grade, level) {
+	const g = GRADES[grade], m = MADE_OF[stuffOf(base)], out = {};
+	const add = (id, n) => {
+		if (n > 0) out[id] = (out[id] ?? 0) + n;
+	};
+	add(m.plain, g.plain);
+	add(m.fine, g.fine);
+	add("crystal", g.crystal);
+	add(m.keepsake, g.keepsake);
+	add("kings_gold", g.king);
+	return {
+		gold: g.gold(level),
+		materials: out
+	};
+}
+function craftProblem(base, grade, st) {
+	const g = GRADES[grade];
+	if (!ARMOUR_BASES.some((b) => b.id === base) || !g) return "Ukjent oppskrift.";
+	if (st.smithyLevel < g.smithy) return `Smia må være nivå ${g.smithy}.`;
+	if (st.level < g.hero) return `Helten må være nivå ${g.hero}.`;
+	const c = craftCost(base, grade, st.level);
+	if (st.gold < c.gold) return `Trenger ${c.gold} gull.`;
+	for (const [m, k] of Object.entries(c.materials)) if ((st.materials[m] ?? 0) < k) return `Trenger ${k} × ${MATERIALS[m]?.name}.`;
+	return null;
+}
+/** Makes the piece. `focus`: the stat you asked the smith to put his weight behind. */
+function craftArmour(rng, base, grade, opts) {
+	const masterwork = rng.next() < masterworkChance(opts.smithyLevel);
+	const rarity = masterwork ? RARITIES[Math.min(RARITIES.length - 1, RARITIES.indexOf(grade) + 1)] : grade;
+	const it = rollItem(rng, Math.max(1, Math.min(100, opts.heroLevel + 1)), rarity, base, {
+		fill: CRAFTED_BONUS,
+		focus: opts.focus ?? null
+	});
+	const name = ARMOUR_BASES.find((b) => b.id === base).name;
+	const tail = masterwork ? " (mesterverk)" : "";
+	const uid = `c${Math.floor(rng.next() * 2 ** 31).toString(36)}${Math.floor(rng.next() * 2 ** 31).toString(36)}`;
+	return {
+		item: {
+			...it,
+			uid,
+			name: `${CRAFT_NAMES[grade]} ${name.toLowerCase()}${tail}`,
+			tags: ["forged", ...masterwork ? ["masterwork"] : []]
+		},
+		masterwork
+	};
+}
+var CRAFT_NAMES = {
+	uncommon: "Hjemmesmidd",
+	rare: "Finsmidd",
+	epic: "Mestersmedens",
+	legendary: "Kongelig"
+};
+/** What comes out of the melting pot. Always the same for the same thing. */
+function meltYield(item) {
+	const rng = createRng(hashString(`smelt:${item.uid}`));
+	const m = MADE_OF[item.slot === "weapon" || item.slot === "shield" ? "plate" : stuffOf(item.base)], out = {};
+	const add = (id, n) => {
+		if (n > 0) out[id] = (out[id] ?? 0) + n;
+	};
+	const maybe = (p) => rng.next() < p ? 1 : 0;
+	const r = RARITIES.indexOf(item.rarity);
+	add(m.plain, 1 + Math.min(3, r) + maybe(.5));
+	add(m.fine, r === 0 ? 0 : r + maybe(.4));
+	add("crystal", r >= 4 ? 4 : r === 3 ? 2 : r === 2 ? maybe(.45) : 0);
+	add(m.keepsake, r >= 4 ? 1 : r === 3 ? maybe(.25) : 0);
+	return out;
+}
 // src/core/quests.ts
 var DAILY = [
 	{
@@ -25825,6 +26084,35 @@ async function townAction(db, accountId, req, now) {
 				item,
 				...scratch || starter ? {} : { removed: req.fromUid }
 			});
+		}
+		case "craft": {
+			const level = levelForXp(eco.xp);
+			const why = craftProblem(req.base, req.grade, {
+				gold: eco.gold,
+				smithyLevel: town.smithyLevel,
+				materials: town.materials,
+				level
+			});
+			if (why) throw new EconomyError(why.startsWith("Trenger") && why.includes("gull") ? "not-enough" : "invalid", why);
+			const cost = craftCost(req.base, req.grade, level);
+			const { item } = craftArmour(forgeRng(req.playerId, town.forgeCounter), req.base, req.grade, {
+				heroLevel: level,
+				smithyLevel: town.smithyLevel,
+				focus: req.focus
+			});
+			await db.applyTown(req.playerId, {
+				goldDelta: -cost.gold,
+				materialsDelta: negate(cost.materials),
+				bumpForge: true
+			});
+			await db.ledgerAdd(req.playerId, [item]);
+			return done({ item });
+		}
+		case "melt": {
+			const item = await db.ledgerItem(req.playerId, req.uid);
+			if (!item || !await db.ledgerRemove(req.playerId, req.uid)) throw new EconomyError("invalid", "Finner ikke tingen.");
+			await db.applyTown(req.playerId, { materialsDelta: meltYield(item) });
+			return done({ removed: req.uid });
 		}
 		case "buy": {
 			if (!(Math.abs(now - Date.parse(`${req.day}T12:00:00Z`)) < 1296e5)) throw new EconomyError("invalid", "Den varen er utsolgt.");

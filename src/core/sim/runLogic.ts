@@ -4,8 +4,8 @@
 import type { BarSpell } from '../combat/loadout';
 import type { Fx } from '../combat/types';
 import { scaleFx } from '../combat/loadout';
-import type { StatMods } from '../hero/stats';
-import { AUTOS, cardOf, drawCards, KILL_XP, liftMods, runXpFor, spellRanks, type AutoId } from '../run/cards';
+import { addMods, type StatMods } from '../hero/stats';
+import { autoRank, AUTOS, cardOf, drawCards, KILL_XP, liftMods, PER_GLOW, runXpFor, spellRanks, type AutoId } from '../run/cards';
 import { ticks } from '../rules';
 import { applyFx, heroHit } from './combat';
 import { hasLineOfSight } from './geometry';
@@ -13,7 +13,7 @@ import type { RaidSim } from './raidSim';
 import type { HeroState, MonsterState, SimEvent, TargetRef } from './state';
 
 export interface RunState {
-  /** Starts at 0 in every run. */
+  /** Starts at 0 in every run (shown as 1). */
   level: number;
   xp: number;
   /** Hands still to be picked. */
@@ -80,7 +80,7 @@ function pick(sim: RaidSim, i: number, events: SimEvent[]): void {
   r.hand = null;
   r.waiting--;
   const before = r.mods.health ?? 0;
-  r.mods = liftMods(r.cards);
+  r.mods = addMods(liftMods(r.cards), PER_GLOW, r.level);
   const more = (r.mods.health ?? 0) - before;
   if (more > 0) {
     const add = Math.round(sim.loadout.stats.maxHp * more);
@@ -95,10 +95,10 @@ export function tuned(sim: RaidSim, s: BarSpell): Fx[] {
   const c = sim.hero.run.cards;
   const kraft = c[`s:${s.id}:kraft`] ?? 0, bredde = c[`s:${s.id}:bredde`] ?? 0;
   if (kraft === 0 && bredde === 0) return s.effects;
-  let fx = kraft > 0 ? scaleFx(s.effects, 1 + 0.3 * kraft, true) : s.effects;
-  if (kraft > 0) fx = fx.map((f) => (f.k === 'heal' || f.k === 'hot' || f.k === 'absorb' ? { ...f, fraction: f.fraction * (1 + 0.3 * kraft) } : f));
+  let fx = kraft > 0 ? scaleFx(s.effects, 1 + 0.5 * kraft, true) : s.effects;
+  if (kraft > 0) fx = fx.map((f) => (f.k === 'heal' || f.k === 'hot' || f.k === 'absorb' ? { ...f, fraction: f.fraction * (1 + 0.5 * kraft) } : f));
   if (bredde > 0) {
-    const wide = (list: Fx[]): Fx[] => list.map((f) => (f.k === 'aoe' || f.k === 'meteor' ? { ...f, radius: f.radius * (1 + 0.25 * bredde) } : f.k === 'missile' ? { ...f, then: wide(f.then) } : f));
+    const wide = (list: Fx[]): Fx[] => list.map((f) => (f.k === 'aoe' || f.k === 'meteor' ? { ...f, radius: f.radius * (1 + 0.4 * bredde) } : f.k === 'missile' ? { ...f, then: wide(f.then) } : f));
     fx = wide(fx);
   }
   return fx;
@@ -110,10 +110,10 @@ export function afterSpell(sim: RaidSim, s: BarSpell, target: TargetRef | null, 
   const spread = spellCard(sim, s, 'spredning');
   if (spread > 0 && target?.kind === 'monster') {
     const m = sim.monsters[target.id];
-    if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread)) again({ kind: 'monster', id: o.id }, 0.6);
+    if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread * 2)) again({ kind: 'monster', id: o.id }, 0.6);
   }
   const echo = spellCard(sim, s, 'ekko');
-  if (echo > 0 && sim.rng.next() < 0.2 * echo) {
+  if (echo > 0 && sim.rng.next() < 0.35 * echo) {
     again(target, 0.7);
     events.push({ type: 'echo' });
   }
@@ -153,7 +153,7 @@ function burst(sim: RaidSim, x: number, y: number, radius: number, amount: numbe
 
 /** Where the knives are right now: the simulation and the screen agree. */
 export function knives(h: HeroState, tick: number): { x: number; y: number; r: number }[] {
-  const n = h.run.cards['a:kniver'] ?? 0;
+  const n = autoRank(h.run.cards['a:kniver'] ?? 0);
   if (n === 0) return [];
   const evo = (h.run.cards['e:kniver'] ?? 0) > 0;
   const out: { x: number; y: number; r: number }[] = [];
@@ -287,7 +287,7 @@ function fire(sim: RaidSim, id: AutoId, rank: number, evo: boolean, events: SimE
 
 /** Being hit with thorns on. */
 export function thorns(sim: RaidSim, events: SimEvent[]): void {
-  const h = sim.hero, rank = h.run.cards['a:torner'] ?? 0;
+  const h = sim.hero, rank = autoRank(h.run.cards['a:torner'] ?? 0);
   if (rank === 0 || h.dead || (h.run.timers.hurt ?? 0) > sim.tick) return;
   h.run.timers.hurt = sim.tick + ticks(0.4);
   burst(sim, h.x, h.y, 3.2, power(sim) * (0.45 + 0.16 * rank), 'nature', events);
@@ -307,7 +307,7 @@ export function stepRun(sim: RaidSim, ability: number, events: SimEvent[]): void
   }
   if (h.dead) return;
   for (const id of Object.keys(AUTOS) as AutoId[]) {
-    const rank = r.cards[`a:${id}`] ?? 0;
+    const rank = autoRank(r.cards[`a:${id}`] ?? 0);
     if (rank === 0) continue;
     const left = (r.timers[id] ?? ticks(0.6)) - 1;
     r.timers[id] = left;

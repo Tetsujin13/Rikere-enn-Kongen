@@ -6,6 +6,8 @@ import { forgeWeapon } from '../core/hero/forgeQuality';
 import { MAX_LEVEL } from '../core/rules';
 import { todayKey } from '../core/ai/generator';
 import { heroLevel } from '../core/hero/hero';
+import { craftArmour, craftCost, craftProblem, meltYield, type CraftGrade } from '../core/hero/armoury';
+import type { StatKey } from '../core/hero/stats';
 import type { Item } from '../core/hero/items';
 import {
   forgeProblem,
@@ -71,6 +73,46 @@ export async function forge(profile: Profile, nodeId: string, fromUid: string): 
   }));
   recordQuestEvent(p, { kind: 'forge' });
   return item;
+}
+
+/** Orders a piece of armour or jewellery. */
+export async function craft(profile: Profile, base: string, grade: CraftGrade, focus: StatKey | null): Promise<Item> {
+  const p = latest(profile), level = heroLevel(p.hero);
+  const why = craftProblem(base, grade, { gold: p.gold, smithyLevel: p.smithyLevel, materials: p.materials, level });
+  if (why) throw new Error(why);
+  if (useServer(p)) {
+    const res = await online.town(p, { action: 'craft', base, grade, focus });
+    if (!res.item) throw new Error('Smeden fant ikke noe.');
+    recordQuestEvent(p, { kind: 'forge' });
+    return res.item;
+  }
+  const { item } = craftArmour(forgeRng(p.id, p.forgeCounter), base, grade, { heroLevel: level, smithyLevel: p.smithyLevel, focus });
+  const cost = craftCost(base, grade, level);
+  store.update(p.id, (q) => ({
+    ...q,
+    gold: q.gold - cost.gold,
+    materials: addMaterials(q.materials, Object.fromEntries(Object.entries(cost.materials).map(([k, v]) => [k, -v]))),
+    forgeCounter: q.forgeCounter + 1,
+    hero: { ...q.hero, items: [...q.hero.items, item] },
+  }));
+  recordQuestEvent(p, { kind: 'forge' });
+  return item;
+}
+
+/** Melts a thing down to materials. */
+export async function melt(profile: Profile, uid: string): Promise<Record<string, number>> {
+  const p = latest(profile);
+  const item = p.hero.items.find((i) => i.uid === uid);
+  if (!item) throw new Error('Finner ikke tingen.');
+  if (uid.startsWith('w-')) throw new Error('Startvåpen kan ikke smeltes.');
+  if (p.hero.specs.some((s) => Object.values(s.equipment).includes(uid))) throw new Error('Ta den av først.');
+  const got = meltYield(item);
+  if (useServer(p)) {
+    await online.town(p, { action: 'melt', uid });
+    return got;
+  }
+  store.update(p.id, (q) => ({ ...q, materials: addMaterials(q.materials, got), hero: { ...q.hero, items: q.hero.items.filter((i) => i.uid !== uid) } }));
+  return got;
 }
 
 export function todaysShop(profile: Profile, now = new Date()): { day: string; offers: Offer[] } {

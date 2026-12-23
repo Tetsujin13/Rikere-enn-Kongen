@@ -5,6 +5,8 @@
 import { forgeWeapon } from '../core/hero/forgeQuality';
 import { MAX_LEVEL } from '../core/rules';
 import { todayKey } from '../core/ai/generator';
+import { craftArmour, craftCost, craftProblem, meltYield, type CraftGrade } from '../core/hero/armoury';
+import type { StatKey } from '../core/hero/stats';
 import { activeQuests, rewardItems } from '../core/quests';
 import { CLASS_IDS, toClassId, type ClassId } from '../core/types';
 import { levelForXp } from '../core/hero/hero';
@@ -59,6 +61,8 @@ export type TownRequest =
   | { playerId: string; action: 'buy'; day: string; offerId: string }
   | { playerId: string; action: 'buy-merchant'; raidId: string; offerId: string }
   | { playerId: string; action: 'sell'; uid: string }
+  | { playerId: string; action: 'melt'; uid: string }
+  | { playerId: string; action: 'craft'; base: string; grade: CraftGrade; focus: StatKey | null }
   | { playerId: string; action: 'claim-quest'; key: string; classId: ClassId };
 
 export interface TownResult {
@@ -129,6 +133,22 @@ export async function townAction(db: TownDb, accountId: string, req: TownRequest
       if (!scratch && !starter) await db.ledgerRemove(req.playerId, req.fromUid);
       await db.ledgerAdd(req.playerId, [item]);
       return done({ item, ...(scratch || starter ? {} : { removed: req.fromUid }) });
+    }
+    case 'craft': {
+      const level = levelForXp(eco.xp);
+      const why = craftProblem(req.base, req.grade, { gold: eco.gold, smithyLevel: town.smithyLevel, materials: town.materials, level });
+      if (why) throw new EconomyError(why.startsWith('Trenger') && why.includes('gull') ? 'not-enough' : 'invalid', why);
+      const cost = craftCost(req.base, req.grade, level);
+      const { item } = craftArmour(forgeRng(req.playerId, town.forgeCounter), req.base, req.grade, { heroLevel: level, smithyLevel: town.smithyLevel, focus: req.focus });
+      await db.applyTown(req.playerId, { goldDelta: -cost.gold, materialsDelta: negate(cost.materials), bumpForge: true });
+      await db.ledgerAdd(req.playerId, [item]);
+      return done({ item });
+    }
+    case 'melt': {
+      const item = await db.ledgerItem(req.playerId, req.uid);
+      if (!item || !(await db.ledgerRemove(req.playerId, req.uid))) throw new EconomyError('invalid', 'Finner ikke tingen.');
+      await db.applyTown(req.playerId, { materialsDelta: meltYield(item) });
+      return done({ removed: req.uid });
     }
     case 'buy': {
       // Today's stock (allow yesterday's/tomorrow's date for time zones).
