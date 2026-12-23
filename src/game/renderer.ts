@@ -624,7 +624,7 @@ export class RaidRenderer {
             const gy = this.g(e.x, e.y);
             for (let i = 0; i < 26; i++) {
               const a = (i / 26) * Math.PI * 2, r = e.radius * (0.35 + Math.random() * 0.6);
-              this.sparks.add({ x: e.x + Math.cos(a) * r, y: gy + 0.15, z: e.y + Math.sin(a) * r, vx: Math.cos(a) * 2, vy: 1.5 + Math.random() * 3, vz: Math.sin(a) * 2, color: 0x9a8468, size: 0.9, life: 0.8, drag: 2, fall: 1, smoke: true });
+              this.sparks.add({ x: e.x + Math.cos(a) * r, y: gy + 0.15, z: e.y + Math.sin(a) * r, vx: Math.cos(a) * 2, vy: 1.5 + Math.random() * 3, vz: Math.sin(a) * 2, color: 0x9a8468, size: 0.6, life: 0.6, drag: 2, fall: 1, smoke: true });
             }
             this.shake = Math.max(this.shake, Math.max(0, 1 - Math.hypot(e.x - this.sim.hero.x, e.y - this.sim.hero.y) / 22) * 0.16);
           }
@@ -1702,7 +1702,8 @@ export class RaidRenderer {
   private spawnDust(x: number, y: number, radius: number): void {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + Math.random() * 0.6, r = radius * (0.45 + Math.random() * 0.35);
-      this.magic.add({ stamp: 'smoke', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.4, z: y + Math.sin(a) * r, size: 0.8, grow: 2.2, color: 0x8a7658, life: 0.6 + Math.random() * 0.3, lie: 'face', up: 0.7, turn: a, strength: 0.5, solid: 0.5 });
+      // Low and thin: it lies round the feet and never hides the fight.
+      this.magic.add({ stamp: 'smoke', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.12, z: y + Math.sin(a) * r, size: 0.4, grow: 1.05, color: 0x6a5a44, life: 0.35 + Math.random() * 0.2, lie: 'face', up: 0.25, turn: a, strength: 0.32, solid: 0.35 });
     }
   }
 
