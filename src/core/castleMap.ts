@@ -3,7 +3,7 @@
 
 import { CELL_TILES, DOOR_DEPTH, DOOR_OFFSETS, ROOM_SCALE, ROOM_TEMPLATES, type DoorDef, type RoomTemplate, type Side } from './rooms';
 import { railingTiles } from './dungeon/height';
-import { DECOR } from './dungeon/tilesets';
+import { reliefOf, toEdge } from './dungeon/relief';
 import type { MobId } from './mobs';
 import { FLOORS, isBossId, type Castle, type MonsterId, type Rotation, type TilePos, type TrapId } from './types';
 
@@ -376,13 +376,23 @@ export function buildCastleMap(input: Castle, opts: { floors?: readonly number[]
     const L = castle.layout;
     const x0 = origin(0);
     const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_TILES && y < MAP_TILES;
-    for (const a of L.areas)
-      for (let y = a.y; y < a.y + a.h; y++)
-        for (let x = a.x; x < a.x + a.w; x++) {
-          if (!inside(x, y)) continue;
-          tiles[idx(x0 + x, y)] = Tile.Floor;
-          roomOf[idx(x0 + x, y)] = a.room;
+    const relief = reliefOf(L, MAP_TILES, MAP_TILES);
+    for (let y = 0; y < MAP_TILES; y++)
+      for (let x = 0; x < MAP_TILES; x++) {
+        const t = y * MAP_TILES + x, o = relief.own[t]!, wet = relief.pool[t]!;
+        if (o < 0 && wet < 0) continue;
+        tiles[idx(x0 + x, y)] = o >= 0 ? Tile.Floor : Tile.Pit;
+        roomOf[idx(x0 + x, y)] = L.areas[o >= 0 ? o : wet]!.room;
+        // Things in the way (what breaks at a touch is not).
+        if (o < 0) continue;
+        const z = relief.height_(x + 0.5, y + 0.5);
+        if (relief.wallsAt(x, y).some((e) => toEdge(e, x + 0.5, y + 0.5) < 0.4)) { tiles[idx(x0 + x, y)] = Tile.Table; continue; }
+        for (const s of relief.solidsAt(x, y)) {
+          if (s.of >= 0 || s.hi <= z + 0.44 || s.lo >= z + 1.75) continue;
+          const dx = x + 0.5 - s.x, dy = y + 0.5 - s.y;
+          if (s.hy === 0 ? dx * dx + dy * dy < (s.hx + 0.28) ** 2 : Math.abs(dx * s.ux + dy * s.uy) < s.hx + 0.28 && Math.abs(-dx * s.uy + dy * s.ux) < s.hy + 0.28) { tiles[idx(x0 + x, y)] = Tile.Table; break; }
         }
+      }
     for (const p of L.pillars ?? []) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) if (inside(p.x + dx, p.y + dy)) tiles[idx(x0 + p.x + dx, p.y + dy)] = Tile.Pillar;
     if (heroStart) errors.push('Slottet har mer enn én inngang.');
     heroStart = { x: x0 + L.start.x + 0.5, y: L.start.y + 0.5 };
@@ -393,11 +403,10 @@ export function buildCastleMap(input: Castle, opts: { floors?: readonly number[]
       const t = idx(x0 + (i % MAP_TILES), Math.floor(i / MAP_TILES));
       if (tiles[t] === Tile.Floor) tiles[t] = Tile.Table;
     }
-    for (const p of L.decor ?? []) if (DECOR[p.piece]?.solid && tiles[idx(x0 + p.tile.x, p.tile.y)] === Tile.Floor) tiles[idx(x0 + p.tile.x, p.tile.y)] = Tile.Table;
     for (const pl of L.placements) {
       const wx = x0 + pl.tile.x;
       const wy = pl.tile.y;
-      if (tiles[idx(wx, wy)] !== Tile.Floor) {
+      if (tiles[idx(wx, wy)] !== Tile.Floor && tiles[idx(wx, wy)] !== Tile.Table) {
         errors.push(`${pl.id} står ikke på gulvet.`);
         continue;
       }
@@ -506,12 +515,10 @@ export function buildCastleMap(input: Castle, opts: { floors?: readonly number[]
     const dist = floodDistances(walk, width, height, Math.floor(start.x), Math.floor(start.y), jumps);
     const gx = Math.floor(goal.x);
     const gy = Math.floor(goal.y);
-    const reachable = [
-      [gx + 1, gy],
-      [gx - 1, gy],
-      [gx, gy + 1],
-      [gx, gy - 1],
-    ].some(([x, y]) => (dist[idx(x as number, y as number)] ?? -1) >= 0);
+    // (A chest in a dungeon is as big as it looks: standing two metres off is close enough.)
+    const near: number[][] = [[gx + 1, gy], [gx - 1, gy], [gx, gy + 1], [gx, gy - 1]];
+    if (castle.layout) near.push([gx + 2, gy], [gx - 2, gy], [gx, gy + 2], [gx, gy - 2]);
+    const reachable = near.some(([x, y]) => (dist[idx(x as number, y as number)] ?? -1) >= 0);
     if (!reachable) errors.push(secretDoors.length > 0 ? 'Det finnes ingen vei fra inngangen til skattkammeret (hemmelige dører teller ikke).' : 'Det finnes ingen vei fra inngangen til skattkammeret.');
   }
 

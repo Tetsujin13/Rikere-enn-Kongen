@@ -15,7 +15,7 @@ import { afterSpell, spellCard, stepRun, tuned } from './runLogic';
 import type { AllyState, HeroState, MonsterState, SimEvent, TargetRef, TrapState } from './state';
 
 /** Pressing an ability this close to the end of the GCD or a cast queues it. */
-export const QUEUE_WINDOW = 0.4;
+export const QUEUE_WINDOW = 0.5;
 export const OUT_OF_COMBAT_SECONDS = 5;
 export const RUNE_RECHARGE = 10;
 export const SWAP = { castSeconds: 3, calmSeconds: 3, threatRange: 7 };
@@ -49,12 +49,12 @@ export function targetableTrap(t: TrapState): boolean {
 }
 
 /** The nearest enemy in front of the hero within a range (for auto-targeting). */
-export function nearestEnemy(sim: RaidSim, range: number): TargetRef | null {
+export function nearestEnemy(sim: RaidSim, range: number, only?: (m: { aware: boolean }) => boolean): TargetRef | null {
   const h = sim.hero;
   let best: TargetRef | null = null;
   let bestScore = Infinity;
   for (const m of sim.monsters) {
-    if (m.mode === 'dead' || m.reserve || m.mode === 'dormant') continue;
+    if (m.mode === 'dead' || m.reserve || m.mode === 'dormant' || (only && !only(m))) continue;
     const dx = m.x - h.x;
     const dy = m.y - h.y;
     const d = Math.sqrt(dx * dx + dy * dy);
@@ -77,6 +77,27 @@ function setTarget(sim: RaidSim, ref: TargetRef | null, events: SimEvent[]): voi
   h.target = ref;
   h.swingTimer = Math.max(h.swingTimer, ticks(0.3));
   events.push({ type: 'targetChanged' });
+}
+
+/**
+ * Keeps the fight flowing: when nobody is chosen, or the one you fought has
+ * fallen, the nearest enemy that is after you is next; a swordsman turns to
+ * whoever has come close; and the weapon swings by itself as long as there is
+ * someone to swing at.
+ */
+function assist(sim: RaidSim, moving: boolean, events: SimEvent[]): void {
+  const h = sim.hero;
+  if (h.picked > 0) h.picked--;
+  const ranged = sim.auto.ranged, reach = ranged ? Math.min(26, sim.auto.range) : 7;
+  const spot = targetSpot(sim, h.target);
+  const far = !!spot && !ranged && Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > sim.distances.melee + 1.5;
+  if (h.picked === 0 && !h.cast && !h.charge && (!spot || (far && h.chase === 0))) {
+    const after = (m: { aware: boolean }) => m.aware;
+    const near = nearestEnemy(sim, spot ? sim.distances.melee : reach, after);
+    if (near) setTarget(sim, near, events);
+  }
+  const m = monsterOf(sim, h.target);
+  if (m && m.aware && !h.autoAttack && (!moving || ranged || !far)) h.autoAttack = true;
 }
 
 /** Input target byte: 0 = keep, 1..199 = monster id + 1, 200..254 = trap index + 200, 255 = clear. */
@@ -190,7 +211,7 @@ function regen(sim: RaidSim): void {
  * parry, glancing, block, crit), lifesteal and procs. DoTs and procs pass
  * noCrit and skip the table.
  */
-export function heroHit(sim: RaidSim, ref: TargetRef, base: number, school: string, spell: boolean, events: SimEvent[], opts: { noCrit?: boolean; fromX?: number; fromY?: number; auto?: boolean } = {}): number {
+export function heroHit(sim: RaidSim, ref: TargetRef, base: number, school: string, spell: boolean, events: SimEvent[], opts: { crit?: number; leech?: number; noCrit?: boolean; fromX?: number; fromY?: number; auto?: boolean } = {}): number {
   const h = sim.hero;
   const spot = targetSpot(sim, ref);
   if (!spot || base <= 0) return 0;
@@ -206,7 +227,7 @@ export function heroHit(sim: RaidSim, ref: TargetRef, base: number, school: stri
       auto: !!opts.auto,
       behind: isBehind(m.x, m.y, m.fx, m.fy, opts.fromX ?? h.x, opts.fromY ?? h.y),
       defense: monsterDefense(m.type, m.boss),
-      crit: sim.loadout.stats.crit + sim.buffSum('crit'),
+      crit: sim.loadout.stats.crit + sim.buffSum('crit') + (opts.crit ?? 0),
     });
     if (outcome === 'miss' || outcome === 'dodge' || outcome === 'parry') {
       events.push({ type: 'avoided', who: 'monster', id: m.id, kind: outcome });
@@ -237,6 +258,7 @@ export function heroHit(sim: RaidSim, ref: TargetRef, base: number, school: stri
     const wasAlive = m.mode !== 'dead';
     const dealt = sim.heroDamageMonster(m, amount, opts.fromX ?? h.x, opts.fromY ?? h.y, events, crit, school !== 'physical');
     events.push({ type: 'spellHit', id: m.id, school, amount: dealt, crit });
+    if (opts.leech && dealt > 0 && !h.dead) h.hp = Math.min(h.maxHp, h.hp + dealt * opts.leech);
     if (crit) procs(sim, 'crit', events);
     if (wasAlive && m.mode === 'dead') procs(sim, 'kill', events);
     return dealt;
@@ -314,7 +336,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
     case 'strike': {
       if (!ctx.target || !spot) return;
       const amount = (sim.auto.damage * fx.weapon + (fx.flat ?? 0)) * ctx.mult;
-      heroHit(sim, ctx.target, amount, fx.school ?? 'physical', false, events, { auto: ctx.auto });
+      heroHit(sim, ctx.target, amount, fx.school ?? 'physical', false, events, { auto: ctx.auto, crit: fx.crit, leech: fx.leech });
       if (fx.cleave) {
         let n = 0;
         for (const m of monstersNear(sim, spot.x, spot.y, sim.distances.cleave)) {
@@ -328,7 +350,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
       return;
     }
     case 'damage':
-      if (ctx.target) heroHit(sim, ctx.target, fx.amount * ctx.mult, fx.school, ctx.spell, events);
+      if (ctx.target) heroHit(sim, ctx.target, fx.amount * ctx.mult, fx.school, ctx.spell, events, { crit: fx.crit, leech: fx.leech });
       return;
     case 'missile': {
       if (!ctx.target || !spot) return;
@@ -361,8 +383,9 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
       const c = fx.at === 'target' && spot ? spot : { x: h.x, y: h.y };
       const base = (fx.amount ?? 0) + (fx.weapon ? sim.auto.damage * fx.weapon : 0);
       events.push({ type: 'nova', x: c.x, y: c.y, radius: fx.radius, frost: fx.school === 'frost', school: fx.school });
+      sim.smash(c.x, c.y, fx.radius * 0.8, h.z, events);
       for (const m of monstersNear(sim, c.x, c.y, fx.radius)) {
-        if (base > 0) heroHit(sim, { kind: 'monster', id: m.id }, base * ctx.mult, fx.school, ctx.spell, events, { fromX: c.x, fromY: c.y });
+        if (base > 0) heroHit(sim, { kind: 'monster', id: m.id }, base * ctx.mult, fx.school, ctx.spell, events, { fromX: c.x, fromY: c.y, crit: fx.crit, leech: fx.leech });
         if (m.mode === 'dead') continue;
         control(m, fx);
         if (fx.knock && !m.boss && m.mode !== 'dormant' && sim.defs[m.type].behaviour.kind !== 'guard') {
@@ -551,7 +574,7 @@ function inRange(sim: RaidSim, s: BarSpell, ref: TargetRef | null): boolean {
   const h = sim.hero;
   const d = Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r;
   const reach = s.range === 'melee' ? sim.distances.melee : s.range;
-  if (d > reach) return false;
+  if (d > reach || (s.range === 'melee' && sim.outOfReach(spot))) return false;
   return s.range === 'melee' || hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y);
 }
 
@@ -569,7 +592,7 @@ export function spellBlocked(sim: RaidSim, slot: number): string | null {
   if (!s) return 'Tom plass.';
   if (h.dead) return 'Du er død.';
   if ((h.cooldowns[slot] ?? 0) > 0) return 'Ikke klar.';
-  return cantPay(sim, s);
+  return spellCard(sim, s, 'gratis') > 0 ? null : cantPay(sim, s);
 }
 
 /** Is this spell's target in range and sight? */
@@ -592,11 +615,6 @@ function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean
     if (!quiet) events.push({ type: 'notReady' });
     return 'failed';
   }
-  if (sim.wow && moving && s.cast > 0 && !s.mobile) {
-    // Spells with a cast time need you to stand still; a queued one starts the moment you stop.
-    if (!quiet) events.push({ type: 'needStill' });
-    return 'later';
-  }
   if (s.forms && !s.forms.includes(h.form)) {
     // Druid: abilities of another form shift you into it first.
     const want = s.forms[0]!;
@@ -614,22 +632,29 @@ function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean
       return 'failed';
     }
     if (!inRange(sim, s, target)) {
+      // Too far for the blade: step up to them, and strike when you get there.
+      const spot = targetSpot(sim, target);
+      if (sim.wow && s.range === 'melee' && spot && (spot.x - h.x) ** 2 + (spot.y - h.y) ** 2 < 15 * 15) {
+        if (!moving) h.chase = ticks(2.2);
+        h.autoAttack = true;
+        return 'later';
+      }
       if (!quiet) events.push({ type: 'outOfRange' });
       return 'failed';
     }
   }
-  if (cantPay(sim, s)) {
+  if (spellCard(sim, s, 'gratis') === 0 && cantPay(sim, s)) {
     if (!quiet) events.push({ type: 'noKraft' });
     return 'failed';
   }
-  pay(sim, spellCard(sim, s, 'hurtig') > 0 ? cheaper(s, 1 - 0.25 * spellCard(sim, s, 'hurtig')) : s);
+  if (spellCard(sim, s, 'gratis') === 0) pay(sim, s);
   if (!s.offGcd) h.gcd = ticks(Math.max(0.75, sim.loadout.gcd / sim.heroAttackSpeed()));
-  h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - 0.25 * spellCard(sim, s, 'hurtig')) * Math.max(0.5, 1 - (h.run.mods.cooldown ?? 0)));
+  h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - spellCard(sim, s, 'fart')) * Math.max(0.5, 1 - (h.run.mods.cooldown ?? 0)));
   if (needsTarget(s) && target) h.autoAttack = true;
   events.push({ type: 'skill' });
   events.push({ type: 'ability', id: s.id, slot });
   if (s.cast > 0) {
-    const total = Math.max(1, ticks(s.cast / sim.heroAttackSpeed()));
+    const total = Math.max(1, ticks((s.cast * (1 - spellCard(sim, s, 'fart'))) / sim.heroAttackSpeed()));
     h.cast = { slot, ticks: total, total, pulsesLeft: s.channel ?? 0, target };
     events.push({ type: 'castStart', slot, id: s.id });
   } else {
@@ -647,7 +672,8 @@ function stepCast(sim: RaidSim, moving: boolean, events: SimEvent[]): void {
     h.cast = null;
     return;
   }
-  if (moving && !s.mobile) {
+  // (In the big halls you cast on the move, at half pace.)
+  if (moving && !s.mobile && !sim.wow) {
     h.cast = null;
     events.push({ type: 'castInterrupted' });
     return;
@@ -687,7 +713,11 @@ function stepAutoAttack(sim: RaidSim, events: SimEvent[]): void {
   const a = sim.auto;
   const d = Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r;
   const reach = a.ranged ? a.range : sim.distances.melee;
-  if (d > reach || (a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y))) return;
+  if (d > reach || (a.ranged ? !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y) : sim.outOfReach(spot))) {
+    // Standing still a few steps off: close the gap.
+    if (sim.wow && !a.ranged && d < reach + 4 && h.chase === 0 && !sim.outOfReach(spot)) h.chase = ticks(0.4);
+    return;
+  }
   const target = h.target!;
   const speed = ticks(a.speed / sim.heroAttackSpeed());
   // Dual wield: the off hand swings on its own timer, half a swing out of step, at half damage.
@@ -702,6 +732,20 @@ function stepAutoAttack(sim: RaidSim, events: SimEvent[]): void {
     applyFx(sim, { k: 'missile', speed: a.look === 'bolt' ? 12 : 16, look: a.look ?? 'arrow', school: a.school, then: [{ k: 'strike', weapon: 1, school: a.school }] }, { target, mult: 1, combo: 1, spell: false, school: a.school, auto: true }, events);
   } else {
     applyFx(sim, { k: 'strike', weapon: 1, school: a.school }, { target, mult: 1, combo: 1, spell: false, school: a.school, auto: true }, events);
+    if (sim.wow) {
+      // The swing goes on through whoever else stands in front.
+      let left = 2;
+      const fx = spot.x - h.x, fy = spot.y - h.y, fl = Math.sqrt(fx * fx + fy * fy) || 1;
+      for (const m of sim.monsters) {
+        if (left === 0) break;
+        if (m.mode === 'dead' || m.reserve || m.mode === 'dormant' || !m.aware || (target.kind === 'monster' && target.id === m.id)) continue;
+        const dx = m.x - h.x, dy = m.y - h.y, q = Math.sqrt(dx * dx + dy * dy) || 1;
+        if (q - sim.defs[m.type].radius > sim.distances.melee || (dx * fx + dy * fy) / (q * fl) < 0.35 || sim.outOfReach(m)) continue;
+        applyFx(sim, { k: 'strike', weapon: 0.35, school: a.school }, { target: { kind: 'monster', id: m.id }, mult: 1, combo: 1, spell: false, school: a.school, auto: true }, events);
+        left--;
+      }
+      sim.smash(h.x + (fx / fl) * 1.5, h.y + (fy / fl) * 1.5, 1.3, h.z, events);
+    }
   }
   // Rage from hitting.
   if (activeResource(sim) === 'rage') h.res.rage = Math.min(100, h.res.rage + 9 * a.speed);
@@ -734,7 +778,11 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
 
   // Target from the input.
   const t = decodeTarget(sim, input.target);
-  if (t !== undefined) setTarget(sim, t, events);
+  if (t !== undefined) {
+    setTarget(sim, t, events);
+    h.picked = ticks(t ? 2.5 : 1.5);
+  }
+  if (sim.wow) assist(sim, moving, events);
   if (h.target && !targetSpot(sim, h.target)) {
     h.target = null;
     h.autoAttack = false;
@@ -746,7 +794,16 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
       const near = nearestEnemy(sim, Math.max(sim.auto.range, sim.distances.meleeSeek));
       if (near) setTarget(sim, near, events);
     }
-    if (h.target) h.autoAttack = true;
+    if (h.target) {
+      h.autoAttack = true;
+      const spot = targetSpot(sim, h.target);
+      if (sim.wow && spot && !sim.auto.ranged && !moving && (spot.x - h.x) ** 2 + (spot.y - h.y) ** 2 < 15 * 15) h.chase = ticks(2.2);
+    } else if (sim.wow && h.swingTimer === 0) {
+      // Nobody there: the blow falls on what is.
+      h.swingTimer = ticks(0.45);
+      events.push({ type: 'swungAir' });
+      sim.smash(h.x + h.fx * 1.4, h.y + h.fy * 1.4, 1.5, h.z, events);
+    }
   }
   // Face the target (strafing like in WoW).
   // On the move you look where you run, so kiting feels right; the shot still goes to the target.
@@ -764,7 +821,11 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
   // Charge in progress.
   if (h.charge) {
     const c = h.charge;
+    // A charge goes over low things in the way.
+    const z = h.z;
+    h.z += 1.1;
     moveBody(sim.grid, h, c.stepX, c.stepY, HERO_RADIUS);
+    h.z = z;
     if (--c.ticks <= 0) {
       h.charge = null;
       const m = monsterOf(sim, h.target);
@@ -783,7 +844,7 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
       const left = Math.max(h.gcd, h.cast ? h.cast.ticks : 0, h.cooldowns[pressed] ?? 0);
       if (left <= ticks(QUEUE_WINDOW)) {
         h.queued = pressed;
-        h.queuedTicks = ticks(QUEUE_WINDOW) + 2;
+        h.queuedTicks = Math.max(ticks(QUEUE_WINDOW) + 2, h.chase);
       }
     }
   }

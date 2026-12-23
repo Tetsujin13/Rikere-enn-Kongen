@@ -80,6 +80,7 @@ export function wowLoadout(lo: CombatLoadout): CombatLoadout {
   return {
     ...lo,
     stats: { ...lo.stats, speed: round(lo.stats.speed * SPEED), ...(close ? { maxHp: Math.round(lo.stats.maxHp * 1.22), armor: Math.min(0.7, lo.stats.armor + 0.17), lifesteal: lo.stats.lifesteal + 0.025 } : {}) },
+    gcd: round(lo.gcd * 0.8),
     auto: scaleAuto(lo.auto),
     ...(lo.formAuto ? { formAuto: Object.fromEntries(Object.entries(lo.formAuto).map(([k, a]) => [k, scaleAuto(a!)])) } : {}),
     bar: lo.bar.map((s) => ({ ...s, range: scaleRange(s.range), effects: s.effects.map(scaleFx) })),

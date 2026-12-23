@@ -6,8 +6,8 @@
 //  - Hold both mouse buttons to run forward. Num Lock (or Å) runs on its own.
 //  - Left click selects a target, right click on an enemy attacks it; Tab picks
 //    the next enemy in front of you, Esc clears the target.
-//  - Space rolls the way you hold (A left, D right, S back, else ahead); holding Shift sprints.
-//  - 1–4 and Shift+1–4 cast, F attacks, V jumps, R drinks, X swaps spec.
+//  - Space jumps. C, or a direction tapped twice, rolls that way; holding Shift sprints.
+//  - 1–4 and Shift+1–4 cast, F strikes (enemies, barrels, crates), R drinks, X swaps spec.
 // Tablet: joystick on the left (the hero turns to where it walks), drag with
 // the other thumb to turn the camera; Mål / Angrip / Rull / Drikk and the bar;
 // the stick pushed all the way out for a moment sprints.
@@ -33,7 +33,7 @@ export interface AimSource {
     leftHeld: boolean;
     follow(heading: number, moving: boolean, dt: number): void;
   };
-  /** A little hop (just for show; the simulation has no jumping). */
+  /** Space went down: show the jump at once. */
   jump?(): void;
   /** The enemy (or breakable trap) drawn under a point on the screen. */
   pickTarget?(clientX: number, clientY: number): TargetRef | null;
@@ -72,6 +72,9 @@ export class Controls {
   /** Presses are latched until the next tick consumes them, so quick taps are never lost. */
   private attackLatched = false;
   private dashLatched = false;
+  private jumpLatched = false;
+  /** When each direction was last tapped, for rolling on the second tap. */
+  private tapped = new Map<string, number>();
   /** Which way the roll goes: steps ahead and to the right. */
   private rollWay = { fwd: 1, side: 0 };
   private stickOut = 0;
@@ -225,7 +228,7 @@ export class Controls {
     }
     if (this.heading === null) this.heading = this.aim.cameraControl?.yaw ?? 0;
     let attack = this.attackLatched || this.touchAttack;
-    const dash = this.dashLatched;
+    const dash = this.dashLatched, jump = this.jumpLatched;
     const skill = this.skillLatched;
     const potion = this.potionLatched;
     const ability = this.abilityLatched || this.abilityHeld;
@@ -245,9 +248,9 @@ export class Controls {
       }
       if (picked) {
         target = encodeTarget(picked);
-        if (this.clickLatched.attack && picked.kind === 'monster') attack = true;
-        if (this.clickLatched.attack && picked.kind === 'trap') attack = true;
-      }
+        // Either button on an enemy means the same: have at it.
+        attack = true;
+      } else if (sim.wow && !this.usingTouch) attack = attack || this.clickLatched.attack;
     }
     // A spell with nothing selected: take the nearest enemy (like WoW's auto-target).
     if ((ability > 0 || skill) && !sim.hero.target && target === 0) {
@@ -270,7 +273,7 @@ export class Controls {
       live.aheadX = live.aheadY = 0;
     }
     this.attackLatched = false;
-    this.dashLatched = false;
+    this.dashLatched = this.jumpLatched = false;
     this.skillLatched = false;
     this.potionLatched = false;
     this.abilityLatched = 0;
@@ -281,7 +284,12 @@ export class Controls {
     // The hero looks where it's heading (not at the mouse).
     const ax = -Math.sin(this.heading);
     const ay = -Math.cos(this.heading);
-    return makeInput(mx, my, ax, ay, { attack, skill, dash, sprint: live.sprint, potion, ability, swap, target });
+    return makeInput(mx, my, ax, ay, { attack, skill, dash, jump, sprint: live.sprint, potion, ability, swap, target });
+  }
+
+  private leap(): void {
+    this.jumpLatched = true;
+    this.aim.jump?.();
   }
 
   /** The way you hold is the way you roll; A and D count even when they only turn you. */
@@ -373,10 +381,19 @@ export class Controls {
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    if (down && e.code === 'KeyV' && !e.repeat) this.aim.jump?.();
     if (down && e.code === 'Space') {
-      if (!e.repeat) this.roll();
+      if (!e.repeat) this.leap();
       e.preventDefault();
+    }
+    if (down && !e.repeat && (e.code === 'KeyC' || e.code === 'KeyV')) this.roll();
+    if (down && !e.repeat && /^Key[WASDQE]$/.test(e.code)) {
+      // The same way twice, quickly: a roll.
+      const now = performance.now();
+      if (now - (this.tapped.get(e.code) ?? -9999) < 240) {
+        this.keys.add(e.code);
+        this.roll();
+        this.tapped.delete(e.code);
+      } else this.tapped.set(e.code, now);
     }
     if (down && !e.repeat && (e.code === 'NumLock' || e.code === 'BracketLeft')) this.autorun = !this.autorun;
     if (down && (e.code === 'KeyF' || e.code === 'KeyJ') && !e.repeat) this.attackLatched = true;
@@ -435,6 +452,7 @@ export class Controls {
         if (!el) return;
         ev.preventDefault();
         if (el.dataset.press === 'dash') this.roll();
+        else if (el.dataset.press === 'jump') this.leap();
         else if (el.dataset.press === 'potion') this.potionLatched = true;
         else if (el.dataset.swap !== undefined) this.swapLatched = true;
         else {
@@ -499,6 +517,11 @@ export class Controls {
         this.tabLatched = true;
       });
     }
+    const jumpBtn = document.getElementById('btn-jump');
+    if (jumpBtn) this.listen(jumpBtn, 'pointerdown', (e) => {
+      e.preventDefault();
+      this.leap();
+    });
     this.listen(dashBtn, 'pointerdown', (e) => {
       e.preventDefault();
       this.roll();

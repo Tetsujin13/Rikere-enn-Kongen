@@ -11,7 +11,7 @@ import { mobDef, monsterName, type MobId } from '../core/mobs';
 import { RESOURCE_COLORS, RESOURCE_NAMES, SCHOOL_COLORS, type School } from '../core/combat/types';
 import { SPELLS } from '../core/classes';
 import { CLASSES, ELITE, MONSTERS, STAMINA, TRAPS } from '../core/content';
-import { cardOf, runXpFor, spellRanks } from '../core/run/cards';
+import { cardOf, runXpFor } from '../core/run/cards';
 import { activeResource, manaMax, SWAP, spellBlocked, spellInRange, swapBlocked } from '../core/sim/combat';
 import { TICK_RATE } from '../core/rules';
 import type { RaidSim, SimEvent } from '../core/sim/raidSim';
@@ -168,9 +168,9 @@ export class Hud {
     }
     const gap = document.createElement('span');
     gap.className = 'bar-gap';
-    const dash = place('small', 'dash', 'steel', '␣');
+    const dash = place('small', 'dash', 'steel', 'C');
     dash.dataset.press = 'dash';
-    dash.title = 'Rull unna (mellomrom): A venstre, D høyre, S bakover, ellers fram';
+    dash.title = 'Rull unna (C, eller to raske trykk på W, A, S eller D)';
     const potion = place('small', 'potion', 'plain', 'R');
     potion.dataset.press = 'potion';
     potion.title = 'Drikk';
@@ -198,9 +198,9 @@ export class Hud {
     const cost = costLabel(a.cost);
     const line = (cls: string, l: string, r = '') => `<div class="${cls}"><span>${l}</span><span>${r}</span></div>`;
     const range = a.range === 'self' ? '' : a.range === 'melee' ? 'Nærkamp' : `${Math.round(a.range)} m`;
-    const mine = Object.keys(this.sim.hero.run.cards).filter((c) => c.startsWith(`s:${a.id}:`));
+    const mine = Object.keys(this.sim.hero.run.cards).filter((c) => c.startsWith(`s:${a.id}:`) || c.startsWith(`n:${a.id}:`));
     const more = mine.map((c) => cardOf(c, { ...this.sim.hero.run.cards, [c]: this.sim.hero.run.cards[c]! - 1 }, this.sim.loadout.bar)).filter((c) => !!c);
-    this.tip.innerHTML = `${line('t-name', a.name, spellRanks(this.sim.hero.run.cards, a.id) > 0 ? `+${spellRanks(this.sim.hero.run.cards, a.id)}` : '')}${line('t-dim', cost ? `${cost} ${RESOURCE_NAMES[activeResource(this.sim)].toLowerCase()}` : 'Gratis', range)}${line('t-dim', a.cast > 0 ? `${a.cast.toFixed(1).replace('.', ',')} s å kaste` : 'Med en gang', a.cooldown > 0 ? `${Math.round(a.cooldown)} s ventetid` : '')}<p>${d?.description ?? ''}</p>${more.map((c) => `<p class="t-run">${c.text}</p>`).join('')}`;
+    this.tip.innerHTML = `${line('t-name', a.name, mine.length > 0 ? `+${mine.length}` : '')}${line('t-dim', cost ? `${cost} ${RESOURCE_NAMES[activeResource(this.sim)].toLowerCase()}` : 'Gratis', range)}${line('t-dim', a.cast > 0 ? `${a.cast.toFixed(1).replace('.', ',')} s å kaste` : 'Med en gang', a.cooldown > 0 ? `${Math.round(a.cooldown)} s ventetid` : '')}<p>${d?.description ?? ''}</p>${more.flatMap((c) => c.lines.map((l) => `<p class="t-run">${l.star ? '★ ' : ''}${l.text}</p>`)).join('')}`;
     this.tip.classList.remove('hidden');
     const r = at.getBoundingClientRect();
     this.tip.style.left = `${Math.min(window.innerWidth - 290, Math.max(8, r.left + r.width / 2 - 140))}px`;
@@ -212,6 +212,11 @@ export class Hud {
     const h = sim.hero;
     for (const e of events) {
       switch (e.type) {
+        case 'smashed':
+          if (e.gold) this.float(e.x, e.y, `+${e.gold} gull`, 'gold');
+          if (e.potion) this.float(e.x, e.y + 0.5, '+1 drikk', 'heal');
+          if (e.prize) this.float(e.x, e.y - 0.7, 'Klatreskatt!', 'gold');
+          break;
         case 'heroHit':
           this.float(h.x, h.y, `−${e.amount}`, 'hurt');
           break;
@@ -633,26 +638,29 @@ export class Hud {
     const key = Object.entries(cards).join();
     if (key === this.cardsKey) return;
     this.cardsKey = key;
-    const seen: { sign: string; tile: School | 'steel' | 'plain'; n: number; title: string; evo: boolean; order: number }[] = [];
+    const seen: { sign: string; tile: School | 'steel' | 'plain'; n: number; title: string; evo: boolean; order: number; tier: number }[] = [];
     for (const [id, n] of Object.entries(cards)) {
       const [kind, a] = id.split(':') as [string, string];
+      const c = cardOf(id, { ...cards, [id]: n - 1 }, bar) ?? cardOf(id, {}, bar);
+      if (!c) continue;
+      const words = c.lines.map((l) => l.text).join(', ');
       if (kind === 'e') {
-        const own = seen.find((s) => s.sign === `auto-${a}`);
-        const c = cardOf(id, { ...cards, [id]: 0 }, bar);
-        if (own && c) Object.assign(own, { evo: true, title: `${c.name}: ${c.text}` });
+        const own = seen.find((s) => s.sign === c.icon);
+        if (own) Object.assign(own, { evo: true, tier: 4, title: `${c.name}: ${words}` });
         continue;
       }
-      const c = cardOf(id, { ...cards, [id]: n - 1 }, bar);
-      if (!c) continue;
-      const same = kind === 's' ? seen.find((s) => s.sign === c.icon) : undefined;
-      if (same) {
+      const sign = kind === 'j' ? c.badge! : c.icon;
+      const same = seen.find((s) => s.sign === sign && s.order === (kind === 'p' ? 0 : kind === 'l' ? 1 : kind === 'j' ? 2 : kind === 'n' ? 3 : 4));
+      if (same && kind !== 'n') {
         same.n += n;
-        same.title += `\n${c.name}`;
-      } else seen.push({ sign: c.icon, tile: c.school ?? (c.kind === 'stat' ? 'steel' : 'plain'), n, title: `${c.name}: ${c.text}`, evo: false, order: kind === 'a' ? 0 : kind === 'l' ? 1 : 2 });
+        same.tier = Math.max(same.tier, c.tier);
+        same.title += `\n${words}`;
+      } else seen.push({ sign: kind === 'n' ? c.badge! : sign, tile: c.school ?? (c.kind === 'stat' ? 'steel' : 'plain'), n, title: `${c.name}: ${words}`, evo: false, order: kind === 'p' ? 0 : kind === 'l' ? 1 : kind === 'j' ? 2 : kind === 'n' ? 3 : 4, tier: c.tier });
+      void a;
     }
     seen.sort((a, b) => a.order - b.order);
     this.cardsBox.replaceChildren(...seen.map((s) => {
-      const e = iconEl(s.sign, s.tile, `have${s.evo ? ' evo' : ''}`);
+      const e = iconEl(s.sign, s.tile, `have t${s.tier}${s.evo ? ' evo' : ''}`);
       e.title = s.title;
       const b = document.createElement('small');
       b.textContent = String(s.n);

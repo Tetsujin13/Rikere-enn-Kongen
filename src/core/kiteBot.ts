@@ -2,7 +2,7 @@
 // from what chases it, and casts whenever there is room to stand still.
 // Used in tests (can every class win here alone?) and for the demo mode.
 
-import { floodDistances } from './castleMap';
+import { Tile, floodDistances } from './castleMap';
 import type { BarSpell } from './combat/loadout';
 import { CLASSES, HERO_RADIUS } from './content';
 import { encodeTarget, spellBlocked, spellInRange } from './sim/combat';
@@ -36,11 +36,38 @@ export class KiteBot {
   }
 
   private answer(): TickInput {
-    const move = this.play();
+    const move = this.around(this.play());
     // Answer the card hand on the way (one press; the ability can wait a tick).
     const { hand, cards } = this.sim.hero.run;
     if (!hand) return move;
     return { ...move, skill: false, ability: PICK + favourite(hand, cards) };
+  }
+
+  private lastX = 0;
+  private lastY = 0;
+  private held = 0;
+  private turn = 0;
+  /** Going nowhere? Break what is in the way, hop, and try round the side. */
+  private around(m: TickInput): TickInput {
+    const h = this.sim.hero, wants = Math.abs(m.moveX) + Math.abs(m.moveY) > 60;
+    // (Looked at over half a second: shuffling back and forth is going nowhere too.)
+    this.held = wants && !h.cast && h.rootTicks === 0 ? this.held + 1 : 0;
+    if (this.held === 1) {
+      this.lastX = h.x;
+      this.lastY = h.y;
+    }
+    const gone = Math.abs(h.x - this.lastX) + Math.abs(h.y - this.lastY);
+    if (this.held > 10 && gone > 0.6) this.held = 0;
+    if (this.held > 10) {
+      this.held = 0;
+      this.turn = this.turn > 0 ? -14 : 14;
+      return { ...m, aimX: m.moveX, aimY: m.moveY, attack: true, jump: true };
+    }
+    if (this.turn === 0) return m;
+    const s = this.turn > 0 ? 1 : -1;
+    this.turn -= s;
+    const x = m.moveX * 0.35 - m.moveY * 0.93 * s, y = m.moveY * 0.35 + m.moveX * 0.93 * s;
+    return { ...m, moveX: Math.max(-127, Math.min(127, Math.round(x))), moveY: Math.max(-127, Math.min(127, Math.round(y))), aimX: m.moveX, aimY: m.moveY, attack: true };
   }
 
   private play(): TickInput {
@@ -226,6 +253,8 @@ export class KiteBot {
     if (!this.field || this.fieldFor !== id || sim.tick - this.fieldTick > 15) {
       const walk = sim.grid.walk.slice();
       walk[Math.floor(y) * w + Math.floor(x)] = 1;
+      // (A big chest fills the tiles round it.)
+      if (sim.grid.world) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const k = (Math.floor(y) + j) * w + Math.floor(x) + i; if (sim.map.tiles[k] === Tile.Table) walk[k] = 1; }
       this.field = floodDistances(walk, w, sim.map.height, Math.floor(x), Math.floor(y));
       this.fieldFor = id;
       this.fieldTick = sim.tick;
@@ -239,6 +268,14 @@ export class KiteBot {
       if (v >= 0 && v < bestD) {
         bestD = v;
         best = { x: nx + 0.5 - h.x, y: ny + 0.5 - h.y };
+      }
+    }
+    if (bestD === Infinity) {
+      // Against a wall, off the path: out to it first.
+      let near = 99;
+      for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+        const v = this.field[(cy + j) * w + cx + i] ?? -1, q = (cx + i + 0.5 - h.x) ** 2 + (cy + j + 0.5 - h.y) ** 2;
+        if (v >= 0 && q < near && hasLineOfSight(sim.grid, h.x, h.y, cx + i + 0.5, cy + j + 0.5)) { near = q; best = { x: cx + i + 0.5 - h.x, y: cy + j + 0.5 - h.y }; }
       }
     }
     return best;

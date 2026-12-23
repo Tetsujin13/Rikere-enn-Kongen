@@ -64,13 +64,13 @@ export interface AllyDef {
 
 export type Fx =
   /** Weapon strike on the target: weapon × auto-attack damage + flat. */
-  | { k: 'strike'; weapon: number; flat?: number; school?: School; cleave?: number }
+  | { k: 'strike'; weapon: number; flat?: number; school?: School; cleave?: number; crit?: number; leech?: number }
   /** Direct damage on the target (spells). */
-  | { k: 'damage'; amount: number; school: School }
+  | { k: 'damage'; amount: number; school: School; crit?: number; leech?: number }
   /** Something that flies to the target and then applies its effects there. */
   | { k: 'missile'; speed: number; look: 'arrow' | 'bolt'; school: School; then: Fx[] }
   /** Area around the hero or the target. */
-  | { k: 'aoe'; at: 'self' | 'target'; radius: number; amount?: number; weapon?: number; school: School; slow?: number; root?: number; stun?: number; knock?: number }
+  | { k: 'aoe'; at: 'self' | 'target'; radius: number; amount?: number; weapon?: number; school: School; slow?: number; root?: number; stun?: number; knock?: number; crit?: number; leech?: number }
   /** Damage over time on the target. */
   | { k: 'dot'; id: string; amount: number; seconds: number; every: number; school: School }
   | { k: 'heal'; fraction: number }

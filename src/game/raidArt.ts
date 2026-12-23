@@ -7,7 +7,7 @@ import type { Castle, ClassId } from '../core/types';
 import { helperFigures } from './helpers';
 import { loadAssets } from './assets';
 import { heroFigure, mobFigure } from './cast/cast';
-import { loadFigure } from './cast/figures';
+import { alongside, loadFigure } from './cast/figures';
 import { kitsFor } from './world/scenery';
 
 export function artFor(castle: Castle, classes: readonly ClassId[], loadouts: readonly CombatLoadout[] = []): string[] {
@@ -35,5 +35,5 @@ export async function prepareRaid(castle: Castle, loadouts: readonly CombatLoado
   let done = 0;
   const total = names.length + 1;
   const tick = () => onProgress?.(++done / total);
-  await Promise.all([loadAssets().then(tick), ...names.map((n) => loadFigure(n).then(tick))]);
+  await Promise.all([loadAssets().then(tick), ...alongside.map((f) => f()), ...names.map((n) => loadFigure(n).then(tick))]);
 }

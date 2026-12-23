@@ -184,6 +184,17 @@ type Melee = Extract<MonsterBehaviour, { kind: 'melee' | 'guard' | 'mimic' }>;
 function meleeTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Melee, dist: number, events: SimEvent[]): void {
   const h = sim.hero;
   const gap = dist - def.radius - HERO_RADIUS;
+  // Up on a ledge? They throw what they have.
+  const high = sim.outOfReach(m);
+  if (high && m.mode === 'windup' && m.modeTicks <= 1 && dist < 16) {
+    const v = 17, d = Math.max(0.5, dist);
+    sim.spawnProjectile({ kind: 'bolt', fromHero: false, x: m.x, y: m.y, vx: ((h.x - m.x) / d) * v, vy: ((h.y - m.y) / d) * v, damage: sim.monsterDamage(m) * 0.6, ticksLeft: ticks(1.4), tx: h.x, ty: h.y, blastRadius: 0 });
+    events.push({ type: 'shot', from: 'monster', id: m.id });
+    m.attackCooldown = cooldownTicks(m, b.attackCooldown * 1.6) + sim.rng.int(0, 8);
+    m.mode = 'recover';
+    m.modeTicks = ticks(0.3);
+    return;
+  }
   if (m.mode === 'windup') {
     if (--m.modeTicks <= 0) {
       // Elites slam the floor and hit everything around them.
@@ -204,7 +215,7 @@ function meleeTick(sim: RaidSim, m: MonsterState, def: MonsterDef, b: Melee, dis
     return;
   }
   if (h.dead) return;
-  if (gap <= b.attackRange + (m.elite ? 0.5 : 0)) {
+  if (gap <= b.attackRange + (m.elite ? 0.5 : 0) || (high && dist < 12 && m.attackCooldown === 0 && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y))) {
     if (m.attackCooldown === 0) {
       m.mode = 'windup';
       m.modeTicks = ticks(b.windup);

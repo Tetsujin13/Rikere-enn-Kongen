@@ -122,6 +122,11 @@ body {
   grid-row: 2;
 }
 
+#btn-jump {
+  grid-column: 3;
+  grid-row: 2;
+}
+
 .action {
   position: relative;
   border-radius: 50%;

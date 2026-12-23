@@ -103,5 +103,6 @@ function home(sim: RaidSim, p: Projectile, events: SimEvent[]): boolean {
   p.vy = (dy / d) * speed;
   p.x += (dx / d) * step;
   p.y += (dy / d) * step;
+  if (sim.grid.world) sim.smash(p.x, p.y, 0.35, sim.hero.z, events);
   return true;
 }

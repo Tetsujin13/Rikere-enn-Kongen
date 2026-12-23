@@ -8,6 +8,7 @@ import { toCastle } from '../core/dungeon/dungeon';
 import { TICK_SECONDS } from '../core/rules';
 import { NO_INPUT } from '../core/sim/input';
 import { RaidSim } from '../core/sim/raidSim';
+import type { SimEvent } from '../core/sim/state';
 import { createFolk, FOLK_IDS, folkFigure, type FolkId } from '../game/cast/cast';
 import { loadFigures } from '../game/cast/figures';
 import { Controls } from '../game/controls';
@@ -55,9 +56,11 @@ export class HubRunner {
     walking: boolean,
     private onUse: (p: HubPlace) => void,
     onReady: () => void,
+    private onFind: (e: Extract<SimEvent, { type: 'smashed' }>) => void = () => undefined,
   ) {
     this.walking = walking;
     const castle = toCastle(HUB);
+    castle.layout!.folk = HUB_PLACES.filter((p) => p.id !== 'port').map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 }));
     Promise.all([prepareRaid(castle, [...heroes.mine, ...heroes.party.flat()]), loadFigures(FOLK_IDS.map(folkFigure))]).then(
       () => {
         if (this.stopped) return;
@@ -129,10 +132,9 @@ export class HubRunner {
         acc += dt;
         while (acc >= TICK_SECONDS) {
           acc -= TICK_SECONDS;
-          const mine = { ...this.controls!.sample(sim, acc), attack: false, skill: false, ability: 0, target: 0, potion: false, swap: false };
+          const mine = { ...this.controls!.sample(sim, acc), ...(this.near ? { attack: false } : {}), skill: false, ability: 0, target: 0, potion: false, swap: false };
           view.beforeStep();
-          view.handleEvents(sim.step(sim.heroes.length === 1 ? mine : sim.heroes.map((_, i) => (i === sim.localHero ? mine : NO_INPUT))));
-          this.keepOut();
+          view.handleEvents(this.stepped(sim.step(sim.heroes.length === 1 ? mine : sim.heroes.map((_, i) => (i === sim.localHero ? mine : NO_INPUT)))));
         }
         view.render(acc / TICK_SECONDS, dt, live);
       } else {
@@ -148,17 +150,11 @@ export class HubRunner {
     requestAnimationFrame(frame);
   }
 
-  /** People don't walk through one another. */
-  private keepOut(): void {
-    const h = this.sim!.hero;
-    for (const p of HUB_PLACES) {
-      if (p.id === 'port') continue;
-      const dx = h.x - p.x - 0.5, dy = h.y - p.y - 0.5, d = Math.hypot(dx, dy);
-      if (d < 0.95 && d > 1e-3) {
-        h.x += (dx / d) * (0.95 - d);
-        h.y += (dy / d) * (0.95 - d);
-      }
-    }
+  /** What the walk about the castle turned up. */
+  private stepped(events: SimEvent[]): SimEvent[] {
+    sfx.handle(events);
+    for (const e of events) if (e.type === 'smashed' && (e.gold || e.potion)) this.onFind(e);
+    return events;
   }
 
   /** Name tags over their heads, a word when you come close, and turning to look at you. */
@@ -224,6 +220,8 @@ export class HubRunner {
     if (this.walking) {
       h.x = this.was.x;
       h.y = this.was.y;
+      h.z = sim.floorAt(h.x, h.y);
+      h.vz = 0;
       if (this.controls) this.controls.heading = this.was.heading;
       view.rig.yaw = this.was.heading;
       view.rig.still = null;
@@ -236,6 +234,8 @@ export class HubRunner {
       if (!first) this.was = { x: h.x, y: h.y, heading: this.controls?.heading ?? 0 };
       h.x = HUB_STAGE.x;
       h.y = HUB_STAGE.y;
+      h.z = sim.floorAt(h.x, h.y);
+      h.vz = 0;
       this.fresh = true;
       this.yaw = 0.25;
       view.rig.still = (cam, dt) => this.frameHero(cam, dt);

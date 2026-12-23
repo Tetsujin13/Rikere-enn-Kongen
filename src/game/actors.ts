@@ -39,6 +39,10 @@ export interface Actor {
   swing?(hitIn: number): number;
   /** A dodge roll straight ahead (turn the figure first). */
   roll?(angle: number, duration?: number): number;
+  /** Off the ground: 1 on the way up, −1 on the way down; null = standing. */
+  air?(way: number | null): void;
+  /** Came down, softly (0) or hard (1). */
+  land?(power: number): void;
   /** Shaken by a blow, without stopping what it does. `side`: -1 … 1. */
   flinch?(side: number, power: number): void;
   /** Stops for a blink: a blow that bit. */

@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import type { DecorId, TilesetId } from '../../core/dungeon/tilesets';
 import { chunk, hash, lathe, put, type Kit, type Surface } from './kit';
-import { COMMON, DRESS, LIGHT, type Prop } from './looks';
+import { partsOf } from '../../core/dungeon/dressing';
+import { LIGHT, type Prop } from './looks';
 import type { Scenery } from './scenery';
 
 const IRON = 0x5a5560;
@@ -87,8 +88,6 @@ function stall(k: Kit, sc: Scenery, s: Spot, seed: number, at: (p: Prop, dx: num
   k.add('planks', chunk(3.3, 0.86, 0.08, 0.02), { at: local(s, 0, 0.05, 1.12), per: 1.8, tint: 0xd8c0a0 });
   const goods: Prop[] = [['felles', 'krukke', 0.42], ['smaa', 'mynter', 1], ['smaa', 'bok', 1.2], ['felles', 'kasse', 0.32], ['krypt', 'urne', 0.4], ['smaa', 'halm', 1], ['smaa', 'tau', 1]];
   for (let i = 0; i < 6; i++) at(goods[Math.floor(hash(seed, i, 8) * goods.length)]!, -1.4 + i * 0.56, 1.02, 0.7 + (hash(seed, i, 9) - 0.5) * 0.3, hash(seed, i) * 6, 1);
-  at(['felles', 'kasse', 1], -1.1, 0, -0.5, 0.2, 0.7);
-  at(['felles', 'toenne', 1], 1.2, 0, -0.5, 0.2, 0.75);
   const l = world(s, 0, 2, 0.9);
   k.lamp(l.x, l.y, l.z, 0xffc070, 0.5, 8);
 }
@@ -100,43 +99,21 @@ export function decorate(k: Kit, sc: Scenery, set: TilesetId, piece: DecorId, s:
     const w = world(s, dx, dy, dz);
     sc.prop(k, p, w.x, w.y, w.z, s.yaw + yaw, size, flame);
   };
-  if (piece === 'kasser') {
-    at(['felles', 'kasse', 1], -0.3, 0, 0.05, 0.12, 0.95);
-    at(['felles', 'kasse', 1], 0.55, 0, 0.12, -0.3, 0.66);
-    at(['felles', 'kasse', 1], -0.24, 0.93, 0.02, 0.5, 0.6);
-    return;
-  }
-  if (piece === 'toenner') {
-    at(['felles', 'toenne', 1], -0.4, 0, 0, 0, 0.95);
-    at(['felles', 'toenne', 1], 0.48, 0, 0.18, 1, 0.88);
-    at(['felles', 'toenne', 1], 0.05, 0, -0.6, 2, 1);
-    return;
-  }
   if (piece === 'teppe') {
     const cloth = ({ solkloster: 'sol', gruve: 'gruve', krypt: 'krypt', grotte: 'grotte', skog: 'skog', pyramide: 'pyr', hav: 'hav', isen: 'is', slagg: 'lava' } as const)[set];
     k.add(`${cloth}_carpet` as Surface, new THREE.PlaneGeometry(3, 5, 2, 4).rotateX(-Math.PI / 2), { at: local(s, 0, 0.03, 0), per: 'keep', clean: true });
     return;
   }
   if (piece === 'bod') return stall(k, sc, s, seed, at);
+  const parts = partsOf(set, piece, seed);
+  // (The pieces themselves are set out with everything else that is solid: see relief.ts.)
   if (piece === 'esse') {
-    // The smith's hearth, his anvil, and water to cool things in.
-    at(['slagg', 'ovn', 1], 0, 0, 0, 0, 0.95);
-    at(['slagg', 'ambolt', 1], 2.3, 0, 1.1, -0.4, 1);
-    at(['felles', 'toenne', 1], -1.9, 0, 0.7, 0.4, 0.8);
     const l = world(s, 0, 1.6, 1.4);
     k.lamp(l.x, l.y, l.z, 0xff8a40, 1.6, 13);
     return;
   }
-  const list = DRESS[set][piece] ?? COMMON[piece] ?? (piece === 'fakkel' ? [['felles', 'fyrfat', 1.05] as Prop] : null);
-  if (!list) return;
-  const p = list[seed % list.length]!;
-  if (piece === 'krukke' && p[1] !== 'stokk' && p[1] !== 'barrer') {
-    at(p, -0.35, 0, 0.1, 0, 1);
-    at(p, 0.42, 0, -0.05, 1.3, 0.8);
-    at(p, 0.1, 0, 0.55, 2.4, 0.62);
-    return;
-  }
-  at(p, 0, 0, 0, 0, 1);
+  const p = parts[0]?.p;
+  if (!p) return;
   if (piece === 'fakkel' && p[3] === undefined) k.lamp(s.x, s.y + 2.1, s.z, LIGHT[set].lamp, 1.9, 19);
   if (piece === 'bord') candles(k, set, { ...s, x: world(s, 0.55, 0, 0).x, y: s.y + 0.9, z: world(s, 0.55, 0, 0).z }, seed);
 }

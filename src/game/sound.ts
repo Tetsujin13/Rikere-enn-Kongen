@@ -194,7 +194,8 @@ class Sfx {
 
   // ------------------------------------------------------------- the screens
 
-  play(what: 'card'): void {
+  play(what: 'card' | 'lucky'): void {
+    if (what === 'lucky' && this.may('lucky', 0.5)) [784, 988, 1175, 1568, 1976].forEach((f, i) => this.ring(f, this.glass, 1.2, 0.1, i * 0.08));
     if (what === 'card' && this.may('card', 0.2)) {
       this.sweep('bandpass', 900, 4200, 0.22, 0.14, 1.4);
       [587, 740, 880, 1175].forEach((f, i) => this.ring(f, this.glass, 0.9, 0.13, i * 0.07));
@@ -410,6 +411,21 @@ class Sfx {
             this.tone('sine', near(165), 58, 0.09, 0.3);
             this.sweep('bandpass', near(1500), 500, 0.06, 0.32, 0.9);
           }
+          break;
+        case 'smashed':
+          if (this.may('smash', 0.05)) {
+            const wood = e.part === 'kasse' || e.part === 'toenne' || e.part === 'kiste';
+            this.sweep(wood ? 'lowpass' : 'highpass', wood ? near(1500) : near(2600), wood ? 240 : 5200, 0.16, wood ? 0.42 : 0.2, 0.8);
+            this.tone('sine', near(wood ? 150 : 320), wood ? 60 : 190, 0.08, 0.26);
+            if (!wood) [2300, 3100].forEach((f, i) => this.ring(near(f), [1, 1.5], 0.16, 0.05, 0.02 + i * 0.03));
+          }
+          if (e.gold) this.coin();
+          break;
+        case 'jump':
+          this.sweep('bandpass', 500, 1100, 0.09, 0.05, 1);
+          break;
+        case 'splash':
+          this.sweep('lowpass', near(1800), 300, 0.22, 0.2, 0.7);
           break;
         case 'avoided':
           if (this.may('miss', 0.15)) this.sweep('bandpass', 1300, 2600, 0.09, 0.09, 2);

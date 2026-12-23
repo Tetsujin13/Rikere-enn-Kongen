@@ -109,6 +109,22 @@ export interface HeroState {
   winded: boolean;
   /** Ticks after an ability before the hero runs on. */
   sprintLock: number;
+  /** Height of the feet, and the speed up. */
+  z: number;
+  vz: number;
+  /** Feet on something. */
+  grounded: boolean;
+  /** Presses a moment too early still jump on landing, a moment too late still jump off the edge. */
+  jumpTicks: number;
+  coyote: number;
+  /** Walks up to the target by itself for this long (a blow was asked for from too far off). */
+  chase: number;
+  /** You chose the target yourself not long ago: nobody changes it for you. */
+  picked: number;
+  /** The last spot with room to stand. */
+  safeX: number;
+  safeY: number;
+  wedged: number;
   dashTicks: number;
   dashX: number;
   dashY: number;
@@ -302,7 +318,7 @@ export type SimEventBody =
   | { type: 'heroHeal'; amount: number; target?: number }
   | { type: 'nova'; x: number; y: number; radius: number; frost: boolean; school?: string }
   | { type: 'heroBlink'; fromX: number; fromY: number }
-  | { type: 'strikeIncoming'; x: number; y: number; radius: number; delay: number }
+  | { type: 'strikeIncoming'; x: number; y: number; radius: number; delay: number; school?: string }
   | { type: 'swapStarted' }
   | { type: 'swapped'; classId: ClassId }
   | { type: 'swapInterrupted' }
@@ -328,6 +344,12 @@ export type SimEventBody =
   | { type: 'absorbed'; amount: number }
   | { type: 'monsterReset'; id: number }
   | { type: 'dash' }
+  | { type: 'jump' }
+  | { type: 'land'; speed: number }
+  | { type: 'splash'; pool: 'lava' | 'water' | 'ice' }
+  | { type: 'swungAir' }
+  | { type: 'risen' }
+  | { type: 'smashed'; id: number; x: number; y: number; z: number; part: string; gold: number; potion: boolean; prize: boolean }
   | { type: 'potion'; amount: number }
   | { type: 'heroHit'; amount: number; source: 'monster' | 'trap' | 'blast' }
   | { type: 'heroRooted' }
@@ -364,11 +386,11 @@ export type SimEventBody =
   | { type: 'cardPicked'; id: string }
   | { type: 'echo' }
   /** Powers that fire by themselves. */
-  | { type: 'chain'; line: [number, number][] }
+  | { type: 'chain'; line: [number, number][]; school?: string }
   | { type: 'pulse'; x: number; y: number; radius: number; school: string }
-  | { type: 'ember'; x: number; y: number; radius: number }
-  | { type: 'cloud'; x: number; y: number; radius: number }
-  | { type: 'hammer'; x: number; y: number }
+  | { type: 'ember'; x: number; y: number; radius: number; school?: string }
+  | { type: 'cloud'; x: number; y: number; radius: number; school?: string }
+  | { type: 'hammer'; x: number; y: number; school?: string }
   | { type: 'roomEntered'; room: number }
   | { type: 'stairs'; floor: number; down: boolean }
   | { type: 'heroFell'; floor: number }

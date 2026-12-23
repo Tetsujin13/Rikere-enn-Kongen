@@ -8,7 +8,7 @@ import type { DecorId } from './tilesets';
 
 let n = 0;
 const at = (piece: DecorId, x: number, y: number, rotation: Rotation = 0): DungeonDecor => ({ id: `b${n++}`, piece, x, y, rotation });
-const room = (id: string, x: number, y: number, w: number, h: number, ceiling: number, open: boolean, kind: DungeonRoom['kind'] = 'kammer'): DungeonRoom => ({ id, kind, x, y, w, h, ceiling, pillars: false, ...(open ? { open } : {}) });
+const room = (id: string, x: number, y: number, w: number, h: number, ceiling: number, open: boolean, form: DungeonRoom['form'] = 'rekt', kind: DungeonRoom['kind'] = 'kammer'): DungeonRoom => ({ id, kind, x, y, w, h, ceiling, pillars: false, form, ...(open ? { open } : {}) });
 
 /** Where the hero stands when you open a page: room for the camera to the south. */
 export const HUB_STAGE = { x: 75.5, y: 84.5 };
@@ -47,14 +47,14 @@ export const HUB: Dungeon = {
   level: 1,
   timeLimit: 600,
   rooms: [
-    room('gaard', 55, 63, 41, 36, 8, true),
-    room('gate', 96, 77, 6, 9, 8, true, 'gang'),
-    room('marked', 102, 65, 28, 31, 8, true),
-    room('smau', 49, 77, 6, 9, 8, true, 'gang'),
-    room('verksted', 21, 66, 28, 28, 8, true),
-    room('forhall', 70, 55, 11, 8, 7, false, 'gang'),
-    room('hall', 59, 27, 33, 28, 8, false),
-    room('porthus', 70, 99, 11, 11, 7, true, 'gang'),
+    room('gaard', 55, 63, 41, 36, 8, true, 'aatte'),
+    room('gate', 96, 77, 6, 9, 8, true, 'rekt', 'gang'),
+    room('marked', 102, 65, 28, 31, 8, true, 'rekt'),
+    room('smau', 49, 77, 6, 9, 8, true, 'rekt', 'gang'),
+    room('verksted', 21, 66, 28, 28, 8, true, 'spiss'),
+    room('forhall', 70, 55, 11, 8, 7, false, 'rekt', 'gang'),
+    room('hall', 59, 27, 33, 28, 8, false, 'apsis'),
+    room('porthus', 70, 99, 11, 11, 7, true, 'rekt', 'gang'),
   ],
   groups: [],
   mobs: [],

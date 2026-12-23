@@ -152,7 +152,7 @@ export function HomeScreen({
         {tab === 'castle' && ready && (matchMedia('(pointer: coarse)').matches ? (
           <p className="stroll-help">Venstre tommel: gå (helt ut: sprint) · høyre tommel: se rundt · <b>trykk på folk</b> for å snakke</p>
         ) : (
-          <p className="stroll-help">W A S D: gå · mellomrom: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk</p>
+          <p className="stroll-help">W A S D: gå · mellomrom: hopp · C: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk og slå</p>
         ))}
       </main>
 
