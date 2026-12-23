@@ -1,15 +1,24 @@
 /// <reference types="vitest/config" />
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 /**
- * Single-file build: bake the model packs into the page as data URLs, so the
- * one index.html works anywhere (opened from disk, mailed, or as an artifact).
+ * Builds that need no server: the model packs and pictures are baked into the
+ * page as data URLs. The figures are either baked in too (`whole`: one file
+ * that works anywhere) or put beside the page as scripts (`single`: small
+ * enough to publish as an artifact, and only what a raid needs is fetched).
  */
-function inlineModels(): Plugin {
+function inlineModels(whole: boolean): Plugin {
+  const figures = () => readdirSync('public/figures').filter((n: string) => n.endsWith('.fig')).map((f) => [f.replace('.fig', ''), readFileSync(`public/figures/${f}`).toString('base64')] as const);
   return {
     name: 'inline-models',
+    closeBundle() {
+      if (whole) return;
+      rmSync('dist-single/figs', { recursive: true, force: true });
+      mkdirSync('dist-single/figs', { recursive: true });
+      for (const [id, b64] of figures()) writeFileSync(`dist-single/figs/${id}.js`, `(window.__REK_FIGS__??={})[${JSON.stringify(id)}]="${b64}";`);
+    },
     transformIndexHtml() {
       const packs: Record<string, string> = {};
       for (const f of readdirSync('public/models').filter((n: string) => n.endsWith('.glb'))) {
@@ -19,7 +28,7 @@ function inlineModels(): Plugin {
       for (const f of readdirSync('public/textures').filter((n: string) => n.endsWith('.webp'))) {
         pictures[f.replace('.webp', '')] = `data:image/webp;base64,${readFileSync(`public/textures/${f}`).toString('base64')}`;
       }
-      return [{ tag: 'script', children: `window.__REK_MODELS__=${JSON.stringify(packs)};window.__REK_TEX__=${JSON.stringify(pictures)};`, injectTo: 'head-prepend' }];
+      return [{ tag: 'script', children: `window.__REK_MODELS__=${JSON.stringify(packs)};window.__REK_TEX__=${JSON.stringify(pictures)};${whole ? `window.__REK_FIGS__=${JSON.stringify(Object.fromEntries(figures()))};` : 'window.__REK_FIGS_BESIDE__=true;'}`, injectTo: 'head-prepend' }];
     },
   };
 }
@@ -28,11 +37,13 @@ function inlineModels(): Plugin {
 // so the prototype can be shared as a single file or published as a page.
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: mode === 'single' ? [inlineModels(), viteSingleFile()] : [],
+  plugins: mode === 'single' || mode === 'whole' ? [inlineModels(mode === 'whole'), viteSingleFile()] : [],
   // The single file carries the models itself.
-  publicDir: mode === 'single' ? false : 'public',
+  publicDir: mode === 'single' || mode === 'whole' ? false : 'public',
   build: {
-    outDir: mode === 'single' ? 'dist-single' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'whole' ? 'dist-whole' : 'dist',
+    // Everything the page needs goes into it.
+    ...(mode === 'single' || mode === 'whole' ? { assetsInlineLimit: 100_000_000 } : {}),
     chunkSizeWarningLimit: 1500,
   },
   test: {

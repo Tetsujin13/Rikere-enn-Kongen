@@ -1,11 +1,17 @@
-// DOM heads-up display: health, timer, gold, cooldowns, potions and floating numbers.
+// The fight's screen: your frame and your enemy's, the globes of life and
+// power, the action bar, the small map, and the numbers that fly.
 
 import { CLASS_COLORS } from './classColors';
-import { monsterName } from '../core/mobs';
+import { Hand } from './hand';
+import { Minimap } from './minimap';
+import { Plates, type PlateView } from './plates';
 import { portrait } from './portraits';
-import { RESOURCE_COLORS, RESOURCE_NAMES } from '../core/combat/types';
+import { iconEl, schoolOf, setIcon } from '../ui/icon';
+import { mobDef, monsterName, type MobId } from '../core/mobs';
+import { RESOURCE_COLORS, RESOURCE_NAMES, SCHOOL_COLORS, type School } from '../core/combat/types';
 import { SPELLS } from '../core/classes';
 import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
+import { cardOf, runXpFor, spellRanks } from '../core/run/cards';
 import { activeResource, manaMax, SWAP, spellBlocked, spellInRange, swapBlocked } from '../core/sim/combat';
 import { TICK_RATE } from '../core/rules';
 import type { RaidSim, SimEvent } from '../core/sim/raidSim';
@@ -24,143 +30,180 @@ export function formatClock(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** What the final bosses shout when they spot you. */
+/** What those in charge say when they see you. */
 const BOSS_TAUNTS: Partial<Record<string, string[]>> = {
   troll_chieftain: ['«Hvem tråkker på teppet mitt?!»', '«Jeg har knust større helter enn deg. Til frokost.»', '«Gullet er mitt! Kongen sa det!»'],
   snot_king: ['«Atsjo! … Unnskyld. ATSJO!»', '«Ingen rører snørret mitt!»', '«Du er klissete nå. Det er mitt rike.»'],
+  fire_witch: ['«Regnskapet er IKKE brent med vilje!»', '«Du står i lyset mitt. Og i ilden min.»', '«Revisor? Nei? Da kan du brenne.»'],
   abbed: ['«Hvem ringer uten å spørre?»', '«Klokken slår for deg. Én gang holder.»', '«Knel. Eller bli banket flat.»'],
   storformann: ['«PAUSEN ER OVER!»', '«Du er ikke på vaktlisten. Fjern ham!»', '«Alt som glitrer er mitt. Du glitrer litt.»'],
   askedronning: ['«Så varm du er. Det går over.»', '«Jeg har ventet i tre hundre år. Du er sen.»', '«Bli hos oss. Alle blir hos oss.»'],
-  fire_witch: ['«Regnskapet er IKKE brent med vilje!»', '«Du står i lyset mitt. Og i ilden min.»', '«Revisor? Nei? Da kan du brenne.»'],
+  modermorkel: ['«Barna mine! Vi har fått mat på døra!»', '«Tørk av deg på beina. Neivel. Da tar vi beina.»', '«Du lukter så friskt. Det skal vi få bort.»'],
+  rotkongen: ['«Skogen husker hvem som hogg.»', '«Du står på foten min. Alt her er foten min.»', '«Slå rot. Det er en ordre.»'],
+  solfarao: ['«Jeg er evig! Nesten.»', '«Du har vekket meg klokken tre. Klokken tre, for fire tusen år siden.»', '«Hent bandasjene. Ikke til meg.»'],
+  tidedronning: ['«Fottøy? Her nede?»', '«Hold pusten. Lenge.»', '«Alt som synker, er mitt.»'],
+  jotunkong: ['«HVEM LOT DØRA STÅ OPPE?»', '«Du skjelver. Bra. Det er høflig.»', '«Jeg hadde en helt her i fjor. Han står der borte, i isen.»'],
+  smimester: ['«Endelig! Noe å banke på!»', '«Du er litt myk i kantene. Det fikser vi.»', '«Svenner! Tang og hammer!»'],
 };
 
-export interface ScreenProjector {
+export type ScreenProjector = PlateView & {
   worldToScreen(x: number, height: number, y: number): { x: number; y: number; behind?: boolean };
-}
+};
+
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 export class Hud {
   private root = $('#hud');
-  private hpFill = $('.hp-fill');
-  private hpText = $('.hp-text');
-  private gold = $('.stats .gold');
-  private deaths = $('.stats .deaths');
-  private potions = $('.stats .potions');
-  private timer = $('.timer');
-  private target = $('.target');
-  private limitFill = $('.limit-fill');
-  private limitTarget = $('.limit-target');
+  private foe = $('.unit.foe');
+  private bar = $('.ability-bar');
+  private dock = $('.dock');
   private banner = $('.banner');
-  private dashCd = $('#btn-dash .cd');
-  private potionCount = $('#btn-potion .count');
-  private potionBtn = $<HTMLButtonElement>('#btn-potion');
-  private dashState = $('.dash-state');
-  private kraftFill = $('.kraft-fill');
-  private kraftText = $('.kraft-text');
-  private abilityBar = $('.ability-bar');
-  private swapCast = $('.swap-cast');
-  private swapFill = $('.swap-fill');
-  private abilityButtons: { el: HTMLElement; cd: HTMLElement; cdText: HTMLElement; slot: number }[] = [];
-  private pips = $('.res-pips');
-  private pipsKey = '';
-  private targetFrame = $('.target-frame');
-  private tfName = $('.tf-name');
-  private tfFill = $('.tf-hp-fill');
-  private tfText = $('.tf-hp-text');
-  private tfDebuffs = $('.tf-debuffs');
-  private buffBar = $('.buff-bar');
-  private buffKey = '';
-  private partyBox = $('.party-frames');
-  private partyRows: { fill: HTMLElement; row: HTMLElement; index: number }[] = [];
-  private castBar = $('.cast-bar');
-  private castFill = $('.cast-fill');
-  private castName = $('.cast-name');
-  private swapButton: HTMLElement | null = null;
-  private floaters = $('#floaters');
   private bossBar = $('.boss-bar');
-  private bossName = $('.boss-name');
-  private bossFill = $('.boss-hp-fill');
-  private bossShown = -1;
-  private help = $('.hud-bottom-left-pc');
-  private helpUntil = 14;
+  private castBar = $('.cast-bar');
+  private swapCast = $('.swap-cast');
+  private floaters = $('#floaters');
+  private partyBox = $('.party-frames');
+  private buffBar = $('.buff-bar');
+  private cardsBox = $('.run-cards');
+  private pips = $('.res-pips');
+  private speech = $('.speech');
+  private tip = $('.spell-tip');
+  private help = $('.hud-help');
+  private el = Object.fromEntries(['.orb.life', '.orb.power', '.me .uf-hp i', '.me .uf-pow i', '.me .uf-hp span', '.foe .uf-hp i', '.foe .uf-hp span', '.foe .uf-name', '.foe .uf-face', '.foe .uf-cast', '.foe .uf-cast i', '.foe .uf-cast span', '.foe .uf-marks', '.foe .tot', '.boss-bar .boss-name', '.boss-bar i', '.cast-fill', '.cast-name', '.swap-fill', '.run-xp i', '.run-xp span', '.map-clock', '.goal-foes', '.goal-boss', '.goal-gold', '.goal-time'].map((s) => [s, $(s)])) as Record<string, HTMLElement>;
+  private slots: { el: HTMLElement; cd: HTMLElement; text: HTMLElement; slot: number; was: number }[] = [];
+  private extra: { dash: HTMLElement; potion: HTMLElement; swap: HTMLElement | null } = { dash: this.root, potion: this.root, swap: null };
+  private partyRows: { fill: HTMLElement; row: HTMLElement; index: number }[] = [];
+  private pipsKey = '';
+  private buffKey = '';
+  private cardsKey = '';
+  private markKey = '';
   private faceOf = '';
-  private face = $<HTMLImageElement>('.tf-face');
+  private bossShown = -1;
+  private foeWind = { id: -1, left: 0, max: 1 };
+  private helpUntil = 16;
+  private speechUntil = 0;
+  private flashUntil = 0;
   private alpha = 0;
+  private life = 1;
+  private power = 1;
   private saidAt = new Map<string, number>();
+  private plates: Plates;
+  private map: Minimap;
+  readonly hand: Hand;
+  private foes: number;
+  private cleanup: (() => void)[] = [];
   private floating: { el: HTMLElement; x: number; y: number; h: number; dx: number; age: number; life: number; big: boolean; id: number }[] = [];
 
+  /** @param answer what you chose from the hand of cards */
   constructor(
     private sim: RaidSim,
     private projector: ScreenProjector,
     names: readonly string[] = [],
+    answer: (a: number | 'nytt') => void = () => undefined,
   ) {
     this.root.classList.remove('hidden');
+    this.root.dataset.place = sim.castle.layout?.look ?? 'slott';
     this.buildPartyFrames(names);
-    this.target.textContent = sim.castle.validation ? `Mål ${formatClock(sim.targetTimeMs)} · Grense ${formatClock(sim.timeLimitMs)}` : sim.castle.layout?.look ? `Skatten låses om ${formatClock(sim.timeLimitMs)}` : `Ingen mål ennå · Grense ${formatClock(sim.timeLimitMs)}`;
-    this.limitTarget.style.left = `${(sim.targetTimeMs / sim.timeLimitMs) * 100}%`;
     this.banner.classList.add('hidden');
+    this.speech.classList.add('hidden');
+    this.tip.classList.add('hidden');
     this.floaters.innerHTML = '';
-    this.buildAbilityBar();
-    this.root.classList.toggle('painted', !!sim.castle.layout?.look);
+    this.buildBar();
     this.help.classList.remove('gone');
-    this.helpUntil = 14;
-    $<HTMLImageElement>('.me-face').src = portrait('hero', sim.hero.classId) || 'data:,';
-    $('.me-level').textContent = String(sim.loadout.level);
-    this.root.style.setProperty('--mine', CLASS_COLORS[sim.hero.classId] ?? '#c9973c');
+    const id = sim.hero.classId;
+    $<HTMLImageElement>('.me .uf-face').src = portrait('hero', id) || 'data:,';
+    $('.me .uf-level').textContent = String(sim.loadout.level);
+    $('.me .uf-name').textContent = names[sim.hero.id] ?? CLASSES[id].name;
+    $('.foe .uf-level').textContent = String(sim.monsterLevel);
+    $('.goal-title').textContent = sim.castle.name;
+    this.root.style.setProperty('--mine', CLASS_COLORS[id] ?? '#c9973c');
+    this.foes = sim.monsters.filter((m) => !m.reserve && !m.boss).length;
+    this.plates = new Plates($<HTMLCanvasElement>('#plates'), sim, projector);
+    this.map = new Minimap($<HTMLCanvasElement>('.map-disc'), sim);
+    this.hand = new Hand($('.hand'), answer);
+    const wheel = (e: Event) => {
+      this.map.zoom((e as WheelEvent).deltaY > 0 ? 1.15 : 1 / 1.15);
+      e.preventDefault();
+    };
+    const disc = $('.minimap');
+    disc.addEventListener('wheel', wheel, { passive: false });
+    this.cleanup.push(() => disc.removeEventListener('wheel', wheel));
   }
 
-  /** The action bar: eight slots (1–4 and Shift+1–4), plus the spec swap with dual spec. */
-  private buildAbilityBar(): void {
+  /** The enemy under the cursor lights up its plate. */
+  set hover(id: number) {
+    this.plates.hover = id;
+  }
+
+  /** The action bar: eight places (1–4 and Shift+1–4), then dash, drink and the spec swap. */
+  private buildBar(): void {
     const sim = this.sim;
-    this.abilityBar.innerHTML = '';
-    this.abilityButtons = [];
-    sim.loadout.bar.forEach((a, i) => {
+    this.bar.innerHTML = '';
+    const place = (cls: string, sign: string, tile: Parameters<typeof iconEl>[1], key: string) => {
       const el = document.createElement('button');
-      el.className = 'ability';
-      el.dataset.slot = String(i + 1);
-      const costText = costLabel(a.cost);
-      el.title = `${a.name}${a.cast > 0 ? ` · ${a.cast} s` : ' · øyeblikkelig'}${a.cooldown > 0 ? ` · ${a.cooldown} s ventetid` : ''}${costText ? ` · ${costText}` : ''}`;
-      const icon = document.createElement('span');
-      icon.className = 'icon';
-      icon.textContent = a.icon;
-      const schoolOf = (list: readonly object[]): string | undefined => {
-        for (const f of list) {
-          const q = f as { school?: string; then?: readonly object[] };
-          const found = q.school ?? (q.then ? schoolOf(q.then) : undefined);
-          if (found) return found;
-        }
-        return undefined;
-      };
-      const school = schoolOf(a.effects) ?? 'physical';
-      el.dataset.school = school;
-      const label = document.createElement('span');
-      label.className = 'label';
-      label.textContent = a.name;
-      const key = document.createElement('span');
-      key.className = 'key';
-      key.textContent = i < 4 ? String(i + 1) : `⇧${i - 3}`;
-      const cost = document.createElement('span');
-      cost.className = 'cost';
-      cost.textContent = costText;
+      el.className = `slot ${cls}`;
       const cd = document.createElement('span');
       cd.className = 'cd';
-      const cdText = document.createElement('span');
-      cdText.className = 'cd-text';
-      el.append(icon, label, key, cost, cd, cdText);
-      this.abilityBar.append(el);
-      this.abilityButtons.push({ el, cd, cdText, slot: i });
-    });
-    this.swapButton = null;
+      const text = document.createElement('span');
+      text.className = 'cd-text';
+      const k = document.createElement('span');
+      k.className = 'key';
+      k.textContent = key;
+      el.append(iconEl(sign, tile), cd, text, k);
+      return el;
+    };
+    this.slots = [];
+    for (let i = 0; i < 8; i++) {
+      const a = sim.loadout.bar[i];
+      const el = a ? place('spell', a.icon, schoolOf(a.effects), i < 4 ? String(i + 1) : `⇧${i - 3}`) : document.createElement('span');
+      if (!a) el.className = 'slot empty';
+      else {
+        el.dataset.slot = String(i + 1);
+        el.addEventListener('pointerenter', (e) => (e as PointerEvent).pointerType === 'mouse' && this.explain(i, el));
+        el.addEventListener('pointerleave', () => this.tip.classList.add('hidden'));
+        this.slots.push({ el, cd: el.querySelector('.cd')!, text: el.querySelector('.cd-text')!, slot: i, was: 0 });
+      }
+      this.bar.append(el);
+    }
+    const gap = document.createElement('span');
+    gap.className = 'bar-gap';
+    const dash = place('small', 'dash', 'steel', 'V');
+    dash.dataset.press = 'dash';
+    dash.title = 'Dash';
+    const potion = place('small', 'potion', 'plain', 'R');
+    potion.dataset.press = 'potion';
+    potion.title = 'Drikk';
+    const count = document.createElement('b');
+    count.className = 'count';
+    potion.append(count);
+    this.bar.append(gap, dash, potion);
+    this.extra = { dash, potion, swap: null };
     if (sim.hero.loadouts.length > 1) {
       const other = sim.hero.loadouts[sim.hero.spec === 0 ? 1 : 0]!;
-      const el = document.createElement('button');
-      el.className = 'ability swap';
+      const el = place('small', '🔁', 'arcane', 'X');
       el.dataset.swap = '';
-      el.title = 'Bytt spesialisering (X)';
-      el.innerHTML = `<span class="icon">⇄</span><span class="label">${CLASSES[other.classId].name}</span><span class="key">X</span>`;
-      this.abilityBar.append(el);
-      this.swapButton = el;
+      el.title = `Bytt til ${CLASSES[other.classId].name}`;
+      this.bar.append(el);
+      this.extra.swap = el;
     }
     this.pipsKey = '';
+  }
+
+  /** What an ability does, with what this run has added. */
+  private explain(i: number, at: HTMLElement): void {
+    const a = this.sim.loadout.bar[i];
+    if (!a) return;
+    const d = SPELLS[a.id];
+    const cost = costLabel(a.cost);
+    const line = (cls: string, l: string, r = '') => `<div class="${cls}"><span>${l}</span><span>${r}</span></div>`;
+    const range = a.range === 'self' ? '' : a.range === 'melee' ? 'Nærkamp' : `${Math.round(a.range)} m`;
+    const mine = Object.keys(this.sim.hero.run.cards).filter((c) => c.startsWith(`s:${a.id}:`));
+    const more = mine.map((c) => cardOf(c, { ...this.sim.hero.run.cards, [c]: this.sim.hero.run.cards[c]! - 1 }, this.sim.loadout.bar)).filter((c) => !!c);
+    this.tip.innerHTML = `${line('t-name', a.name, spellRanks(this.sim.hero.run.cards, a.id) > 0 ? `+${spellRanks(this.sim.hero.run.cards, a.id)}` : '')}${line('t-dim', cost ? `${cost} ${RESOURCE_NAMES[activeResource(this.sim)].toLowerCase()}` : 'Gratis', range)}${line('t-dim', a.cast > 0 ? `${a.cast.toFixed(1).replace('.', ',')} s å kaste` : 'Med en gang', a.cooldown > 0 ? `${Math.round(a.cooldown)} s ventetid` : '')}<p>${d?.description ?? ''}</p>${more.map((c) => `<p class="t-run">${c.text}</p>`).join('')}`;
+    this.tip.classList.remove('hidden');
+    const r = at.getBoundingClientRect();
+    this.tip.style.left = `${Math.min(window.innerWidth - 290, Math.max(8, r.left + r.width / 2 - 140))}px`;
+    this.tip.style.bottom = `${window.innerHeight - r.top + 16}px`;
   }
 
   handleEvents(events: SimEvent[]): void {
@@ -216,7 +259,7 @@ export class Hud {
         }
         case 'bossPattern': {
           const m = sim.monsters[e.id];
-          if (m) this.float(m.x, m.y - 0.8, `${e.name}!`, 'boss');
+          if (m) this.flash(`${monsterName(m, MONSTERS)}: ${e.name}!`, 1500, 'danger');
           break;
         }
         case 'enraged': {
@@ -249,20 +292,32 @@ export class Hud {
         case 'overtime':
           this.flash(`Tiden er ute! Skatten er låst, men du har ${e.seconds} s overtid til å slå bossen.`, 4000);
           break;
+        case 'bossRetry':
+          this.flash(e.left > 0 ? 'Bossen vant denne gangen. Samle deg, og prøv igjen!' : 'Siste forsøk! Vinner bossen nå, er raidet tapt.', 4500, 'danger');
+          break;
         case 'bossWipe':
           this.flash('Bossen vant. Raidet må startes på nytt.', 4000);
           break;
         case 'heroHeal':
           this.float(h.x, h.y, `+${e.amount}`, 'heal');
           break;
-        case 'crit': {
-          const m = sim.monsters[e.id];
-          if (m) {
-            if (sim.wow) this.makeCrit(m.id);
-            else this.float(m.x, m.y - 0.6, 'Kritisk!', 'boss');
-          }
+        case 'crit':
+          this.makeCrit(e.id);
+          break;
+        case 'spellHit':
+          this.colour(e.id, e.school);
+          break;
+        case 'runLevel':
+          this.float(h.x, h.y - 0.4, `Nivå ${e.level}!`, 'level');
+          break;
+        case 'cardPicked': {
+          const c = cardOf(e.id, { ...h.run.cards, [e.id]: (h.run.cards[e.id] ?? 1) - 1 }, sim.loadout.bar);
+          if (c) this.float(h.x, h.y - 0.4, c.name, 'gold');
           break;
         }
+        case 'echo':
+          this.float(h.x, h.y - 0.6, 'Ekko!', 'level');
+          break;
         case 'noKraft':
           this.say(`Ikke nok ${RESOURCE_NAMES[activeResource(sim)].toLowerCase()}`);
           break;
@@ -290,12 +345,12 @@ export class Hud {
           break;
         case 'swapped':
           this.float(h.x, h.y - 0.6, CLASSES[e.classId].name, 'gold');
-          this.buildAbilityBar();
+          this.buildBar();
           break;
         case 'monsterAggro': {
           const m = sim.monsters[e.id];
           const lines = m && m.boss ? BOSS_TAUNTS[m.skin ?? m.type] : undefined;
-          if (m && lines) this.float(m.x, m.y - 1, lines[Math.floor(Math.random() * lines.length)]!, 'boss');
+          if (m && lines) this.speak(monsterName(m, MONSTERS), lines[Math.floor(Math.random() * lines.length)]!, m.skin);
           break;
         }
         case 'monsterReset': {
@@ -364,211 +419,296 @@ export class Hud {
   /** @param alpha how far we are into the current simulation step (0–1), so bars glide instead of ticking */
   update(alpha = 0, dt = 0): void {
     this.alpha = alpha;
-    this.moveFloaters(dt);
-    if (this.helpUntil > 0 && (this.helpUntil -= dt) <= 0) this.help.classList.add('gone');
-    const sim = this.sim;
+    const { sim, el } = this;
     const h = sim.hero;
-    this.updatePartyFrames();
     const lo = sim.loadout;
-    this.hpFill.style.width = `${(h.hp / h.maxHp) * 100}%`;
-    this.hpText.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
-    this.updateResource();
-    this.updateBuffs();
-    this.gold.textContent = String(sim.roomGold);
-    this.deaths.textContent = String(sim.deaths);
-    this.potions.textContent = String(h.potions);
-    this.potionCount.textContent = String(h.potions);
-    this.potionBtn.disabled = h.potions === 0;
+    this.moveFloaters(dt);
+    this.plates.update(dt);
+    this.map.update();
+    if (this.helpUntil > 0 && (this.helpUntil -= dt) <= 0) this.help.classList.add('gone');
+    this.updatePartyFrames();
 
-    const ms = sim.elapsedMs;
-    if (sim.overtime) {
-      // Overtime counts down: beat the boss before it runs out.
-      const left = sim.timeLimitMs + (sim.overtimeTicks * 1000) / TICK_RATE - ms;
-      this.timer.textContent = `Overtid ${formatTime(Math.max(0, left))}`;
-    } else {
-      this.timer.textContent = formatTime(ms);
-    }
-    this.timer.classList.toggle('over-target', ms > sim.targetTimeMs);
-    this.timer.classList.toggle('danger', sim.overtime || sim.timeLimitMs - ms < 10_000);
-    this.limitFill.style.width = `${Math.min(100, (ms / sim.timeLimitMs) * 100)}%`;
-
-    const dashTotal = lo.stats.dashCooldown * TICK_RATE;
-    this.dashCd.style.height = `${(h.dashCooldown / dashTotal) * 100}%`;
-    this.setState(this.dashState, h.dashCooldown);
-    for (const b of this.abilityButtons) {
-      const a = lo.bar[b.slot];
-      if (!a) continue;
-      const cd = Math.max(0, (h.cooldowns[b.slot] ?? 0) - this.alpha);
-      const total = Math.max(1, a.cooldown * lo.stats.cooldownMult * TICK_RATE);
-      // A clock hand sweeps the cooldown; the global cooldown does the same, lighter.
-      const gcdLeft = a.offGcd ? 0 : Math.max(0, h.gcd - this.alpha);
-      const gcdTotal = Math.max(1, (lo.gcd / sim.heroAttackSpeed()) * TICK_RATE);
-      const sweep = Math.max(Math.min(1, cd / total), cd < gcdLeft ? Math.min(1, gcdLeft / gcdTotal) : 0);
-      b.cd.style.setProperty('--left', `${(sweep * 360).toFixed(1)}deg`);
-      b.cdText.textContent = cd > TICK_RATE ? String(Math.ceil(cd / TICK_RATE)) : '';
-      const why = spellBlocked(sim, b.slot);
-      b.el.classList.toggle('no-kraft', !!why && cd === 0);
-      b.el.classList.toggle('out-of-range', a.range !== 'self' && !!h.target && !spellInRange(sim, b.slot, h.target));
-      b.el.classList.toggle('queued', h.queued === b.slot);
-      b.el.classList.toggle('casting', h.cast?.slot === b.slot);
-    }
-    this.updateTargetFrame();
-    this.updateCastBar();
-    if (this.swapButton) this.swapButton.classList.toggle('blocked', swapBlocked(sim) !== null);
-    this.swapCast.classList.toggle('hidden', h.swapTicks === 0);
-    if (h.swapTicks > 0) this.swapFill.style.width = `${(1 - h.swapTicks / (SWAP.castSeconds * TICK_RATE)) * 100}%`;
-
-    this.updateBossBar();
-
-    if (h.dead && sim.status === 'running') {
-      this.banner.textContent = `Du falt! Tilbake om ${Math.ceil(h.respawnTicks / TICK_RATE)} …`;
-      this.banner.classList.remove('hidden');
-      this.flashUntil = 0;
-    } else if (performance.now() >= this.flashUntil) {
-      this.banner.classList.add('hidden');
-    }
-  }
-
-  /** The resource bar (rage, energy, mana, focus, runic power) and pips (combo points, runes, shards). */
-  private updateResource(): void {
-    const sim = this.sim;
-    const h = sim.hero;
+    // The globes fill and drain smoothly.
+    const ease = 1 - Math.exp(-dt * 9);
+    this.life += (h.hp / h.maxHp - this.life) * ease;
     const r = activeResource(sim);
     const max = r === 'mana' ? manaMax(sim) : 100;
     const value = r === 'mana' ? h.res.mana : h.res[r];
-    this.kraftFill.style.width = `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
-    this.kraftFill.style.background = RESOURCE_COLORS[r];
-    this.kraftText.textContent = `${Math.floor(value)} ${RESOURCE_NAMES[r].toLowerCase()}`;
-    const lo = sim.loadout;
-    const combo = r === 'energy';
-    const runes = lo.classId === 'deathknight';
-    const shards = lo.classId === 'warlock';
+    this.power += (value / max - this.power) * ease;
+    const life = el['.orb.life']!, pow = el['.orb.power']!;
+    life.style.setProperty('--fill', this.life.toFixed(3));
+    life.classList.toggle('low', h.hp < h.maxHp * 0.3 && !h.dead);
+    life.style.setProperty('--shield', Math.min(1, h.absorb / h.maxHp).toFixed(3));
+    life.lastElementChild!.textContent = String(Math.ceil(h.hp));
+    pow.style.setProperty('--fill', this.power.toFixed(3));
+    pow.style.setProperty('--c', RESOURCE_COLORS[r]);
+    pow.lastElementChild!.textContent = String(Math.floor(value));
+    pow.title = RESOURCE_NAMES[r];
+    el['.me .uf-hp i']!.style.width = `${this.life * 100}%`;
+    el['.me .uf-hp span']!.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
+    el['.me .uf-pow i']!.style.width = `${this.power * 100}%`;
+    el['.me .uf-pow i']!.style.background = RESOURCE_COLORS[r];
+    this.root.classList.toggle('hurt', h.hp < h.maxHp * 0.3 && !h.dead);
+    this.updatePips(r === 'energy', lo.classId === 'deathknight', lo.classId === 'warlock');
+    this.updateBuffs();
+
+    // The run: level, cards and the hand on the table.
+    const run = h.run;
+    el['.run-xp i']!.style.width = `${Math.min(100, (run.xp / runXpFor(run.level)) * 100)}%`;
+    el['.run-xp span']!.textContent = String(run.level);
+    this.updateCards();
+    this.hand.show(run.hand, run.cards, lo.bar, run.level, run.redraws, run.waiting);
+
+    // The clock and what is left to do.
+    const ms = sim.elapsedMs;
+    const left = sim.timeLimitMs - ms;
+    el['.map-clock']!.textContent = formatClock(ms);
+    const time = el['.goal-time']!;
+    time.textContent = sim.overtime ? `Overtid ${formatClock(Math.max(0, left + (sim.overtimeTicks * 1000) / TICK_RATE))}` : `Skatten låses om ${formatClock(Math.max(0, left))}`;
+    time.classList.toggle('danger', sim.overtime || left < 60_000);
+    const alive = sim.monsters.filter((m) => !m.reserve && !m.boss && m.mode !== 'dead').length;
+    el['.goal-foes']!.textContent = `Fiender ${this.foes - alive} / ${this.foes}`;
+    const boss = sim.monsters.find((m) => m.boss);
+    el['.goal-boss']!.textContent = boss ? `${boss.mode === 'dead' ? 'Slått' : 'Beseir'}: ${monsterName(boss, MONSTERS)}` : 'Finn skatten';
+    el['.goal-boss']!.classList.toggle('done', !boss || boss.mode === 'dead');
+    el['.goal-gold']!.textContent = `${sim.roomGold} gull${sim.deaths > 0 ? ` · ${sim.deaths} dødsfall` : ''}`;
+
+    for (const b of this.slots) {
+      const a = lo.bar[b.slot];
+      if (!a) continue;
+      const cd = Math.max(0, (h.cooldowns[b.slot] ?? 0) - alpha);
+      const total = Math.max(1, a.cooldown * lo.stats.cooldownMult * TICK_RATE);
+      // A clock hand sweeps the cooldown; the global cooldown does the same, lighter.
+      const gcdLeft = a.offGcd ? 0 : Math.max(0, h.gcd - alpha);
+      const gcdTotal = Math.max(1, (lo.gcd / sim.heroAttackSpeed()) * TICK_RATE);
+      const sweep = Math.max(Math.min(1, cd / total), cd < gcdLeft ? Math.min(1, gcdLeft / gcdTotal) : 0);
+      b.cd.style.setProperty('--left', `${(sweep * 360).toFixed(1)}deg`);
+      b.text.textContent = cd > TICK_RATE ? String(Math.ceil(cd / TICK_RATE)) : '';
+      if (b.was > TICK_RATE && cd === 0) {
+        b.el.classList.remove('ready');
+        void b.el.offsetWidth;
+        b.el.classList.add('ready');
+      }
+      b.was = cd > 0 ? Math.max(b.was, cd) : 0;
+      b.el.classList.toggle('blocked', !!spellBlocked(sim, b.slot) && cd === 0);
+      b.el.classList.toggle('far', a.range !== 'self' && !!h.target && !spellInRange(sim, b.slot, h.target));
+      b.el.classList.toggle('queued', h.queued === b.slot);
+      b.el.classList.toggle('casting', h.cast?.slot === b.slot);
+    }
+    const sweep = (el_: HTMLElement, leftTicks: number, total: number) => {
+      (el_.querySelector('.cd') as HTMLElement).style.setProperty('--left', `${(Math.min(1, leftTicks / Math.max(1, total)) * 360).toFixed(1)}deg`);
+      el_.querySelector('.cd-text')!.textContent = leftTicks > TICK_RATE ? String(Math.ceil(leftTicks / TICK_RATE)) : '';
+    };
+    sweep(this.extra.dash, h.dashCooldown, lo.stats.dashCooldown * TICK_RATE);
+    sweep(this.extra.potion, h.potionCooldown, 10 * TICK_RATE);
+    this.extra.potion.querySelector('.count')!.textContent = String(h.potions);
+    this.extra.potion.classList.toggle('blocked', h.potions === 0);
+    $('#btn-potion .count').textContent = String(h.potions);
+    this.extra.swap?.classList.toggle('blocked', swapBlocked(sim) !== null);
+
+    this.updateTarget();
+    this.updateCastBar();
+    this.updateBossBar();
+    this.swapCast.classList.toggle('hidden', h.swapTicks === 0);
+    if (h.swapTicks > 0) el['.swap-fill']!.style.width = `${(1 - h.swapTicks / (SWAP.castSeconds * TICK_RATE)) * 100}%`;
+
+    const now = performance.now();
+    if (h.dead && sim.status === 'running') {
+      this.banner.className = 'banner danger';
+      this.banner.textContent = `Du falt! Tilbake om ${Math.ceil(h.respawnTicks / TICK_RATE)}`;
+      this.flashUntil = 0;
+    } else if (now >= this.flashUntil) this.banner.classList.add('hidden');
+    if (now >= this.speechUntil) this.speech.classList.add('hidden');
+  }
+
+  /** Combo points, runes and soul shards. */
+  private updatePips(combo: boolean, runes: boolean, shards: boolean): void {
+    const h = this.sim.hero;
     const key = `${combo}:${runes}:${shards}`;
     if (key !== this.pipsKey) {
       this.pipsKey = key;
-      this.pips.innerHTML = '';
       const n = combo ? 5 : runes ? 6 : shards ? 3 : 0;
-      for (let i = 0; i < n; i++) {
-        const el = document.createElement('span');
-        el.className = `pip${runes ? ' rune' : shards ? ' shard' : ''}`;
-        this.pips.append(el);
-      }
+      this.pips.replaceChildren(...Array.from({ length: n }, () => {
+        const e = document.createElement('i');
+        e.className = runes ? 'rune' : shards ? 'shard' : 'combo';
+        return e;
+      }));
     }
     const els = this.pips.children;
-    for (let i = 0; i < els.length; i++) {
-      const on = combo ? i < h.res.combo : runes ? (h.res.runes[i] ?? 1) === 0 : i < h.res.shards;
-      els[i]!.classList.toggle('on', on);
-    }
+    for (let i = 0; i < els.length; i++) els[i]!.classList.toggle('on', combo ? i < h.res.combo : runes ? (h.res.runes[i] ?? 1) === 0 : i < h.res.shards);
   }
 
-  private updateTargetFrame(): void {
-    const sim = this.sim;
+  private updateTarget(): void {
+    const { sim, el } = this;
     const t = sim.hero.target;
     const m = t?.kind === 'monster' ? sim.monsters[t.id] : undefined;
     const trap = t?.kind === 'trap' ? sim.traps[t.id] : undefined;
-    if (!m && !trap) {
-      this.targetFrame.classList.add('hidden');
+    this.foe.classList.toggle('hidden', !m && !trap);
+    if (!m && !trap) return;
+    const name = el['.foe .uf-name']!, hp = el['.foe .uf-hp i']!, text = el['.foe .uf-hp span']!, cast = el['.foe .uf-cast']!;
+    if (!m) {
+      const b = TRAPS[trap!.type].behaviour;
+      name.textContent = TRAPS[trap!.type].name;
+      hp.style.width = `${(trap!.hp / (b.kind === 'barricade' ? b.hp : 1)) * 100}%`;
+      text.textContent = String(Math.ceil(trap!.hp));
+      cast.classList.add('hidden');
+      this.foe.classList.remove('faced', 'boss', 'elite');
       return;
     }
-    this.targetFrame.classList.remove('hidden');
-    if (m) {
-      this.tfName.textContent = monsterName(m, MONSTERS, ELITE.namePrefix);
-      if (this.faceOf !== (m.skin ?? '')) {
-        this.faceOf = m.skin ?? '';
-        this.face.src = (m.skin && portrait('mob', m.skin)) || 'data:,';
-        this.targetFrame.classList.toggle('faced', !!m.skin);
-      }
-      this.tfFill.style.width = `${(m.hp / m.maxHp) * 100}%`;
-      this.tfText.textContent = `${Math.ceil(m.hp)} / ${Math.ceil(m.maxHp)}`;
-      const marks: string[] = [];
-      if (m.stunTicks > 0) marks.push('💫');
-      if (m.rootTicks > 0) marks.push('🌿');
-      if (m.slowTicks > 0) marks.push('🐌');
-      for (const d of m.dots) marks.push(d.school === 'fire' ? '🔥' : d.school === 'shadow' ? '🟣' : d.school === 'nature' ? '🐍' : d.school === 'frost' ? '❄️' : '🩸');
-      this.tfDebuffs.textContent = marks.join(' ');
-    } else if (trap) {
-      this.tfName.textContent = TRAPS[trap.type].name;
-      const b = TRAPS[trap.type].behaviour;
-      const max = b.kind === 'barricade' ? b.hp : 1;
-      this.tfFill.style.width = `${(trap.hp / max) * 100}%`;
-      this.tfText.textContent = `${Math.ceil(trap.hp)}`;
-      this.tfDebuffs.textContent = '';
+    name.textContent = monsterName(m, MONSTERS, ELITE.namePrefix);
+    if (this.faceOf !== (m.skin ?? '-')) {
+      this.faceOf = m.skin ?? '-';
+      (el['.foe .uf-face'] as HTMLImageElement).src = (m.skin && portrait('mob', m.skin)) || 'data:,';
+    }
+    this.foe.classList.toggle('faced', !!m.skin);
+    this.foe.classList.toggle('boss', m.boss);
+    this.foe.classList.toggle('elite', m.elite);
+    hp.style.width = `${(m.hp / m.maxHp) * 100}%`;
+    text.textContent = `${Math.ceil(m.hp)} / ${Math.ceil(m.maxHp)}`;
+    // What it is winding up, if it takes long enough to matter.
+    const w = this.foeWind;
+    const winding = m.mode === 'windup' || m.mode === 'fuse';
+    if (!winding || w.id !== m.id || m.modeTicks > w.left) this.foeWind = { id: m.id, left: m.modeTicks, max: Math.max(1, m.modeTicks) };
+    else w.left = m.modeTicks;
+    const show = winding && this.foeWind.max >= 12;
+    cast.classList.toggle('hidden', !show);
+    if (show) {
+      const b = sim.defs[m.type].behaviour;
+      el['.foe .uf-cast i']!.style.width = `${(1 - (m.modeTicks - this.alpha) / this.foeWind.max) * 100}%`;
+      el['.foe .uf-cast span']!.textContent = b.kind === 'boss' && m.pattern >= 0 ? (b.patterns[m.pattern]?.name ?? 'Lader') : b.kind === 'healer' ? 'Leger' : b.kind === 'lobber' ? 'Ildkule' : b.kind === 'bomber' ? 'Sprenger!' : 'Slår';
+    }
+    const marks: [string, School | 'plain'][] = [];
+    if (m.stunTicks > 0) marks.push(['💫', 'holy']);
+    if (m.rootTicks > 0) marks.push(['🌿', 'nature']);
+    if (m.slowTicks > 0) marks.push(['🐌', 'frost']);
+    if (m.enraged) marks.push(['😡', 'fire']);
+    for (const d of m.dots) marks.push([SPELLS[d.id]?.icon ?? '🩸', d.school as School]);
+    const key = marks.map((x) => x[0]).join('');
+    if (key !== this.markKey) {
+      this.markKey = key;
+      el['.foe .uf-marks']!.replaceChildren(...marks.map(([s, c]) => iconEl(s, c)));
+    }
+    // Who it is after: alone that is always you.
+    const after = sim.heroes[m.targetHero];
+    const tot = el['.foe .tot']!;
+    tot.classList.toggle('hidden', !m.aware || !after);
+    if (after) {
+      tot.textContent = after === sim.hero ? 'Etter deg' : `Etter ${CLASSES[after.classId].name}`;
     }
   }
 
-  /** The hero's buffs, heals over time and shield, as WoW-style icons with seconds left. */
+  /** Your buffs, heals over time and shield, with seconds left. */
   private updateBuffs(): void {
     const h = this.sim.hero;
-    const items: string[] = [];
-    for (const b of h.buffs) items.push(`${SPELLS[b.id]?.icon ?? '✨'}|${Math.ceil(b.ticks / TICK_RATE)}|${SPELLS[b.id]?.name ?? ''}`);
-    for (const hot of h.hots) items.push(`💚|${Math.ceil((hot.left * hot.every) / TICK_RATE)}|Helbredelse`);
-    if (h.absorb > 0) items.push(`🛡️|${Math.ceil(h.absorbTicks / TICK_RATE)}|Skjold ${Math.ceil(h.absorb)}`);
-    const key = items.join(';');
+    const items: [string, School | 'plain', number, string][] = [];
+    for (const b of h.buffs) {
+      const s = SPELLS[b.id];
+      items.push([s?.icon ?? '✨', s ? schoolOf(s.effects) : 'holy', Math.ceil(b.ticks / TICK_RATE), s?.name ?? '']);
+    }
+    for (const hot of h.hots) items.push(['💚', 'nature', Math.ceil((hot.left * hot.every) / TICK_RATE), 'Helbredelse']);
+    if (h.absorb > 0) items.push(['🛡️', 'holy', Math.ceil(h.absorbTicks / TICK_RATE), `Skjold ${Math.ceil(h.absorb)}`]);
+    const key = items.map((i) => i.join()).join(';');
     if (key === this.buffKey) return;
     this.buffKey = key;
-    this.buffBar.replaceChildren(
-      ...items.map((it) => {
-        const [icon, secs, name] = it.split('|');
-        const el = document.createElement('span');
-        el.className = 'buff';
-        el.title = name ?? '';
-        el.textContent = icon ?? '';
-        const t = document.createElement('small');
-        t.textContent = `${secs}`;
-        el.append(t);
-        return el;
-      }),
-    );
+    this.buffBar.replaceChildren(...items.map(([sign, tile, secs, name]) => {
+      const e = iconEl(sign, tile, 'buff');
+      e.title = name;
+      const s = document.createElement('small');
+      s.textContent = String(secs);
+      e.append(s);
+      return e;
+    }));
+  }
+
+  /** What this run has given you: powers first, then lifts, then the spells you improved. */
+  private updateCards(): void {
+    const { cards } = this.sim.hero.run, bar = this.sim.loadout.bar;
+    const key = Object.entries(cards).join();
+    if (key === this.cardsKey) return;
+    this.cardsKey = key;
+    const seen: { sign: string; tile: School | 'steel' | 'plain'; n: number; title: string; evo: boolean; order: number }[] = [];
+    for (const [id, n] of Object.entries(cards)) {
+      const [kind, a] = id.split(':') as [string, string];
+      if (kind === 'e') {
+        const own = seen.find((s) => s.sign === `auto-${a}`);
+        const c = cardOf(id, { ...cards, [id]: 0 }, bar);
+        if (own && c) Object.assign(own, { evo: true, title: `${c.name}: ${c.text}` });
+        continue;
+      }
+      const c = cardOf(id, { ...cards, [id]: n - 1 }, bar);
+      if (!c) continue;
+      const same = kind === 's' ? seen.find((s) => s.sign === c.icon) : undefined;
+      if (same) {
+        same.n += n;
+        same.title += `\n${c.name}`;
+      } else seen.push({ sign: c.icon, tile: c.school ?? (c.kind === 'stat' ? 'steel' : 'plain'), n, title: `${c.name}: ${c.text}`, evo: false, order: kind === 'a' ? 0 : kind === 'l' ? 1 : 2 });
+    }
+    seen.sort((a, b) => a.order - b.order);
+    this.cardsBox.replaceChildren(...seen.map((s) => {
+      const e = iconEl(s.sign, s.tile, `have${s.evo ? ' evo' : ''}`);
+      e.title = s.title;
+      const b = document.createElement('small');
+      b.textContent = String(s.n);
+      e.append(b);
+      return e;
+    }));
   }
 
   private updateCastBar(): void {
-    const sim = this.sim;
-    const c = sim.hero.cast;
-    if (!c) {
-      this.castBar.classList.add('hidden');
-      return;
-    }
-    const s = sim.loadout.bar[c.slot];
+    const c = this.sim.hero.cast;
+    this.castBar.classList.toggle('hidden', !c);
+    if (!c) return;
+    const s = this.sim.loadout.bar[c.slot];
     const channel = !!s?.channel;
-    this.castBar.classList.remove('hidden');
     this.castBar.classList.toggle('channel', channel);
     const left = Math.max(0, c.ticks - this.alpha);
     const k = 1 - left / Math.max(1, c.total);
-    this.castFill.style.width = `${(channel ? 1 - k : k) * 100}%`;
-    this.castName.textContent = `${s?.name ?? ''} ${(left / TICK_RATE).toFixed(1)} s`;
+    this.el['.cast-fill']!.style.width = `${(channel ? 1 - k : k) * 100}%`;
+    this.el['.cast-name']!.textContent = `${s?.name ?? ''} ${(left / TICK_RATE).toFixed(1).replace('.', ',')}`;
+    const ico = this.castBar.querySelector<HTMLElement>('.ico');
+    if (ico && s && ico.dataset.of !== s.id) {
+      ico.dataset.of = s.id;
+      setIcon(ico, s.icon, schoolOf(s.effects));
+    }
   }
 
-  /** Big bar for the final boss, or for an elite fighting the hero in its room. */
+  /** The wide bar for the one in charge, or for an elite fighting you in its room. */
   private updateBossBar(): void {
     const sim = this.sim;
     const h = sim.hero;
-    const target =
-      sim.monsters.find((m) => m.boss && m.mode !== 'dead' && m.aware) ??
-      sim.monsters.find((m) => m.elite && m.mode !== 'dead' && m.aware && m.homeRoom === h.room) ??
-      null;
-    if (!target) {
-      this.bossBar.classList.add('hidden');
+    const boss = sim.monsters.find((m) => m.boss && m.mode !== 'dead' && m.aware) ?? sim.monsters.find((m) => m.elite && m.mode !== 'dead' && m.aware && m.homeRoom === h.room) ?? null;
+    this.bossBar.classList.toggle('hidden', !boss);
+    if (!boss) {
       this.bossShown = -1;
       return;
     }
-    if (this.bossShown !== target.id) {
-      this.bossShown = target.id;
-      this.bossName.innerHTML = '';
-      this.bossName.append(monsterName(target, MONSTERS, ELITE.namePrefix));
-      const tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = target.boss ? 'sluttboss' : 'elite';
-      this.bossName.append(tag);
+    if (this.bossShown !== boss.id) {
+      this.bossShown = boss.id;
+      this.el['.boss-bar .boss-name']!.textContent = monsterName(boss, MONSTERS, ELITE.namePrefix);
     }
-    this.bossBar.classList.remove('hidden');
-    this.bossBar.classList.toggle('enraged', target.enraged);
-    this.bossFill.style.width = `${(target.hp / target.maxHp) * 100}%`;
+    this.bossBar.classList.toggle('enraged', boss.enraged);
+    this.el['.boss-bar i']!.style.width = `${(boss.hp / boss.maxHp) * 100}%`;
   }
 
-  private setState(el: HTMLElement, cooldownTicks: number): void {
-    const ready = cooldownTicks === 0;
-    el.textContent = ready ? 'klar' : `${Math.ceil(cooldownTicks / TICK_RATE)} s`;
-    el.classList.toggle('ready', ready);
+  /** Someone in charge has something to say. */
+  private speak(who: string, words: string, skin?: MobId): void {
+    const img = this.speech.querySelector('img')!;
+    img.src = (skin && portrait('mob', skin)) || 'data:,';
+    this.speech.querySelector('b')!.textContent = who;
+    this.speech.querySelector('span')!.textContent = words;
+    this.speech.classList.remove('hidden');
+    this.speechUntil = performance.now() + 4200;
+  }
+
+  /** The number just drawn for that monster takes the colour of the spell. */
+  private colour(id: number, school: string): void {
+    if (school === 'physical') return;
+    for (let i = this.floating.length - 1; i >= 0; i--) {
+      const f = this.floating[i]!;
+      if (f.id !== id || f.age > 0.05) continue;
+      f.el.style.color = hex(SCHOOL_COLORS[school as School] ?? 0xffffff);
+      return;
+    }
   }
 
   /** A critical hit: the number just drawn for that monster grows and turns gold. */
@@ -628,18 +768,19 @@ export class Hud {
     this.float(h.x, h.y - 0.5, text, 'blocked');
   }
 
-  private flashUntil = 0;
   /** A big message across the screen for a few seconds. */
-  private flash(text: string, ms: number): void {
+  private flash(text: string, ms: number, cls = ''): void {
     this.banner.textContent = text;
-    this.banner.classList.remove('hidden');
+    this.banner.className = `banner ${cls}`;
     this.flashUntil = performance.now() + ms;
   }
 
   hide(): void {
+    for (const f of this.cleanup) f();
+    this.hand.dispose();
     this.root.classList.add('hidden');
-    this.partyBox.classList.add('hidden');
-    this.bossBar.classList.add('hidden');
+    this.floaters.innerHTML = '';
+    this.floating = [];
   }
 }
 

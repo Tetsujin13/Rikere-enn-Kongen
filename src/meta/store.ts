@@ -132,13 +132,13 @@ class Store {
     return () => this.listeners.delete(l);
   }
 
-  createProfile(name: string, type: ProfileType): Profile {
+  createProfile(name: string, type: ProfileType, classId: ClassId = 'warrior'): Profile {
     const id = `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
     const profile: Profile = {
       id,
       name,
       type,
-      classId: 'warrior',
+      classId,
       castle: starterCastle(id, `${name}s borg`),
       createdAt: Date.now(),
       gold: 150,
@@ -147,7 +147,7 @@ class Store {
       mineCollectedAt: Date.now(),
       shieldUntil: null,
       tutorial: [],
-      hero: newHero('warrior'),
+      hero: newHero(classId),
       materials: {},
       plans: [],
       smithyLevel: 1,

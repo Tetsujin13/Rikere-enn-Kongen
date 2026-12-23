@@ -12,7 +12,7 @@ export interface TickInput {
   skill: boolean;
   dash: boolean;
   potion: boolean;
-  /** Action bar slot pressed, 1–10 (0 = none). `skill` is the same as slot 1. */
+  /** Action bar slot pressed, 1–10 (0 = none). `skill` is the same as slot 1. 11–15 answer the card hand (see runLogic.ts). */
   ability: number;
   /** Dual spec: start swapping. */
   swap: boolean;
@@ -53,7 +53,7 @@ export function makeInput(moveX: number, moveY: number, aimX: number, aimY: numb
     aimY: clampAxis(ay),
     attack: flags.attack ?? false,
     skill: flags.skill ?? false,
-    ability: Math.max(0, Math.min(10, Math.floor(flags.ability ?? 0))),
+    ability: Math.max(0, Math.min(15, Math.floor(flags.ability ?? 0))),
     target: Math.max(0, Math.min(255, Math.floor(flags.target ?? 0))),
     swap: flags.swap ?? false,
     dash: flags.dash ?? false,
@@ -105,7 +105,7 @@ export function decodeInputs(data: string): TickInput[] {
       dash: (flags & FLAG_DASH) !== 0,
       potion: (flags & FLAG_POTION) !== 0,
       swap: (flags & FLAG_SWAP) !== 0,
-      ability: Math.min(10, bin.charCodeAt(i + 6)),
+      ability: Math.min(15, bin.charCodeAt(i + 6)),
       target: bin.charCodeAt(i + 7),
     };
     for (let k = 0; k < run; k++) out.push(input);

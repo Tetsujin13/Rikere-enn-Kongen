@@ -1,7 +1,7 @@
 // "Gruppe" on the raid page: bot companions on this device, and a real
 // online group with friends when the game is connected.
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CLASSES } from '../core/content';
 import { heroLevel, raidLoadouts } from '../core/hero/hero';
 import { MAX_PARTY } from '../core/sim/raidSim';
@@ -10,6 +10,8 @@ import { CLASS_COLORS } from '../game/classColors';
 import { group } from '../meta/group';
 import { store, type Profile } from '../meta/store';
 import { online, type Friend } from '../net/online';
+import { portrait } from '../game/portraits';
+import { Icon } from './icon';
 
 const classOfProfile = (p: Profile): ClassId => raidLoadouts(p.hero)[0]?.classId ?? p.classId;
 
@@ -26,7 +28,6 @@ export function GroupPanel({ profile }: { profile: Profile }) {
     (l) => online.subscribe(l),
     () => online.status,
   );
-  const [picking, setPicking] = useState(false);
   const [friends, setFriends] = useState<Friend[]>([]);
 
   const isOn = net.kind === 'on';
@@ -48,151 +49,120 @@ export function GroupPanel({ profile }: { profile: Profile }) {
   const others = save.profiles.filter((p) => p.id !== profile.id && !companions.some((c) => c.kind === 'profile' && c.profileId === p.id));
   const full = companions.length >= MAX_PARTY - 1;
 
-  return (
-    <section className="page-section group-panel">
-      <h2>Gruppe</h2>
-      <p className="dim small">Raid sammen, opptil {MAX_PARTY} helter. Monstrene får mer liv jo flere dere er, så fordel rollene: en tank med skjold holder fiendene, en healer holder gruppen i live.</p>
+  const chip = (key: string | number, cls: ClassId, name: string, sub: string, extra?: ReactNode, dim = false) => (
+    <li key={key} className={dim ? 'dim' : ''} style={{ ['--mine' as string]: CLASS_COLORS[cls] }}>
+      <img src={portrait('hero', cls)} alt="" />
+      <span>
+        <b>{name}</b>
+        <small>{sub}</small>
+      </span>
+      {extra}
+    </li>
+  );
+  const drop = (title: string, onClick: () => void) => (
+    <button className="drop" title={title} onClick={onClick}>
+      <Icon sign="nei" bare size={20} />
+    </button>
+  );
 
-      {invites.length > 0 && (
-        <div className="group-invites">
-          {invites.map((inv) => (
-            <div className="group-invite" key={inv.partyId}>
-              <span>
-                <b>{inv.leaderName}</b> inviterer deg til gruppen sin.
-              </span>
-              <button className="primary small" onClick={() => void group.call(profile, { action: 'accept', partyId: inv.partyId })}>
-                Bli med
-              </button>
-              <button className="small" onClick={() => void group.call(profile, { action: 'decline', partyId: inv.partyId })}>
-                Nei takk
-              </button>
-            </div>
-          ))}
+  return (
+    <div className="group-panel">
+      <p className="dim">Opptil {MAX_PARTY} helter sammen. Fiendene får mer liv jo flere dere er: én med skjold holder dem opptatt, én leger, resten slår.</p>
+
+      {invites.map((inv) => (
+        <div className="invite" key={inv.partyId}>
+          <span>
+            <b>{inv.leaderName}</b> vil ha deg med.
+          </span>
+          <button className="btn small" onClick={() => void group.call(profile, { action: 'accept', partyId: inv.partyId })}>
+            Bli med
+          </button>
+          <button className="btn small dim" onClick={() => void group.call(profile, { action: 'decline', partyId: inv.partyId })}>
+            Nei takk
+          </button>
         </div>
-      )}
+      ))}
 
       {!inOnlineGroup && (
         <>
-          <div className="group-row">
-            <span className="group-chip me" style={{ borderColor: CLASS_COLORS[myClass] }}>
-              <b style={{ color: CLASS_COLORS[myClass] }}>{profile.name}</b>
-              <small>{CLASSES[myClass].name} · nivå {heroLevel(profile.hero)}</small>
-            </span>
-            {group.companionHeroes(profile).map((c, i) => {
-              const cls = c.loadouts[0]?.classId ?? 'warrior';
-              return (
-                <span className="group-chip" key={i} style={{ borderColor: CLASS_COLORS[cls] }}>
-                  <b style={{ color: CLASS_COLORS[cls] }}>{c.name}</b>
-                  <small>{CLASSES[cls].name} · følgesvenn</small>
-                  <button className="chip-x" title="Ta ut av gruppen" onClick={() => group.removeCompanion(profile.id, i)}>
-                    ×
-                  </button>
-                </span>
-              );
-            })}
-            {!full && (
-              <button className="group-add" onClick={() => setPicking((v) => !v)}>
-                + Følgesvenn
-              </button>
-            )}
-          </div>
-          {picking && !full && (
-            <div className="group-picker">
+          <ul className="party-list">
+            {chip('me', myClass, profile.name, `${CLASSES[myClass].name} · nivå ${heroLevel(profile.hero)}`)}
+            {group.companionHeroes(profile).map((c, i) => chip(i, c.loadouts[0]?.classId ?? 'warrior', c.name.replace(' (bot)', ''), 'Slåss av seg selv', drop('Ta ut av gruppen', () => group.removeCompanion(profile.id, i))))}
+          </ul>
+          {!full && (
+            <>
               {others.length > 0 && (
                 <>
-                  <p className="dim small">Ta med familien (deres egne helter, styrt av autopiloten):</p>
-                  <div className="group-picks">
-                    {others.map((p) => {
-                      const cls = classOfProfile(p);
-                      return (
-                        <button
-                          key={p.id}
-                          className="group-pick"
-                          style={{ borderColor: CLASS_COLORS[cls] }}
-                          onClick={() => {
-                            group.addCompanion(profile.id, { kind: 'profile', profileId: p.id });
-                            setPicking(false);
-                          }}
-                        >
-                          <b style={{ color: CLASS_COLORS[cls] }}>{p.name}</b>
-                          <small>{CLASSES[cls].name}</small>
-                        </button>
-                      );
-                    })}
+                  <h3>Ta med familien</h3>
+                  <div className="class-row">
+                    {others.map((p) => (
+                      <button key={p.id} title={p.name} onClick={() => group.addCompanion(profile.id, { kind: 'profile', profileId: p.id })}>
+                        <img src={portrait('hero', classOfProfile(p))} alt="" />
+                        <small>{p.name}</small>
+                      </button>
+                    ))}
                   </div>
                 </>
               )}
-              <p className="dim small">Eller en leiesoldat på ditt nivå:</p>
-              <div className="group-picks">
+              <h3>Lei en følgesvenn</h3>
+              <div className="class-row">
                 {CLASS_IDS.map((c) => (
-                  <button
-                    key={c}
-                    className="group-pick"
-                    style={{ borderColor: CLASS_COLORS[c] }}
-                    onClick={() => {
-                      group.addCompanion(profile.id, { kind: 'class', classId: c });
-                      setPicking(false);
-                    }}
-                  >
-                    <b style={{ color: CLASS_COLORS[c] }}>{CLASSES[c].name}</b>
+                  <button key={c} title={CLASSES[c].name} onClick={() => group.addCompanion(profile.id, { kind: 'class', classId: c })}>
+                    <img src={portrait('hero', c)} alt="" />
+                    <small>{CLASSES[c].name}</small>
                   </button>
                 ))}
               </div>
-            </div>
+            </>
           )}
-          {companions.length > 0 && isOn && <p className="dim small">Raid med følgesvenner spilles på denne enheten og gir bare XP og loot her, ikke på serveren. Lag en nettgruppe for å raide med venner.</p>}
+          {companions.length > 0 && isOn && <p className="dim">Raid med følgesvenner spilles bare på denne enheten.</p>}
         </>
       )}
 
       {isOn && !inOnlineGroup && (
-        <button className="small" onClick={() => void group.call(profile, { action: 'create' })}>
-          Lag nettgruppe med venner
+        <button className="btn" onClick={() => void group.call(profile, { action: 'create' })}>
+          Lag gruppe med venner på nett
         </button>
       )}
 
       {party && (
-        <div className="online-group">
-          <div className="group-row">
-            {party.members.map((m) => (
-              <span className={`group-chip ${m.status}`} key={m.playerId} style={{ borderColor: CLASS_COLORS[m.classId] }}>
-                <b style={{ color: CLASS_COLORS[m.classId] }}>
-                  {m.slot === 0 ? '👑 ' : ''}
-                  {m.name}
-                </b>
-                <small>{m.status === 'invited' ? 'invitert …' : m.ready ? `${CLASSES[m.classId].name} · klar ✓` : 'gjør seg klar …'}</small>
-                {leader && m.slot !== 0 && (
-                  <button className="chip-x" title="Fjern fra gruppen" onClick={() => void group.call(profile, { action: 'kick', memberId: m.playerId })}>
-                    ×
-                  </button>
-                )}
-              </span>
-            ))}
-          </div>
+        <>
+          <ul className="party-list">
+            {party.members.map((m) =>
+              chip(
+                m.playerId,
+                m.classId,
+                m.name,
+                m.status === 'invited' ? 'Invitert …' : m.ready ? `${CLASSES[m.classId].name} · klar` : 'Gjør seg klar …',
+                m.slot === 0 ? <Icon sign="👑" bare size={26} title="Leder" /> : leader ? drop('Fjern fra gruppen', () => void group.call(profile, { action: 'kick', memberId: m.playerId })) : null,
+                m.status === 'invited',
+              ),
+            )}
+          </ul>
           {leader ? (
             <>
-              {party.members.length < MAX_PARTY && (
-                <div className="group-invite-friends">
-                  {friends
+              <div className="row">
+                {party.members.length < MAX_PARTY &&
+                  friends
                     .filter((f) => !party.members.some((m) => m.playerId === f.id))
                     .map((f) => (
-                      <button key={f.id} className="small" onClick={() => void group.call(profile, { action: 'invite', friendId: f.id })}>
+                      <button key={f.id} className="btn small" onClick={() => void group.call(profile, { action: 'invite', friendId: f.id })}>
                         Inviter {f.name}
                       </button>
                     ))}
-                  {friends.length === 0 && <span className="dim small">Legg til venner under «Venner» for å invitere dem.</span>}
-                </div>
-              )}
-              <p className="dim small">Du leder gruppen: velg et slott under, så blir alle som er klare med.</p>
+                {friends.length === 0 && <span className="dim">Legg til venner under «Venner» for å invitere dem.</span>}
+              </div>
+              <p className="dim">Du leder gruppen. Velg et sted, så blir alle som er klare med.</p>
             </>
           ) : (
-            <p className="dim small">Venter på at {party.members.find((m) => m.slot === 0)?.name ?? 'lederen'} starter et raid …</p>
+            <p className="dim">Venter på at {party.members.find((m) => m.slot === 0)?.name ?? 'lederen'} starter …</p>
           )}
-          <button className="small" onClick={() => void group.call(profile, { action: 'leave' })}>
+          <button className="btn dim" onClick={() => void group.call(profile, { action: 'leave' })}>
             {leader ? 'Oppløs gruppen' : 'Forlat gruppen'}
           </button>
-        </div>
+        </>
       )}
-      {group.partyError && <p className="error small">{group.partyError}</p>}
-    </section>
+      {group.partyError && <p className="bad">{group.partyError}</p>}
+    </div>
   );
 }

@@ -20,6 +20,8 @@ const DRAG_PX = 5;
 export const SHOULDER = 1.5;
 const MIN_ZOOM = 2;
 const MAX_ZOOM = 28;
+/** Closest the camera comes to the hero on its own, metres. */
+const NEAREST = 4.4;
 const MIN_PITCH = -0.35;
 const MAX_PITCH = 1.25;
 
@@ -58,6 +60,10 @@ export class CameraRig {
   private zoom: number;
   /** Zoom glides to where the wheel put it. */
   private zoomNow: number;
+  /** Rooms whose walls can be cut away between you and the camera. */
+  cutaway = false;
+  /** The camera is inside a wall right now. */
+  inWall = false;
   /** The distance actually used after walls pulled the camera in. */
   private dist: number;
   private focus = new THREE.Vector3();
@@ -66,6 +72,8 @@ export class CameraRig {
   private pinch: { dist: number; angle: number } | null = null;
   private cleanup: (() => void)[] = [];
   collider: CameraCollider | null = null;
+  /** The menus place the camera themselves. */
+  still: ((camera: THREE.PerspectiveCamera, dt: number) => void) | null = null;
 
   constructor(
     private camera: THREE.PerspectiveCamera,
@@ -214,15 +222,25 @@ export class CameraRig {
   update(heroX: number, heroY: number, dt: number, snap = false, floor = 0): void {
     // Steps are eased, so stairs feel like a slope to the eye.
     this.floor = snap ? floor : this.floor + (floor - this.floor) * (1 - Math.exp(-dt * 16));
+    if (this.still) {
+      this.focus.set(heroX, this.floor + SHOULDER, heroY);
+      this.still(this.camera, dt);
+      return;
+    }
     const want = new THREE.Vector3(heroX, this.floor + SHOULDER, heroY);
     // Fixed to the hero: any lag here reads as the hero stuttering.
     this.focus.copy(want);
     this.zoomNow = snap ? this.zoom : this.zoomNow + (this.zoom - this.zoomNow) * (1 - Math.exp(-dt * 14));
-    const dir = new THREE.Vector3(0, Math.sin(this.pitch), Math.cos(this.pitch)).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw));
+    const along = (pitch: number) => new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch)).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw));
+    const dir = along(this.pitch);
     // Walls and ceilings in the way pull the camera in at once; it eases out again.
     const ideal = this.focus.clone().addScaledVector(dir, this.zoomNow);
     const free = this.collider ? this.collider(this.focus, ideal) : 1;
-    const allowed = Math.max(0.6, this.zoomNow * free - (free < 1 ? 0.35 : 0));
+    let allowed = Math.max(0.6, this.zoomNow * free - (free < 1 ? 0.35 : 0));
+    // With your back to a wall it stops here and looks through the wall instead of crawling into your neck.
+    const least = Math.min(NEAREST, this.zoomNow);
+    this.inWall = this.cutaway && allowed < least;
+    if (this.inWall) allowed = least;
     if (snap || allowed < this.dist) this.dist = allowed;
     else this.dist += (allowed - this.dist) * (1 - Math.exp(-dt * 6));
     const pos = this.focus.clone().addScaledVector(dir, this.dist);

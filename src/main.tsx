@@ -1,6 +1,8 @@
 // App entry: one shared WebGL context, React menus on top.
 
 import './style.css';
+import './ui/frames.css';
+import './ui/menus.css';
 import { createRoot } from 'react-dom/client';
 import { loadAssets } from './game/assets';
 import { RaidRenderer } from './game/renderer';

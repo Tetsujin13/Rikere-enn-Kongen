@@ -459,8 +459,111 @@ function railingTiles(layout, width, height) {
 	}
 	return out;
 }
-/** Decoration the builder can place. `solid` things block the way. */
+// src/core/dungeon/tilesets.ts
+var PIECES = {
+	gang: {
+		name: "Gang",
+		w: 8,
+		h: 16,
+		ceiling: 6
+	},
+	forrom: {
+		name: "Forrom",
+		w: 16,
+		h: 14,
+		ceiling: 7
+	},
+	kammer: {
+		name: "Kammer",
+		w: 26,
+		h: 26,
+		ceiling: 9
+	},
+	trapp: {
+		name: "Trapp",
+		w: 8,
+		h: 12,
+		ceiling: 7,
+		rise: 5,
+		steps: true
+	},
+	bakke: {
+		name: "Bakke",
+		w: 12,
+		h: 20,
+		ceiling: 8,
+		rise: 5
+	},
+	soylesal: {
+		name: "Søylesal",
+		w: 40,
+		h: 46,
+		ceiling: 13,
+		pillars: true
+	},
+	storsal: {
+		name: "Storsal",
+		w: 46,
+		h: 66,
+		ceiling: 15,
+		pillars: true
+	},
+	bossrom: {
+		name: "Bossrom",
+		w: 48,
+		h: 48,
+		ceiling: 16
+	},
+	skattkammer: {
+		name: "Skattkammer",
+		w: 16,
+		h: 10,
+		ceiling: 7
+	}
+};
+Object.keys(PIECES);
+/** Decoration the builder can place; each set has its own version. `solid` things block the way. */
 var DECOR = {
+	tre: {
+		name: "Tre",
+		solid: true
+	},
+	busk: {
+		name: "Busk",
+		solid: false
+	},
+	stein: {
+		name: "Stein",
+		solid: true
+	},
+	ruin: {
+		name: "Ruin",
+		solid: true
+	},
+	statue: {
+		name: "Statue",
+		solid: true
+	},
+	merke: {
+		name: "Kjennemerke",
+		solid: true
+	},
+	merke2: {
+		name: "Kjennemerke 2",
+		solid: true
+	},
+	fakkel: {
+		name: "Bål",
+		solid: true
+	},
+	lykt: {
+		name: "Lys",
+		solid: true
+	},
+	krystall: {
+		name: "Krystall",
+		solid: true
+	},
 	kasser: {
 		name: "Kasser",
 		solid: true
@@ -469,12 +572,12 @@ var DECOR = {
 		name: "Tønner",
 		solid: true
 	},
-	fakkel: {
-		name: "Bål",
+	krukke: {
+		name: "Krukker",
 		solid: true
 	},
-	statue: {
-		name: "Statue",
+	vaapen: {
+		name: "Våpenstativ",
 		solid: true
 	},
 	benk: {
@@ -485,12 +588,8 @@ var DECOR = {
 		name: "Bord",
 		solid: true
 	},
-	krystall: {
-		name: "Krystall",
-		solid: true
-	},
 	kiste: {
-		name: "Gravkiste",
+		name: "Grav",
 		solid: true
 	},
 	bein: {
@@ -2300,6 +2399,873 @@ function hasClearPath(g, ax, ay, bx, by, r) {
 	}
 	return true;
 }
+// src/core/combat/loadout.ts
+/** Multiplies every amount in a list of effects. */
+/**
+* Multiplies the damage numbers in a list of effects. `weapon` also scales
+* weapon strikes (talents do; levels don't, since the weapon itself grows).
+*/
+function scaleFx$1(list, mult, weapon = false) {
+	return list.map((fx) => {
+		switch (fx.k) {
+			case "strike": return {
+				...fx,
+				...weapon ? { weapon: fx.weapon * mult } : {},
+				...fx.flat ? { flat: fx.flat * mult } : {}
+			};
+			case "damage":
+			case "dot":
+			case "meteor": return {
+				...fx,
+				amount: fx.amount * mult
+			};
+			case "aoe": return {
+				...fx,
+				...fx.amount ? { amount: fx.amount * mult } : {},
+				...weapon && fx.weapon ? { weapon: fx.weapon * mult } : {}
+			};
+			case "missile": return {
+				...fx,
+				then: scaleFx$1(fx.then, mult, weapon)
+			};
+			case "summon": return {
+				...fx,
+				ally: {
+					...fx.ally,
+					damage: fx.ally.damage * mult,
+					...fx.ally.pulse?.damage ? { pulse: {
+						...fx.ally.pulse,
+						damage: fx.ally.pulse.damage * mult
+					} } : {}
+				}
+			};
+			default: return fx;
+		}
+	});
+}
+// src/core/run/cards.ts
+var LIFTS = {
+	styrke: {
+		name: "Rå styrke",
+		text: "+12 % skade med alt",
+		mods: {
+			damage: .12,
+			spellPower: .12
+		},
+		max: 5
+	},
+	hurtighet: {
+		name: "Raske hender",
+		text: "+10 % angreps- og kastefart",
+		mods: { attackSpeed: .1 },
+		max: 5
+	},
+	blikk: {
+		name: "Falkeblikk",
+		text: "+7 % sjanse for kritisk treff",
+		mods: { crit: .07 },
+		max: 5
+	},
+	hud: {
+		name: "Jernhud",
+		text: "6 % mindre skade",
+		mods: { armor: .06 },
+		max: 5
+	},
+	hjerte: {
+		name: "Stort hjerte",
+		text: "+12 % liv, og fyller på like mye",
+		mods: { health: .12 },
+		max: 5
+	},
+	fot: {
+		name: "Lette føtter",
+		text: "+6 % løpefart",
+		mods: { speed: .06 },
+		max: 3
+	},
+	torst: {
+		name: "Blodtørst",
+		text: "4 % av skaden blir til liv",
+		mods: { lifesteal: .04 },
+		max: 3
+	},
+	flyt: {
+		name: "Klart hode",
+		text: "Evnene er klare 8 % fortere",
+		mods: { cooldown: .08 },
+		max: 5
+	}
+};
+var AUTOS = {
+	kniver: {
+		name: "Svirrende kniver",
+		text: "Kniver går i ring rundt deg. Én til per nivå.",
+		school: "physical",
+		max: 5,
+		partner: "fot",
+		evo: {
+			name: "Knivstormen",
+			text: "Dobbelt så mange, i to ringer."
+		},
+		classes: [
+			"warrior",
+			"rogue",
+			"hunter",
+			"paladin"
+		]
+	},
+	lyn: {
+		name: "Kjedelyn",
+		text: "Slår ned i en fiende og hopper videre. Ett hopp til per nivå.",
+		school: "nature",
+		max: 5,
+		partner: "blikk",
+		evo: {
+			name: "Uvær",
+			text: "Tre lyn om gangen."
+		},
+		classes: [
+			"shaman",
+			"druid",
+			"mage",
+			"paladin"
+		]
+	},
+	frostpuls: {
+		name: "Frostpuls",
+		text: "En kald ring som skader og sinker alle nær deg.",
+		school: "frost",
+		max: 5,
+		partner: "hud",
+		evo: {
+			name: "Fimbulvinter",
+			text: "Ringen fryser dem fast."
+		},
+		classes: [
+			"mage",
+			"deathknight",
+			"shaman",
+			"priest"
+		]
+	},
+	ildregn: {
+		name: "Ildregn",
+		text: "Glødende stein faller på fiendene. Én til per annet nivå.",
+		school: "fire",
+		max: 5,
+		partner: "styrke",
+		evo: {
+			name: "Dommedag",
+			text: "Dobbelt så mange, dobbelt så store."
+		},
+		classes: [
+			"mage",
+			"warlock",
+			"shaman",
+			"warrior"
+		]
+	},
+	aander: {
+		name: "Hjelpende ånder",
+		text: "Ånder flyr ut og finner fiendene selv. Én til per nivå.",
+		school: "shadow",
+		max: 5,
+		partner: "hurtighet",
+		evo: {
+			name: "Åndetoget",
+			text: "De kommer dobbelt så ofte."
+		},
+		classes: [
+			"warlock",
+			"priest",
+			"deathknight",
+			"hunter",
+			"druid"
+		]
+	},
+	torner: {
+		name: "Tornerustning",
+		text: "Den som slår deg, stikker seg. Alle rundt også.",
+		school: "nature",
+		max: 5,
+		partner: "hjerte",
+		evo: {
+			name: "Pinnsvinet",
+			text: "Tornene skyter ut hvert andre sekund."
+		},
+		classes: [
+			"druid",
+			"warrior",
+			"paladin",
+			"deathknight"
+		]
+	},
+	lysbronn: {
+		name: "Lysbrønn",
+		text: "En puls som leger deg og svir de andre.",
+		school: "holy",
+		max: 5,
+		partner: "torst",
+		evo: {
+			name: "Soloppgang",
+			text: "Dobbelt så stor, dobbelt så sterk."
+		},
+		classes: [
+			"paladin",
+			"priest",
+			"druid"
+		]
+	},
+	glodspor: {
+		name: "Glødende spor",
+		text: "Det brenner der du har løpt.",
+		school: "fire",
+		max: 5,
+		partner: "flyt",
+		evo: {
+			name: "Ildvei",
+			text: "Sporet er dobbelt så bredt."
+		},
+		classes: [
+			"rogue",
+			"hunter",
+			"warlock",
+			"warrior"
+		]
+	},
+	giftsky: {
+		name: "Giftsky",
+		text: "Alle nær deg puster inn noe de burde latt være.",
+		school: "nature",
+		max: 5,
+		partner: "torst",
+		evo: {
+			name: "Pesten",
+			text: "Skyen er dobbelt så stor."
+		},
+		classes: [
+			"rogue",
+			"warlock",
+			"deathknight",
+			"hunter"
+		]
+	},
+	hammer: {
+		name: "Tordenhammer",
+		text: "En hammer slår ned foran deg og bedøver.",
+		school: "holy",
+		max: 5,
+		partner: "hud",
+		evo: {
+			name: "Smiens dom",
+			text: "Tre hammere i vifte."
+		},
+		classes: [
+			"paladin",
+			"shaman",
+			"warrior"
+		]
+	}
+};
+var AUTO_IDS = Object.keys(AUTOS);
+var LIFT_IDS = Object.keys(LIFTS);
+var TWEAKS = {
+	kraft: {
+		name: "Sterkere",
+		max: 3
+	},
+	ekko: {
+		name: "Ekko",
+		max: 3
+	},
+	spredning: {
+		name: "Spredning",
+		max: 3
+	},
+	bredde: {
+		name: "Bredere",
+		max: 3
+	},
+	hurtig: {
+		name: "Hurtigere",
+		max: 3
+	},
+	mester: {
+		name: "Mesterlig",
+		max: 1
+	}
+};
+var has = (c, id) => c[id] ?? 0;
+/** The mods of all lifts together. */
+function liftMods(c) {
+	const out = {};
+	for (const id of LIFT_IDS) {
+		const n = has(c, `l:${id}`);
+		if (n === 0) continue;
+		for (const [k, v] of Object.entries(LIFTS[id].mods)) out[k] = (out[k] ?? 0) + v * n;
+	}
+	return out;
+}
+var flat = (s) => s.effects.flatMap((f) => f.k === "missile" ? [f, ...f.then] : [f]);
+var HURTS = /* @__PURE__ */ new Set([
+	"strike",
+	"damage",
+	"dot",
+	"meteor"
+]);
+/** Which tweaks make sense for a spell. */
+function tweaksFor(s) {
+	const fx = flat(s);
+	const hurts = fx.some((f) => HURTS.has(f.k) || f.k === "aoe" && !!(f.amount || f.weapon));
+	const heals = fx.some((f) => f.k === "heal" || f.k === "hot" || f.k === "absorb");
+	const single = s.range !== "self" && fx.some((f) => HURTS.has(f.k));
+	const wide = fx.some((f) => f.k === "aoe" || f.k === "meteor");
+	const out = [];
+	if (hurts || heals) out.push("kraft");
+	if (hurts) out.push("ekko");
+	if (single && !wide) out.push("spredning");
+	if (wide) out.push("bredde");
+	if (s.cooldown >= 5) out.push("hurtig");
+	return out;
+}
+var TEXT = {
+	kraft: () => "+30 % virkning",
+	ekko: (r) => `${r * 20} % sjanse for at den går av to ganger`,
+	spredning: (r) => `Treffer ${r} fiende${r > 1 ? "r" : ""} til i nærheten, med 60 % styrke`,
+	bredde: () => "+25 % rekkevidde på området",
+	hurtig: () => "Klar 15 % fortere, og koster mindre",
+	mester: () => "Hvert treff smeller i alle innen 4 meter"
+};
+/** Points put into one spell. */
+function spellRanks(c, spell) {
+	return [
+		"kraft",
+		"ekko",
+		"spredning",
+		"bredde",
+		"hurtig"
+	].reduce((n, t) => n + has(c, `s:${spell}:${t}`), 0);
+}
+/** One card as it would look now. Null if it can't be taken (any more). */
+function cardOf(id, c, bar) {
+	const [kind, a, b] = id.split(":");
+	const rank = has(c, id) + 1;
+	if (kind === "l") {
+		const l = LIFTS[a];
+		if (!l || rank > l.max) return null;
+		return {
+			id,
+			kind: "stat",
+			name: l.name,
+			text: l.text,
+			rarity: rank >= 4 ? "sjelden" : "vanlig",
+			rank,
+			max: l.max,
+			icon: `lift-${a}`
+		};
+	}
+	if (kind === "a") {
+		const x = AUTOS[a];
+		if (!x || rank > x.max) return null;
+		return {
+			id,
+			kind: "auto",
+			name: x.name,
+			text: x.text,
+			rarity: rank === 1 ? "episk" : "sjelden",
+			rank,
+			max: x.max,
+			icon: `auto-${a}`,
+			school: x.school,
+			hint: `Full, og med ${LIFTS[x.partner].name}: ${x.evo.name}`
+		};
+	}
+	if (kind === "e") {
+		const x = AUTOS[a];
+		if (!x || rank > 1 || has(c, `a:${a}`) < x.max || has(c, `l:${x.partner}`) === 0) return null;
+		return {
+			id,
+			kind: "evo",
+			name: x.evo.name,
+			text: x.evo.text,
+			rarity: "legende",
+			rank: 1,
+			max: 1,
+			icon: `auto-${a}`,
+			school: x.school
+		};
+	}
+	if (kind === "s" && b) {
+		const s = bar.find((q) => q.id === a);
+		const t = TWEAKS[b];
+		if (!s || !t || rank > t.max) return null;
+		const school = flat(s).find((f) => "school" in f && !!f.school)?.school ?? "physical";
+		if (b === "mester") {
+			if (spellRanks(c, a) < 5) return null;
+			return {
+				id,
+				kind: "spell",
+				name: `Mesterlig ${s.name.toLowerCase()}`,
+				text: TEXT.mester(1),
+				rarity: "legende",
+				rank: 1,
+				max: 1,
+				icon: s.icon,
+				school
+			};
+		}
+		return {
+			id,
+			kind: "spell",
+			name: `${s.name}: ${t.name.toLowerCase()}`,
+			text: TEXT[b](rank),
+			rarity: rank === 3 ? "episk" : rank === 2 ? "sjelden" : "vanlig",
+			rank,
+			max: t.max,
+			icon: s.icon,
+			school
+		};
+	}
+	return null;
+}
+/** Everything that could be offered, with how likely it is. */
+function deck(c, bar, classId) {
+	const out = [];
+	const add = (id, weight) => {
+		if (cardOf(id, c, bar)) out.push([id, weight]);
+	};
+	const autos = AUTO_IDS.filter((a) => has(c, `a:${a}`) > 0);
+	for (const a of AUTO_IDS) {
+		if (has(c, `e:${a}`)) continue;
+		add(`e:${a}`, 60);
+		const mine = AUTOS[a].classes.includes(classId);
+		if (has(c, `a:${a}`) > 0) add(`a:${a}`, 9);
+		else if (autos.length < 4) add(`a:${a}`, mine ? 5 : 1.4);
+	}
+	for (const l of LIFT_IDS) add(`l:${l}`, autos.some((a) => AUTOS[a].partner === l) && !has(c, `l:${l}`) ? 7 : 3.2);
+	for (const s of bar) {
+		for (const t of tweaksFor(s)) add(`s:${s.id}:${t}`, 1.5 + .7 * spellRanks(c, s.id));
+		add(`s:${s.id}:mester`, 40);
+	}
+	return out;
+}
+/** Three cards (four with luck), always the same for the same run, hero and moment. */
+function drawCards(c, bar, classId, seed, moment, count = 3) {
+	const rng = createRng(hashString(`kort:${seed}:${moment}`));
+	const pool = deck(c, bar, classId);
+	const out = [];
+	while (out.length < count && pool.length > 0) {
+		let pick = rng.next() * pool.reduce((n, p) => n + p[1], 0);
+		let i = 0;
+		while (i < pool.length - 1 && (pick -= pool[i][1]) >= 0) i++;
+		const [id] = pool.splice(i, 1)[0];
+		const group = id.startsWith("s:") ? id.split(":")[1] : null;
+		if (group && out.some((o) => o.startsWith(`s:${group}:`))) continue;
+		out.push(id);
+	}
+	return out;
+}
+/** Experience from one level to the next. */
+var runXpFor = (level) => 10 + level * 3;
+var KILL_XP = {
+	small: 9,
+	mid: 13,
+	big: 30,
+	boss: 70,
+	elite: 2.4
+};
+// src/core/sim/runLogic.ts
+var newRun = (x, y) => ({
+	level: 0,
+	xp: 0,
+	waiting: 0,
+	hand: null,
+	redraws: 2,
+	dealt: 0,
+	cards: {},
+	mods: {},
+	timers: {},
+	cuts: {},
+	trailX: x,
+	trailY: y
+});
+function deal(sim, h) {
+	const r = h.run;
+	const lo = h.loadouts[h.spec];
+	r.hand = drawCards(r.cards, lo.bar, lo.classId, sim.seed, `${h.id}:${r.dealt++}`);
+	if (r.hand.length === 0) {
+		r.hand = null;
+		r.waiting = 0;
+	}
+}
+/** Everyone in the run learns from every kill. */
+function gainRunXp(sim, m, events) {
+	if (!sim.wow) return;
+	const kind = sim.defs[m.type].behaviour.kind;
+	const big = sim.defs[m.type].maxHp >= 60;
+	const xp = m.boss ? KILL_XP.boss : (big ? KILL_XP.big : kind === "guard" || kind === "archer" || kind === "healer" ? KILL_XP.mid : KILL_XP.small) * (m.elite ? KILL_XP.elite : 1);
+	for (const h of sim.heroes) {
+		const r = h.run;
+		r.xp += xp;
+		while (r.xp >= runXpFor(r.level)) {
+			r.xp -= runXpFor(r.level);
+			r.level++;
+			r.waiting++;
+			events.push({
+				type: "runLevel",
+				level: r.level,
+				hero: h.id
+			});
+		}
+	}
+}
+/** A bonus chest holds a hand of cards too. */
+function gainHand(sim) {
+	if (sim.wow) sim.hero.run.waiting++;
+}
+function pick$1(sim, i, events) {
+	const h = sim.hero, r = h.run;
+	const id = r.hand?.[i];
+	if (!id || !cardOf(id, r.cards, sim.loadout.bar)) return;
+	r.cards[id] = (r.cards[id] ?? 0) + 1;
+	r.hand = null;
+	r.waiting--;
+	const before = r.mods.health ?? 0;
+	r.mods = liftMods(r.cards);
+	const more = (r.mods.health ?? 0) - before;
+	if (more > 0) {
+		const add = Math.round(sim.loadout.stats.maxHp * more);
+		h.maxHp += add;
+		if (!h.dead) h.hp += add;
+	}
+	events.push({
+		type: "cardPicked",
+		id
+	});
+}
+/** How a spell's effects look with this run's cards on it. */
+function tuned(sim, s) {
+	const c = sim.hero.run.cards;
+	const kraft = c[`s:${s.id}:kraft`] ?? 0, bredde = c[`s:${s.id}:bredde`] ?? 0;
+	if (kraft === 0 && bredde === 0) return s.effects;
+	let fx = kraft > 0 ? scaleFx$1(s.effects, 1 + .3 * kraft, true) : s.effects;
+	if (kraft > 0) fx = fx.map((f) => f.k === "heal" || f.k === "hot" || f.k === "absorb" ? {
+		...f,
+		fraction: f.fraction * (1 + .3 * kraft)
+	} : f);
+	if (bredde > 0) {
+		const wide = (list) => list.map((f) => f.k === "aoe" || f.k === "meteor" ? {
+			...f,
+			radius: f.radius * (1 + .25 * bredde)
+		} : f.k === "missile" ? {
+			...f,
+			then: wide(f.then)
+		} : f);
+		fx = wide(fx);
+	}
+	return fx;
+}
+var spellCard = (sim, s, tweak) => sim.hero.run.cards[`s:${s.id}:${tweak}`] ?? 0;
+/** What happens on top of a spell: more targets, a repeat, and the master's bang. */
+function afterSpell(sim, s, target, again, events) {
+	const spread = spellCard(sim, s, "spredning");
+	if (spread > 0 && target?.kind === "monster") {
+		const m = sim.monsters[target.id];
+		if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread)) again({
+			kind: "monster",
+			id: o.id
+		}, .6);
+	}
+	const echo = spellCard(sim, s, "ekko");
+	if (echo > 0 && sim.rng.next() < .2 * echo) {
+		again(target, .7);
+		events.push({ type: "echo" });
+	}
+	if (spellCard(sim, s, "mester") > 0) {
+		const m = target?.kind === "monster" ? sim.monsters[target.id] : null;
+		const h = sim.hero;
+		burst(sim, m?.x ?? h.x, m?.y ?? h.y, 4, power(sim) * 1.1, schoolOf(s), events, false);
+	}
+}
+var schoolOf = (s) => s.effects.flatMap((f) => f.k === "missile" ? [f, ...f.then] : [f]).find((f) => "school" in f && !!f.school)?.school ?? "physical";
+/** Enemies that are already in the fight: powers never wake a sleeping group. */
+function awake(sim, x, y, r) {
+	const out = [];
+	for (const m of sim.monsters) {
+		if (m.mode === "dead" || m.reserve || !m.aware || m.boss && !sim.bossPulled && sim.map.bossRoom >= 0) continue;
+		const d = Math.sqrt((m.x - x) ** 2 + (m.y - y) ** 2) - sim.defs[m.type].radius;
+		if (d <= r && hasLineOfSight(sim.grid, x, y, m.x, m.y)) out.push([d, m]);
+	}
+	return out.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id).map((e) => e[1]);
+}
+/** A power's strength follows the hero's own weapon. */
+var power = (sim) => sim.auto.damage;
+function burst(sim, x, y, radius, amount, school, events, show = true, fx) {
+	if (show) events.push({
+		type: "pulse",
+		x,
+		y,
+		radius,
+		school
+	});
+	for (const m of awake(sim, x, y, radius)) {
+		heroHit(sim, {
+			kind: "monster",
+			id: m.id
+		}, amount, school, true, events, {
+			fromX: x,
+			fromY: y
+		});
+		if (m.mode === "dead" || !fx) continue;
+		if (fx.slow) m.slowTicks = Math.max(m.slowTicks, ticks(m.boss ? fx.slow / 2 : fx.slow));
+		if (!m.boss && fx.root) m.rootTicks = Math.max(m.rootTicks, ticks(fx.root));
+		if (!m.boss && fx.stun) m.stunTicks = Math.max(m.stunTicks, ticks(m.elite ? fx.stun / 2 : fx.stun));
+	}
+}
+/** Where the knives are right now: the simulation and the screen agree. */
+function knives(h, tick) {
+	const n = h.run.cards["a:kniver"] ?? 0;
+	if (n === 0) return [];
+	const evo = (h.run.cards["e:kniver"] ?? 0) > 0;
+	const out = [];
+	const ring = (count, radius, spin) => {
+		for (let i = 0; i < count; i++) {
+			const a = i / count * 6.283185307179586 + tick * spin;
+			out.push({
+				x: h.x + Math.cos(a) * radius,
+				y: h.y + Math.sin(a) * radius,
+				r: radius
+			});
+		}
+	};
+	ring(n + 1, 2.7, .17);
+	if (evo) ring(n + 3, 4.6, -.13);
+	return out;
+}
+function fire$1(sim, id, rank, evo, events) {
+	const h = sim.hero;
+	const P = power(sim) * (evo ? 1.35 : 1);
+	switch (id) {
+		case "lyn": {
+			const near = awake(sim, h.x, h.y, 15);
+			if (near.length === 0) return .4;
+			for (let b = 0; b < (evo ? 3 : 1); b++) {
+				let at = near[b % near.length];
+				const line = [[h.x, h.y]];
+				const hit = /* @__PURE__ */ new Set();
+				for (let i = 0; i <= rank && at; i++) {
+					hit.add(at.id);
+					line.push([at.x, at.y]);
+					heroHit(sim, {
+						kind: "monster",
+						id: at.id
+					}, P * .95 * .9 ** i, "nature", true, events);
+					const from = at;
+					at = awake(sim, from.x, from.y, 8).find((m) => !hit.has(m.id));
+				}
+				events.push({
+					type: "chain",
+					line
+				});
+			}
+			return 3.2;
+		}
+		case "frostpuls":
+			if (awake(sim, h.x, h.y, 6).length === 0) return .4;
+			burst(sim, h.x, h.y, 5 + rank * .4, P * (.6 + .18 * rank), "frost", events, true, evo ? {
+				root: 1.6,
+				slow: 4
+			} : { slow: 2 + rank * .3 });
+			return 5;
+		case "ildregn": {
+			const near = awake(sim, h.x, h.y, 16);
+			if (near.length === 0) return .4;
+			const n = (1 + Math.floor(rank / 2)) * (evo ? 2 : 1), radius = evo ? 3.6 : 2.3;
+			for (let i = 0; i < n; i++) {
+				const m = near[Math.floor(sim.rng.next() * near.length)];
+				const total = ticks(.8 + i * .2);
+				sim.strikes.push({
+					owner: sim.active,
+					x: m.x,
+					y: m.y,
+					radius,
+					damage: P * (1.1 + .22 * rank) * sim.powerMult(true),
+					ticks: total,
+					total
+				});
+				events.push({
+					type: "strikeIncoming",
+					x: m.x,
+					y: m.y,
+					radius,
+					delay: total / 20
+				});
+			}
+			return 4.5;
+		}
+		case "aander": {
+			const near = awake(sim, h.x, h.y, 18);
+			if (near.length === 0) return .4;
+			for (let i = 0; i <= rank; i++) {
+				const m = near[i % near.length];
+				applyFx(sim, {
+					k: "missile",
+					speed: 11 + i % 3,
+					look: "bolt",
+					school: "shadow",
+					then: [{
+						k: "damage",
+						amount: P * (.62 + .06 * rank),
+						school: "shadow"
+					}]
+				}, {
+					target: {
+						kind: "monster",
+						id: m.id
+					},
+					mult: 1,
+					combo: 1,
+					spell: true,
+					school: "shadow"
+				}, events);
+			}
+			return evo ? 1.7 : 3.4;
+		}
+		case "torner":
+			if (!evo || awake(sim, h.x, h.y, 5).length === 0) return .5;
+			burst(sim, h.x, h.y, 5, P * (.5 + .12 * rank), "nature", events);
+			return 2;
+		case "lysbronn": {
+			if (awake(sim, h.x, h.y, 7).length === 0 && h.hp >= h.maxHp) return .5;
+			const heal = Math.min(h.maxHp - h.hp, Math.round(h.maxHp * (.02 + .008 * rank) * (evo ? 2 : 1)));
+			if (heal > 0) {
+				h.hp += heal;
+				events.push({
+					type: "heroHeal",
+					amount: heal,
+					target: h.id
+				});
+			}
+			burst(sim, h.x, h.y, evo ? 8 : 4.5, P * (.45 + .12 * rank) * (evo ? 1.5 : 1), "holy", events);
+			return 5;
+		}
+		case "glodspor": {
+			const r = h.run;
+			if ((h.x - r.trailX) ** 2 + (h.y - r.trailY) ** 2 < 1.6 * 1.6) return .05;
+			if (awake(sim, h.x, h.y, 16).length > 0) {
+				const radius = evo ? 2.4 : 1.3;
+				for (const d of [
+					.4,
+					1.2,
+					2
+				]) {
+					const total = ticks(d);
+					sim.strikes.push({
+						owner: sim.active,
+						x: r.trailX,
+						y: r.trailY,
+						radius,
+						damage: P * (.3 + .09 * rank) * sim.powerMult(true),
+						ticks: total,
+						total,
+						quiet: true
+					});
+				}
+				events.push({
+					type: "ember",
+					x: r.trailX,
+					y: r.trailY,
+					radius
+				});
+			}
+			r.trailX = h.x;
+			r.trailY = h.y;
+			return .05;
+		}
+		case "giftsky": {
+			const radius = evo ? 8 : 4 + rank * .25;
+			const near = awake(sim, h.x, h.y, radius);
+			if (near.length === 0) return .4;
+			for (const m of near) heroHit(sim, {
+				kind: "monster",
+				id: m.id
+			}, P * (.16 + .05 * rank), "nature", true, events, { noCrit: true });
+			events.push({
+				type: "cloud",
+				x: h.x,
+				y: h.y,
+				radius
+			});
+			return 1;
+		}
+		case "hammer": {
+			const near = awake(sim, h.x, h.y, 9);
+			if (near.length === 0) return .4;
+			const at = near[0];
+			const a = Math.atan2(at.y - h.y, at.x - h.x), d = Math.min(6, Math.sqrt((at.x - h.x) ** 2 + (at.y - h.y) ** 2));
+			for (const o of evo ? [
+				-.75,
+				0,
+				.75
+			] : [0]) {
+				const x = h.x + Math.cos(a + o) * d, y = h.y + Math.sin(a + o) * d;
+				events.push({
+					type: "hammer",
+					x,
+					y
+				});
+				burst(sim, x, y, 3.4, P * (.8 + .22 * rank), "holy", events, true, { stun: .5 + .12 * rank });
+			}
+			return 6;
+		}
+		case "kniver": {
+			const r = h.run;
+			const blades = knives(h, sim.tick);
+			for (const m of sim.monsters) {
+				if (m.mode === "dead" || m.reserve || !m.aware || (r.cuts[m.id] ?? 0) > sim.tick) continue;
+				const reach = sim.defs[m.type].radius + .45;
+				if (!blades.some((b) => (m.x - b.x) ** 2 + (m.y - b.y) ** 2 <= reach * reach)) continue;
+				if (m.boss && !sim.bossPulled && sim.map.bossRoom >= 0) continue;
+				r.cuts[m.id] = sim.tick + ticks(.55);
+				heroHit(sim, {
+					kind: "monster",
+					id: m.id
+				}, P * (.34 + .05 * rank), "physical", false, events);
+			}
+			return 0;
+		}
+	}
+}
+/** Being hit with thorns on. */
+function thorns(sim, events) {
+	const h = sim.hero, rank = h.run.cards["a:torner"] ?? 0;
+	if (rank === 0 || h.dead || (h.run.timers.hurt ?? 0) > sim.tick) return;
+	h.run.timers.hurt = sim.tick + ticks(.4);
+	burst(sim, h.x, h.y, 3.2, power(sim) * (.45 + .16 * rank), "nature", events);
+}
+/** One tick for the active hero. */
+function stepRun(sim, ability, events) {
+	const h = sim.hero, r = h.run;
+	if (!sim.wow) return;
+	if (r.waiting > 0 && !r.hand) deal(sim, h);
+	if (r.hand) {
+		if (ability >= 11 && ability < 15) pick$1(sim, ability - 11, events);
+		else if (ability === 15 && r.redraws > 0) {
+			r.redraws--;
+			deal(sim, h);
+		}
+	}
+	if (h.dead) return;
+	for (const id of Object.keys(AUTOS)) {
+		const rank = r.cards[`a:${id}`] ?? 0;
+		if (rank === 0) continue;
+		const left = (r.timers[id] ?? ticks(.6)) - 1;
+		r.timers[id] = left;
+		if (left > 0) continue;
+		r.timers[id] = Math.max(1, ticks(fire$1(sim, id, rank, (r.cards[`e:${id}`] ?? 0) > 0, events)));
+	}
+}
 // src/core/sim/combat.ts
 /** Pressing an ability this close to the end of the GCD or a cast queues it. */
 var QUEUE_WINDOW = .4;
@@ -2430,6 +3396,21 @@ function pay(sim, s) {
 		}
 		r.runic = Math.min(100, r.runic + 10 * c.runes);
 	}
+}
+/** The same spell at a lower price (runes and shards are whole things and stay). */
+function cheaper(s, k) {
+	const c = s.cost;
+	return {
+		...s,
+		cost: {
+			...c,
+			...c.rage ? { rage: c.rage * k } : {},
+			...c.energy ? { energy: c.energy * k } : {},
+			...c.focus ? { focus: c.focus * k } : {},
+			...c.runic ? { runic: c.runic * k } : {},
+			...c.mana ? { mana: c.mana * k } : {}
+		}
+	};
 }
 function addGain(sim, g) {
 	if (!g) return;
@@ -2658,7 +3639,8 @@ function applyFx(sim, fx, ctx, events) {
 				x: c.x,
 				y: c.y,
 				radius: fx.radius,
-				frost: fx.school === "frost"
+				frost: fx.school === "frost",
+				school: fx.school
 			});
 			for (const m of monstersNear(sim, c.x, c.y, fx.radius)) {
 				if (base > 0) heroHit(sim, {
@@ -2903,13 +3885,26 @@ function resolve(sim, s, target, events, fraction = 1) {
 		if (m && m.hp <= m.maxHp * f.below) mult *= f.mult;
 	}
 	const school = s.effects.find((f) => "school" in f && !!f.school)?.school ?? "physical";
-	for (const f of s.effects) applyFx(sim, f, {
+	const fx = tuned(sim, s);
+	for (const f of fx) applyFx(sim, f, {
 		target,
 		mult,
 		combo,
 		spell,
 		school
 	}, events);
+	if (Object.keys(h.run.cards).length > 0) {
+		const hits = fx.filter((f) => f.k === "strike" || f.k === "damage" || f.k === "dot" || f.k === "missile" || f.k === "aoe" || f.k === "meteor");
+		afterSpell(sim, s, target, (t, part) => {
+			for (const f of hits) applyFx(sim, f, {
+				target: t,
+				mult: mult * part,
+				combo,
+				spell,
+				school
+			}, events);
+		}, events);
+	}
 	if (s.finisher) h.res.combo = 0;
 	addGain(sim, s.gain);
 	procs(sim, "cast", events);
@@ -2986,9 +3981,9 @@ function tryStart(sim, slot, events, quiet, moving) {
 		if (!quiet) events.push({ type: "noKraft" });
 		return "failed";
 	}
-	pay(sim, s);
+	pay(sim, spellCard(sim, s, "hurtig") > 0 ? cheaper(s, 1 - .15 * spellCard(sim, s, "hurtig")) : s);
 	if (!s.offGcd) h.gcd = ticks(Math.max(.75, sim.loadout.gcd / sim.heroAttackSpeed()));
-	h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult);
+	h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - .15 * spellCard(sim, s, "hurtig")) * Math.max(.5, 1 - (h.run.mods.cooldown ?? 0)));
 	if (needsTarget(s) && target) h.autoAttack = true;
 	events.push({ type: "skill" });
 	events.push({
@@ -3137,6 +4132,7 @@ function stepCombat(sim, input, moving, events) {
 	}
 	h.hots = h.hots.filter((x) => x.left > 0);
 	if (h.swapTicks > 0 && --h.swapTicks === 0) finishSwap(sim, events);
+	stepRun(sim, input.ability, events);
 	if (h.dead) return;
 	const t = decodeTarget(sim, input.target);
 	if (t !== void 0) setTarget(sim, t, events);
@@ -3178,7 +4174,7 @@ function stepCombat(sim, input, moving, events) {
 		}
 	}
 	stepCast(sim, moving, events);
-	const pressed = input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
+	const pressed = input.ability > 10 ? -1 : input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
 	if (pressed >= 0 && h.swapTicks === 0) {
 		if (tryStart(sim, pressed, events, false, moving) === "later") {
 			if (Math.max(h.gcd, h.cast ? h.cast.ticks : 0, h.cooldowns[pressed] ?? 0) <= ticks(.4)) {
@@ -3365,7 +4361,7 @@ function stepStrikes(sim, events) {
 			keep.push(s);
 			continue;
 		}
-		events.push({
+		if (!s.quiet) events.push({
 			type: "explosion",
 			x: s.x,
 			y: s.y,
@@ -3437,7 +4433,7 @@ function makeInput(moveX, moveY, aimX, aimY, flags = {}) {
 		aimY: clampAxis(ay),
 		attack: flags.attack ?? false,
 		skill: flags.skill ?? false,
-		ability: Math.max(0, Math.min(10, Math.floor(flags.ability ?? 0))),
+		ability: Math.max(0, Math.min(15, Math.floor(flags.ability ?? 0))),
 		target: Math.max(0, Math.min(255, Math.floor(flags.target ?? 0))),
 		swap: flags.swap ?? false,
 		dash: flags.dash ?? false,
@@ -3468,7 +4464,7 @@ function decodeInputs(data) {
 			dash: (flags & FLAG_DASH) !== 0,
 			potion: (flags & FLAG_POTION) !== 0,
 			swap: (flags & FLAG_SWAP) !== 0,
-			ability: Math.min(10, bin.charCodeAt(i + 6)),
+			ability: Math.min(15, bin.charCodeAt(i + 6)),
 			target: bin.charCodeAt(i + 7)
 		};
 		for (let k = 0; k < run; k++) out.push(input);
@@ -4021,6 +5017,1769 @@ var Bot = class {
 		return null;
 	}
 };
+// src/core/mobs.ts
+var MOBS = {
+	novise: {
+		name: "Klokkenovise",
+		blurb: "Rask og ivrig nærkjemper. Farlig i flokk.",
+		type: "snotling",
+		faction: "solkloster"
+	},
+	klostervakt: {
+		name: "Klostervakt",
+		blurb: "Skjold foran: angrip bakfra.",
+		type: "shield_guard",
+		faction: "solkloster"
+	},
+	lysskytter: {
+		name: "Lysskytter",
+		blurb: "Skyter piler på lang avstand.",
+		type: "skeleton_archer",
+		faction: "solkloster"
+	},
+	korleder: {
+		name: "Korleder",
+		blurb: "Synger liv i de andre. Ta henne først.",
+		type: "shaman",
+		faction: "solkloster"
+	},
+	fakkelmunk: {
+		name: "Fakkelmunk",
+		blurb: "Kaster ild dit du står.",
+		type: "fire_imp",
+		faction: "solkloster"
+	},
+	klokkeloefter: {
+		name: "Klokkeløfter",
+		blurb: "Kjempe med klokkehammer. Treg, men hard.",
+		type: "troll",
+		faction: "solkloster"
+	},
+	abbed: {
+		name: "Abbed Malmklang",
+		blurb: "Boss: skjelv, storm og hammerslag.",
+		type: "troll_chieftain",
+		faction: "solkloster",
+		boss: true
+	},
+	hakkefant: {
+		name: "Hakkefant",
+		blurb: "Liten gruvearbeider med hakke. Kommer i flokk.",
+		type: "snotling",
+		faction: "gruve"
+	},
+	gruvevakt: {
+		name: "Gruvevakt",
+		blurb: "Bærer en vogndør som skjold.",
+		type: "shield_guard",
+		faction: "gruve"
+	},
+	boltskytter: {
+		name: "Boltskytter",
+		blurb: "Armbrøst på lang avstand.",
+		type: "skeleton_archer",
+		faction: "gruve"
+	},
+	lampekone: {
+		name: "Lampekone",
+		blurb: "Lyset hennes leger de andre.",
+		type: "shaman",
+		faction: "gruve"
+	},
+	kruttkaster: {
+		name: "Kruttkaster",
+		blurb: "Kaster krutt med kort lunte.",
+		type: "fire_imp",
+		faction: "gruve"
+	},
+	sprengbille: {
+		name: "Sprengbille",
+		blurb: "Raskere enn deg. Eksploderer.",
+		type: "bomb_beetle",
+		faction: "gruve"
+	},
+	malmknuser: {
+		name: "Malmknuser",
+		blurb: "Stein på skuldrene og null tålmodighet.",
+		type: "troll",
+		faction: "gruve"
+	},
+	storformann: {
+		name: "Storformann Knusk",
+		blurb: "Boss: roper på arbeiderne sine.",
+		type: "snot_king",
+		faction: "gruve",
+		boss: true
+	},
+	gravgast: {
+		name: "Gravgast",
+		blurb: "Krumbøyd og sulten. Kommer i flokk.",
+		type: "snotling",
+		faction: "krypt"
+	},
+	beinvakt: {
+		name: "Beinvakt",
+		blurb: "Skjelett med tårnskjold.",
+		type: "shield_guard",
+		faction: "krypt"
+	},
+	beinskytter: {
+		name: "Beinskytter",
+		blurb: "Skjelett med bue.",
+		type: "skeleton_archer",
+		faction: "krypt"
+	},
+	likprest: {
+		name: "Likprest",
+		blurb: "Lapper sammen de døde.",
+		type: "shaman",
+		faction: "krypt"
+	},
+	askeaand: {
+		name: "Askeånd",
+		blurb: "Svever og kaster kald ild.",
+		type: "fire_imp",
+		faction: "krypt"
+	},
+	likkoloss: {
+		name: "Likkoloss",
+		blurb: "Sydd sammen av flere. Slår deg overende.",
+		type: "troll",
+		faction: "krypt"
+	},
+	askedronning: {
+		name: "Askedronningen",
+		blurb: "Boss: ildregn, og borte når du kommer nær.",
+		type: "fire_witch",
+		faction: "krypt",
+		boss: true
+	},
+	sporling: {
+		name: "Sporling",
+		blurb: "Liten sopp med stor klubbe. Kommer i flokk.",
+		type: "snotling",
+		faction: "grotte"
+	},
+	skallvakt: {
+		name: "Skallvakt",
+		blurb: "Bærer huset sitt på ryggen og skjoldet foran.",
+		type: "shield_guard",
+		faction: "grotte"
+	},
+	dryppskytter: {
+		name: "Dryppskytter",
+		blurb: "Gekko med bue. Sitter høyt, sikter lavt.",
+		type: "skeleton_archer",
+		faction: "grotte"
+	},
+	sporeprest: {
+		name: "Sporeprest",
+		blurb: "Puster ut sporer som leger de andre.",
+		type: "shaman",
+		faction: "grotte"
+	},
+	lysmanet: {
+		name: "Lysmanet",
+		blurb: "Svever og kaster kaldt lys.",
+		type: "fire_imp",
+		faction: "grotte"
+	},
+	grottetroll: {
+		name: "Grottetroll",
+		blurb: "Sopp på skuldrene, kampestein i neven.",
+		type: "troll",
+		faction: "grotte"
+	},
+	modermorkel: {
+		name: "Moder Morkel",
+		blurb: "Boss: roper på barna sine. Hun har mange.",
+		type: "snot_king",
+		faction: "grotte",
+		boss: true
+	},
+	barkling: {
+		name: "Barkling",
+		blurb: "Kvist med humør. Kommer i flokk.",
+		type: "snotling",
+		faction: "skog"
+	},
+	eikevakt: {
+		name: "Eikevakt",
+		blurb: "Levende eik med skjold av kjerneved.",
+		type: "shield_guard",
+		faction: "skog"
+	},
+	tornskytter: {
+		name: "Tornskytter",
+		blurb: "Skyter torner fra buskene.",
+		type: "skeleton_archer",
+		faction: "skog"
+	},
+	hjorteseer: {
+		name: "Hjorteseer",
+		blurb: "Kaller på skogen, og skogen leger.",
+		type: "shaman",
+		faction: "skog"
+	},
+	vettelys: {
+		name: "Vettelys",
+		blurb: "Lokker deg vill. Kaster grønn ild.",
+		type: "fire_imp",
+		faction: "skog"
+	},
+	villsvin: {
+		name: "Raggalt",
+		blurb: "Villsvin på to bein, med tømmerstokk.",
+		type: "troll",
+		faction: "skog"
+	},
+	rotkongen: {
+		name: "Rotkongen",
+		blurb: "Boss: røttene hans er overalt.",
+		type: "troll_chieftain",
+		faction: "skog",
+		boss: true
+	},
+	sandrotte: {
+		name: "Sandrotte",
+		blurb: "Rask gravrøver med krum kniv.",
+		type: "snotling",
+		faction: "pyramide"
+	},
+	gravsoldat: {
+		name: "Gravsoldat",
+		blurb: "Pakket inn for lenge siden. Skjold foran.",
+		type: "shield_guard",
+		faction: "pyramide"
+	},
+	sjakalskytter: {
+		name: "Sjakalskytter",
+		blurb: "Bommer sjelden, og aldri på gull.",
+		type: "skeleton_archer",
+		faction: "pyramide"
+	},
+	balsamerer: {
+		name: "Hoffbalsamerer",
+		blurb: "Setter de andre sammen igjen.",
+		type: "shaman",
+		faction: "pyramide"
+	},
+	sandaand: {
+		name: "Sandånd",
+		blurb: "En virvel med ansikt. Kaster glødende sand.",
+		type: "fire_imp",
+		faction: "pyramide"
+	},
+	skarabe: {
+		name: "Gullskarabé",
+		blurb: "Raskere enn deg. Eksploderer i gullstøv.",
+		type: "bomb_beetle",
+		faction: "pyramide"
+	},
+	steinvokter: {
+		name: "Steinvokter",
+		blurb: "Hugget for å stå vakt. Lei av å stå.",
+		type: "troll",
+		faction: "pyramide"
+	},
+	solfarao: {
+		name: "Farao Nesten-Evig",
+		blurb: "Boss: solregn, og borte når du kommer nær.",
+		type: "fire_witch",
+		faction: "pyramide",
+		boss: true
+	},
+	dypling: {
+		name: "Dypling",
+		blurb: "Fiskefolk med treforker. Kommer i stim.",
+		type: "snotling",
+		faction: "hav"
+	},
+	krabbevakt: {
+		name: "Krabbevakt",
+		blurb: "Skjell foran, klo bak. Gå rundt.",
+		type: "shield_guard",
+		faction: "hav"
+	},
+	harpunist: {
+		name: "Harpunist",
+		blurb: "Harpun på lang avstand.",
+		type: "skeleton_archer",
+		faction: "hav"
+	},
+	perleprest: {
+		name: "Perleprest",
+		blurb: "Perlene hennes leger de andre.",
+		type: "shaman",
+		faction: "hav"
+	},
+	manetaand: {
+		name: "Brannmanet",
+		blurb: "Svever. Brenner. Ikke klapp den.",
+		type: "fire_imp",
+		faction: "hav"
+	},
+	dyphavsbrute: {
+		name: "Dyphavsbrute",
+		blurb: "Har lampe foran og anker i neven.",
+		type: "troll",
+		faction: "hav"
+	},
+	tidedronning: {
+		name: "Tidevannsdronning Maren",
+		blurb: "Boss: kokende regn, og borte med strømmen.",
+		type: "fire_witch",
+		faction: "hav",
+		boss: true
+	},
+	rimnisse: {
+		name: "Rimnisse",
+		blurb: "Sur nisse med istapp. Har ikke fått grøt.",
+		type: "snotling",
+		faction: "isen"
+	},
+	isvakt: {
+		name: "Isvakt",
+		blurb: "Skjold av is, humør av is.",
+		type: "shield_guard",
+		faction: "isen"
+	},
+	snoskytter: {
+		name: "Snøskytter",
+		blurb: "Frosne piler på lang avstand.",
+		type: "skeleton_archer",
+		faction: "isen"
+	},
+	runemor: {
+		name: "Runemor",
+		blurb: "Synger runer som leger.",
+		type: "shaman",
+		faction: "isen"
+	},
+	frostaand: {
+		name: "Frostånd",
+		blurb: "Svever og kaster rim.",
+		type: "fire_imp",
+		faction: "isen"
+	},
+	yeti: {
+		name: "Snømann, ekte",
+		blurb: "Stor, hvit og ikke laget av barn.",
+		type: "troll",
+		faction: "isen"
+	},
+	jotunkong: {
+		name: "Jotunkong Hrim",
+		blurb: "Boss: skjelv, storm og øksehogg.",
+		type: "troll_chieftain",
+		faction: "isen",
+		boss: true
+	},
+	gloding: {
+		name: "Gløding",
+		blurb: "Liten, varm og ivrig. Kommer i flokk.",
+		type: "snotling",
+		faction: "slagg"
+	},
+	slaggvakt: {
+		name: "Slaggvakt",
+		blurb: "Støpt rustning og tårnskjold.",
+		type: "shield_guard",
+		faction: "slagg"
+	},
+	glorskytter: {
+		name: "Glørskytter",
+		blurb: "Piler rett fra essa.",
+		type: "skeleton_archer",
+		faction: "slagg"
+	},
+	smiprest: {
+		name: "Smiprest",
+		blurb: "Lapper de andre med varme naglehoder.",
+		type: "shaman",
+		faction: "slagg"
+	},
+	flammeaand: {
+		name: "Flammeånd",
+		blurb: "Svever og kaster det den er laget av.",
+		type: "fire_imp",
+		faction: "slagg"
+	},
+	globille: {
+		name: "Globille",
+		blurb: "Raskere enn deg. Eksploderer.",
+		type: "bomb_beetle",
+		faction: "slagg"
+	},
+	magmagolem: {
+		name: "Magmagolem",
+		blurb: "Stein utenpå, lava inni.",
+		type: "troll",
+		faction: "slagg"
+	},
+	smimester: {
+		name: "Smimester Brannkjeft",
+		blurb: "Boss: roper på svennene sine.",
+		type: "snot_king",
+		faction: "slagg",
+		boss: true
+	}
+};
+var MOB_IDS = Object.keys(MOBS);
+/** Everyone in the catalogue, with the optional fields readable. */
+var mobDef = (id) => MOBS[id];
+var inRoom = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+/** The topmost room on a tile (later rooms lie on top). */
+function roomAt(d, x, y) {
+	for (let i = d.rooms.length - 1; i >= 0; i--) if (inRoom(d.rooms[i], x, y)) return d.rooms[i];
+	return null;
+}
+/** Corners of the 2 × 2 m pillars in a room: two rows along its long side, clear of the ends. */
+function pillarSpots(r) {
+	if (!r.pillars) return [];
+	const tall = r.h >= r.w;
+	const long = tall ? r.h : r.w;
+	const short = tall ? r.w : r.h;
+	if (short < 18 || long < 14) return [];
+	const inset = Math.round(short * .24);
+	const n = Math.max(1, Math.floor((long - 6) / 11));
+	const out = [];
+	for (let i = 0; i < n; i++) {
+		const a = Math.round(long * (i + .5) / n) - 1;
+		for (const s of [inset - 1, short - inset - 1]) out.push(tall ? {
+			x: r.x + s,
+			y: r.y + a
+		} : {
+			x: r.x + a,
+			y: r.y + s
+		});
+	}
+	return out;
+}
+/**
+* Works out how high every room lies: the entrance is at 0, rooms that touch
+* share a floor, and whatever lies beyond the top of a slope is lifted (or,
+* coming from the top, lowered). The builder never types a height.
+*/
+function roomLevels(d) {
+	const n = d.rooms.length;
+	const own = areaGrid({ areas: d.rooms.map((r, i) => ({
+		x: r.x,
+		y: r.y,
+		w: r.w,
+		h: r.h,
+		room: i
+	})) }, 150, 150);
+	/** touch[a] = b → which sides of a it meets b on. */
+	const touch = Array.from({ length: n }, () => /* @__PURE__ */ new Map());
+	const sides = [
+		[
+			"E",
+			1,
+			0
+		],
+		[
+			"W",
+			-1,
+			0
+		],
+		[
+			"S",
+			0,
+			1
+		],
+		[
+			"N",
+			0,
+			-1
+		]
+	];
+	for (let y = 1; y < 149; y++) for (let x = 1; x < 149; x++) {
+		const a = own[y * 150 + x];
+		if (a < 0) continue;
+		for (const [side, dx, dy] of sides) {
+			const b = own[(y + dy) * 150 + x + dx];
+			if (b < 0 || b === a) continue;
+			const set = touch[a].get(b) ?? /* @__PURE__ */ new Set();
+			set.add(side);
+			touch[a].set(b, set);
+		}
+	}
+	const flip = {
+		N: "S",
+		S: "N",
+		E: "W",
+		W: "E"
+	};
+	/** Height of room r (relative to its own low floor) where it meets side s; null = no way through there. */
+	const at = (r, s) => !r.rise ? 0 : s === r.up ? r.rise : s === flip[r.up ?? "N"] ? 0 : null;
+	const level = d.rooms.map(() => null);
+	const order = [Math.max(0, own[d.start.y * 150 + d.start.x] ?? 0), ...d.rooms.map((_, i) => i)];
+	for (const seed of order) {
+		if (n === 0 || level[seed] !== null) continue;
+		level[seed] = 0;
+		const queue = [seed];
+		while (queue.length > 0) {
+			const a = queue.shift();
+			for (const [b, met] of touch[a]) {
+				if (level[b] !== null) continue;
+				for (const s of met) {
+					const here = at(d.rooms[a], s);
+					const there = at(d.rooms[b], flip[s]);
+					if (here === null || there === null) continue;
+					level[b] = level[a] + here - there;
+					queue.push(b);
+					break;
+				}
+			}
+		}
+	}
+	return level.map((v) => v ?? 0);
+}
+function toCastle(d) {
+	const pillars = d.rooms.flatMap((r) => pillarSpots(r).filter((p) => roomAt(d, p.x, p.y)?.id === r.id));
+	const blocked = /* @__PURE__ */ new Set();
+	for (const p of pillars) for (const [dx, dy] of [
+		[0, 0],
+		[1, 0],
+		[0, 1],
+		[1, 1]
+	]) blocked.add(`${p.x + dx},${p.y + dy}`);
+	blocked.add(`${d.vault.x},${d.vault.y}`);
+	const free = (x, y) => !!roomAt(d, x, y) && !blocked.has(`${x},${y}`);
+	const roomIndex = (x, y) => d.rooms.indexOf(roomAt(d, x, y));
+	const decor = d.decor.filter((p) => free(p.x, p.y));
+	for (const p of decor) if (DECOR[p.piece].solid) blocked.add(`${p.x},${p.y}`);
+	const groups = new Map(d.groups.map((g) => [g.id, g]));
+	const levels = roomLevels(d);
+	const placements = [];
+	for (const m of d.mobs) {
+		if (!free(m.x, m.y) || !(m.mob in MOBS)) continue;
+		const g = m.group ? groups.get(m.group) : void 0;
+		const def = mobDef(m.mob);
+		placements.push({
+			id: m.id,
+			kind: "monster",
+			type: def.type,
+			tile: {
+				x: m.x,
+				y: m.y
+			},
+			room: roomIndex(m.x, m.y),
+			skin: m.mob,
+			aggro: m.aggro ?? g?.aggro ?? 14,
+			...g?.linked ? { group: g.id } : {},
+			...m.elite && !def.boss ? { elite: true } : {}
+		});
+	}
+	for (const t of d.traps) {
+		if (!free(t.x, t.y)) continue;
+		placements.push({
+			id: t.id,
+			kind: "trap",
+			type: t.type,
+			tile: {
+				x: t.x,
+				y: t.y
+			},
+			room: roomIndex(t.x, t.y),
+			rotation: t.rotation,
+			...t.hidden && !TRAPS[t.type].blocks ? { hidden: true } : {}
+		});
+	}
+	const layout = {
+		look: d.tileset,
+		areas: d.rooms.map((r, i) => ({
+			x: r.x,
+			y: r.y,
+			w: r.w,
+			h: r.h,
+			room: i,
+			ceiling: r.ceiling,
+			floor: levels[i],
+			...r.rise ? {
+				rise: r.rise,
+				up: r.up ?? "N",
+				steps: r.kind === "trapp"
+			} : {}
+		})),
+		pillars,
+		start: d.start,
+		vault: d.vault,
+		placements,
+		decor: decor.map((p) => ({
+			piece: p.piece,
+			tile: {
+				x: p.x,
+				y: p.y
+			},
+			rotation: p.rotation
+		}))
+	};
+	return {
+		schemaVersion: 3,
+		id: d.id,
+		ownerId: null,
+		name: d.name,
+		version: 1,
+		heartLevel: 10,
+		validation: null,
+		scale: "wow",
+		monsterLevel: d.level,
+		rooms: [],
+		layout
+	};
+}
+// src/core/dungeon/samples.ts
+/** What belongs on the floors of each place (how many in the bag, and what). */
+var FURNITURE = {
+	solkloster: [
+		[3, "lykt"],
+		[3, "benk"],
+		[2, "krukke"],
+		[1, "statue"],
+		[2, "merke2"],
+		[1, "kasser"],
+		[2, "ruin"]
+	],
+	gruve: [
+		[3, "stein"],
+		[2, "kasser"],
+		[2, "toenner"],
+		[2, "merke"],
+		[3, "krystall"],
+		[2, "lykt"]
+	],
+	krypt: [
+		[3, "kiste"],
+		[2, "stein"],
+		[3, "lykt"],
+		[2, "krukke"],
+		[1, "ruin"],
+		[1, "merke"]
+	],
+	grotte: [
+		[2, "tre"],
+		[3, "krystall"],
+		[4, "lykt"],
+		[3, "busk"],
+		[2, "ruin"],
+		[2, "stein"],
+		[1, "merke2"]
+	],
+	skog: [
+		[3, "busk"],
+		[2, "stein"],
+		[2, "tre"],
+		[2, "merke2"],
+		[2, "krukke"],
+		[2, "lykt"],
+		[1, "ruin"],
+		[1, "merke"]
+	],
+	pyramide: [
+		[3, "krukke"],
+		[1, "ruin"],
+		[1, "statue"],
+		[1, "fakkel"],
+		[2, "lykt"],
+		[1, "kiste"],
+		[1, "merke"],
+		[1, "stein"]
+	],
+	hav: [
+		[3, "busk"],
+		[2, "tre"],
+		[3, "lykt"],
+		[1, "stein"],
+		[1, "ruin"],
+		[2, "krukke"],
+		[1, "krystall"]
+	],
+	isen: [
+		[3, "lykt"],
+		[2, "krystall"],
+		[2, "ruin"],
+		[2, "stein"],
+		[2, "busk"],
+		[2, "tre"],
+		[1, "merke"]
+	],
+	slagg: [
+		[3, "lykt"],
+		[1, "merke2"],
+		[2, "krukke"],
+		[3, "stein"],
+		[2, "tre"],
+		[1, "vaapen"]
+	]
+};
+var Plan = class {
+	rooms = [];
+	groups = [];
+	mobs = [];
+	traps = [];
+	decor = [];
+	room(kind, x, y, w, h, up, rise, ceiling) {
+		const p = PIECES[kind];
+		this.rooms.push({
+			id: `r${this.rooms.length}`,
+			kind,
+			x,
+			y,
+			w,
+			h,
+			ceiling: ceiling ?? p.ceiling,
+			pillars: "pillars" in p,
+			..."rise" in p ? {
+				rise: rise ?? p.rise,
+				up: up ?? "N"
+			} : {}
+		});
+		return this;
+	}
+	/** A group round a middle point: [mob, dx, dy] each. */
+	pack(name, x, y, aggro, members) {
+		const id = `g${this.groups.length}`;
+		this.groups.push({
+			id,
+			name,
+			aggro,
+			linked: true
+		});
+		for (const [mob, dx, dy] of members) this.mobs.push({
+			id: `m${this.mobs.length}`,
+			mob,
+			x: x + dx,
+			y: y + dy,
+			group: id
+		});
+		return this;
+	}
+	one(mob, x, y, aggro, elite = false) {
+		this.mobs.push({
+			id: `m${this.mobs.length}`,
+			mob,
+			x,
+			y,
+			group: null,
+			aggro,
+			...elite ? { elite } : {}
+		});
+		return this;
+	}
+	trap(type, x, y, hidden = false, rotation = 0) {
+		this.traps.push({
+			id: `t${this.traps.length}`,
+			type,
+			x,
+			y,
+			rotation,
+			hidden
+		});
+		return this;
+	}
+	prop(piece, x, y, rotation = 0) {
+		this.decor.push({
+			id: `p${this.decor.length}`,
+			piece,
+			x,
+			y,
+			rotation
+		});
+		return this;
+	}
+	/**
+	* Every pack brings its small ones along: a crowd to run in circles with,
+	* and something for the powers you pick up on the way to bite into.
+	*/
+	crowd(tileset, vault, start) {
+		const small = MOB_IDS.find((k) => MOBS[k].faction === tileset && MOBS[k].type === "snotling");
+		const taken = [
+			...this.rooms.flatMap((r) => pillarSpots(r).map((p) => [
+				p.x + .5,
+				p.y + .5,
+				2.4
+			])),
+			...this.decor.map((p) => [
+				p.x,
+				p.y,
+				DECOR[p.piece].solid ? 2.2 : 1
+			]),
+			...this.traps.map((p) => [
+				p.x,
+				p.y,
+				2.2
+			]),
+			...this.mobs.map((m) => [
+				m.x,
+				m.y,
+				1.9
+			]),
+			[
+				vault[0],
+				vault[1],
+				3
+			],
+			[
+				start[0],
+				start[1],
+				12
+			]
+		];
+		const edge = new Set(railingTiles(toCastle(this.sheet("x", "", tileset, start, vault)).layout, 150, 150));
+		for (const r of this.rooms) for (const p of pillarSpots(r)) for (const [dx, dy] of [
+			[0, 0],
+			[1, 0],
+			[0, 1],
+			[1, 1]
+		]) edge.add((p.y + dy) * 150 + p.x + dx);
+		for (const p of this.decor) if (DECOR[p.piece].solid) edge.add(p.y * 150 + p.x);
+		for (const m of this.mobs) {
+			const at = roomAt(this, m.x, m.y);
+			for (let k = 1; k < 40 && edge.has(m.y * 150 + m.x); k++) {
+				const x = Math.round(m.x + Math.cos(k * 2.4) * (.5 + k * .15)), y = Math.round(m.y + Math.sin(k * 2.4) * (.5 + k * .15));
+				if (roomAt(this, x, y) === at && !edge.has(y * 150 + x)) Object.assign(m, {
+					x,
+					y
+				});
+			}
+		}
+		for (const g of this.groups) {
+			const own = this.mobs.filter((m) => m.group === g.id);
+			if (own.length < 3) continue;
+			const cx = own.reduce((n, m) => n + m.x, 0) / own.length, cy = own.reduce((n, m) => n + m.y, 0) / own.length;
+			const home = roomAt(this, own[0].x, own[0].y);
+			let left = Math.min(5, own.length);
+			for (let ring = 3; ring <= 9 && left > 0; ring += 1.5) for (let k = 0; k < 10 && left > 0; k++) {
+				const a = k * 2.4 + ring;
+				const x = Math.round(cx + Math.cos(a) * ring), y = Math.round(cy + Math.sin(a) * ring);
+				if (!home || x < home.x + 2 || y < home.y + 2 || x >= home.x + home.w - 2 || y >= home.y + home.h - 2 || roomAt(this, x, y) !== home) continue;
+				if (edge.has(y * 150 + x)) continue;
+				if (taken.some(([tx, ty, r]) => (tx - x) ** 2 + (ty - y) ** 2 < r * r)) continue;
+				this.mobs.push({
+					id: `m${this.mobs.length}`,
+					mob: small,
+					x,
+					y,
+					group: g.id
+				});
+				taken.push([
+					x,
+					y,
+					1.9
+				]);
+				left--;
+			}
+		}
+	}
+	/** Fills the big floors: things to look at, dodge round and hide behind, never in front of a door. */
+	furnish(tileset, vault, start) {
+		const bag = FURNITURE[tileset].flatMap(([n, p]) => Array.from({ length: n }, () => p));
+		const taken = [
+			...this.rooms.flatMap((r) => pillarSpots(r).map((p) => [
+				p.x + .5,
+				p.y + .5,
+				4.5
+			])),
+			...this.decor.map((p) => [
+				p.x,
+				p.y,
+				5.5
+			]),
+			...this.traps.map((p) => [
+				p.x,
+				p.y,
+				3.5
+			]),
+			...this.mobs.map((m) => [
+				m.x,
+				m.y,
+				3
+			]),
+			[
+				vault[0],
+				vault[1],
+				6
+			],
+			[
+				start[0],
+				start[1],
+				6
+			]
+		];
+		const doors = [];
+		for (const a of this.rooms) for (const b of this.rooms) {
+			if (a === b) continue;
+			const x0 = Math.max(a.x, b.x), x1 = Math.min(a.x + a.w, b.x + b.w), y0 = Math.max(a.y, b.y), y1 = Math.min(a.y + a.h, b.y + b.h);
+			if (x1 >= x0 && y1 >= y0) doors.push([(x0 + x1) / 2, (y0 + y1) / 2]);
+		}
+		let n = 0;
+		for (const r of this.rooms) {
+			if (r.kind === "trapp" || r.kind === "bakke" || r.kind === "gang" || r.w * r.h < 180) continue;
+			let left = Math.round(r.w * r.h / (r.kind === "bossrom" ? 190 : 95));
+			for (let k = 1; k < 260 && left > 0; k++) {
+				const u = (k * .7549 + r.x * .131) % 1, v = (k * .5698 + r.y * .173) % 1;
+				const x = r.x + 3 + Math.floor(u * (r.w - 6)), y = r.y + 3 + Math.floor(v * (r.h - 6));
+				if (r.kind === "bossrom" && Math.hypot(x - r.x - r.w / 2, y - r.y - r.h / 2) < Math.min(r.w, r.h) * .3) continue;
+				if (roomAt(this, x, y) !== r || doors.some(([dx, dy]) => (dx - x) ** 2 + (dy - y) ** 2 < 64)) continue;
+				if (taken.some(([tx, ty, d]) => (tx - x) ** 2 + (ty - y) ** 2 < d * d)) continue;
+				this.prop(bag[(n * 7 + 3) % bag.length], x, y, [
+					0,
+					90,
+					180,
+					270
+				][k * 3 % 4]);
+				taken.push([
+					x,
+					y,
+					5.5
+				]);
+				n++;
+				left--;
+			}
+		}
+	}
+	/** Two chests off the path: one an elite sits on, one for those who look round. */
+	chests(vault, start) {
+		const brute = this.mobs.find((m) => MOBS[m.mob].type === "troll");
+		if (brute) brute.elite = true;
+		const solid = [
+			...this.rooms.flatMap((r) => pillarSpots(r)),
+			...this.decor,
+			...this.mobs,
+			...this.traps,
+			{
+				x: vault[0],
+				y: vault[1]
+			}
+		];
+		const big = this.rooms.filter((r) => r.kind !== "trapp" && r.kind !== "bossrom" && r.kind !== "skattkammer" && r.w * r.h > 300 && !(Math.abs(start[0] - r.x - r.w / 2) < r.w / 2 && Math.abs(start[1] - r.y - r.h / 2) < r.h / 2));
+		const guarded = brute && roomAt(this, brute.x, brute.y);
+		const rooms = [...guarded ? [guarded] : [], ...big.filter((r) => r !== guarded).reverse()].slice(0, 2);
+		for (const r of rooms) {
+			let best = null, far = 0;
+			for (const [x, y] of [
+				[r.x + 3, r.y + 3],
+				[r.x + r.w - 4, r.y + 3],
+				[r.x + 3, r.y + r.h - 4],
+				[r.x + r.w - 4, r.y + r.h - 4],
+				[r.x + Math.round(r.w / 2), r.y + 3],
+				[r.x + Math.round(r.w / 2), r.y + r.h - 4]
+			]) {
+				if (roomAt(this, x, y) !== r || solid.some((s) => (s.x - x) ** 2 + (s.y - y) ** 2 < 7)) continue;
+				const d = Math.hypot(x - start[0], y - start[1]);
+				if (d > far) [far, best] = [d, [x, y]];
+			}
+			if (best) this.trap("bonus_chest", best[0], best[1]);
+		}
+	}
+	done(id, name, tileset, start, vault) {
+		this.crowd(tileset, vault, start);
+		this.chests(vault, start);
+		this.furnish(tileset, vault, start);
+		return this.sheet(id, name, tileset, start, vault);
+	}
+	sheet(id, name, tileset, start, vault) {
+		return {
+			schema: 1,
+			id,
+			name,
+			tileset,
+			level: 30,
+			timeLimit: 600,
+			rooms: this.rooms,
+			groups: this.groups,
+			mobs: this.mobs,
+			traps: this.traps,
+			decor: this.decor,
+			start: {
+				x: start[0],
+				y: start[1]
+			},
+			vault: {
+				x: vault[0],
+				y: vault[1]
+			}
+		};
+	}
+};
+/** Up the hill to the bell: gatehouse, court, a stair to the great hall, and the bell loft on top. */
+var klokketaarnet = new Plan().room("forrom", 20, 126, 18, 16).room("gang", 25, 114, 8, 12).room("kammer", 14, 84, 32, 30, void 0, void 0, 10).room("trapp", 46, 94, 12, 10, "E", 4).room("soylesal", 58, 74, 56, 44).room("trapp", 80, 60, 14, 14, "N", 5, 9).room("bossrom", 64, 14, 46, 46).room("skattkammer", 110, 32, 18, 12).pack("Vaktlaget i gården", 30, 96, 14, [
+	[
+		"novise",
+		-3,
+		0
+	],
+	[
+		"novise",
+		3,
+		0
+	],
+	[
+		"novise",
+		-1,
+		-3
+	],
+	[
+		"klostervakt",
+		1,
+		2
+	]
+]).one("lysskytter", 18, 88, 20).pack("Koret", 74, 82, 14, [
+	[
+		"korleder",
+		0,
+		-2
+	],
+	[
+		"novise",
+		-3,
+		1
+	],
+	[
+		"novise",
+		3,
+		1
+	],
+	[
+		"fakkelmunk",
+		2,
+		-4
+	]
+]).pack("Søndre benkerader", 86, 110, 13, [
+	[
+		"novise",
+		-4,
+		0
+	],
+	[
+		"novise",
+		-2,
+		2
+	],
+	[
+		"novise",
+		2,
+		2
+	],
+	[
+		"novise",
+		4,
+		0
+	],
+	[
+		"lysskytter",
+		0,
+		4
+	]
+]).pack("Klokkeløfterne", 104, 92, 15, [
+	[
+		"klokkeloefter",
+		0,
+		0
+	],
+	[
+		"klostervakt",
+		-3,
+		3
+	],
+	[
+		"korleder",
+		3,
+		-3
+	]
+]).one("klostervakt", 87, 68, 12, false).one("abbed", 87, 32, 18).trap("spikes", 28, 119, false).trap("spikes", 29, 119, false).trap("spikes", 30, 119, false).trap("bear_trap", 62, 99, true).trap("bear_trap", 88, 77, true).trap("arrow_trap", 59, 106, false, 0).prop("statue", 22, 130).prop("statue", 35, 130).prop("fakkel", 18, 110).prop("fakkel", 42, 110).prop("benk", 72, 100).prop("benk", 72, 104).prop("benk", 98, 100).prop("benk", 98, 104).prop("fakkel", 70, 20).prop("fakkel", 104, 20).prop("fakkel", 70, 54).prop("fakkel", 104, 54).prop("statue", 114, 34).prop("statue", 114, 41).done("klokketaarnet", "Klokketårnet", "solkloster", [28, 134], [124, 38]);
+/** Down one hill and up another, round a lake of crystal. */
+var kruttgangen = new Plan().room("forrom", 12, 12, 20, 18).room("bakke", 32, 15, 24, 12, "W", 5, 8).room("kammer", 56, 8, 34, 32, void 0, void 0, 11).room("gang", 68, 40, 9, 16, void 0, void 0, 7).room("storsal", 48, 56, 50, 44, void 0, void 0, 14).room("bakke", 32, 70, 16, 13, "W", 4, 9).room("kammer", 8, 62, 24, 30, void 0, void 0, 10).room("trapp", 14, 92, 10, 12, "S", 5, 9).room("bossrom", 8, 104, 44, 40, void 0, void 0, 15).room("skattkammer", 52, 118, 16, 12).pack("Vognlaget", 72, 22, 14, [
+	[
+		"hakkefant",
+		-3,
+		0
+	],
+	[
+		"hakkefant",
+		3,
+		1
+	],
+	[
+		"hakkefant",
+		0,
+		-3
+	],
+	[
+		"hakkefant",
+		1,
+		3
+	],
+	[
+		"gruvevakt",
+		-1,
+		1
+	]
+]).one("sprengbille", 84, 34, 12).pack("Kruttlaget", 60, 66, 14, [
+	[
+		"kruttkaster",
+		-2,
+		-2
+	],
+	[
+		"boltskytter",
+		2,
+		-3
+	],
+	[
+		"hakkefant",
+		0,
+		1
+	],
+	[
+		"hakkefant",
+		3,
+		2
+	]
+]).pack("Knuserne", 86, 88, 15, [
+	[
+		"malmknuser",
+		0,
+		0
+	],
+	[
+		"lampekone",
+		3,
+		3
+	],
+	[
+		"hakkefant",
+		-3,
+		1
+	],
+	[
+		"hakkefant",
+		-2,
+		-3
+	]
+]).one("sprengbille", 72, 80, 11).pack("Nattskiftet", 18, 78, 14, [
+	[
+		"gruvevakt",
+		0,
+		0
+	],
+	[
+		"hakkefant",
+		-3,
+		2
+	],
+	[
+		"hakkefant",
+		3,
+		2
+	],
+	[
+		"boltskytter",
+		0,
+		-6
+	]
+]).one("storformann", 30, 124, 18).trap("powder_barrel", 60, 12).trap("powder_barrel", 72, 68).trap("bear_trap", 72, 48, true).trap("bear_trap", 40, 76, true).trap("trapdoor", 73, 52, true).trap("hamster_wheel", 18, 98, false).prop("krystall", 86, 12).prop("krystall", 52, 94).prop("krystall", 94, 60).prop("kasser", 14, 14).prop("toenner", 28, 15).prop("toenner", 60, 36).prop("kasser", 10, 88).prop("fakkel", 12, 108).prop("fakkel", 48, 108).prop("fakkel", 12, 140).prop("fakkel", 48, 140).prop("krystall", 65, 121).done("kruttgangen", "Kruttgangen", "gruve", [18, 20], [64, 124]);
+/** Three floors down to where the ash is warm. */
+var askedypet = new Plan().room("forrom", 66, 126, 18, 16).room("trapp", 70, 114, 10, 12, "S", 5, 8).room("kammer", 60, 88, 30, 26, void 0, void 0, 10).room("gang", 90, 97, 14, 8).room("kammer", 104, 88, 26, 28, void 0, void 0, 10).room("trapp", 111, 74, 11, 14, "S", 5, 9).room("soylesal", 88, 30, 44, 44, void 0, void 0, 13).room("trapp", 74, 46, 14, 11, "E", 4, 9).room("bossrom", 28, 28, 46, 46).room("skattkammer", 12, 45, 16, 12).pack("De første gravene", 74, 98, 13, [
+	[
+		"gravgast",
+		-3,
+		0
+	],
+	[
+		"gravgast",
+		3,
+		0
+	],
+	[
+		"gravgast",
+		0,
+		-3
+	],
+	[
+		"beinvakt",
+		0,
+		2
+	]
+]).pack("Likvaken", 118, 104, 14, [
+	[
+		"likprest",
+		0,
+		3
+	],
+	[
+		"gravgast",
+		-3,
+		0
+	],
+	[
+		"gravgast",
+		3,
+		0
+	],
+	[
+		"beinskytter",
+		-2,
+		6
+	]
+]).one("askeaand", 126, 94, 18).pack("Askekoret", 100, 60, 14, [
+	[
+		"askeaand",
+		0,
+		0
+	],
+	[
+		"gravgast",
+		-3,
+		2
+	],
+	[
+		"gravgast",
+		2,
+		3
+	],
+	[
+		"likprest",
+		3,
+		-2
+	]
+]).pack("Kolossens vakt", 118, 42, 14, [
+	[
+		"likkoloss",
+		0,
+		0
+	],
+	[
+		"beinvakt",
+		-3,
+		3
+	],
+	[
+		"beinskytter",
+		4,
+		-4
+	]
+]).one("beinskytter", 92, 36, 20).one("askedronning", 46, 50, 18).trap("trapdoor", 96, 100, true).trap("spikes", 74, 110).trap("spikes", 75, 110).trap("flamethrower", 90, 58, false, 0).trap("bear_trap", 116, 86, true).trap("bear_trap", 92, 50, true).prop("kiste", 64, 94).prop("kiste", 64, 100).prop("kiste", 86, 94, 180).prop("kiste", 108, 110).prop("kiste", 126, 110).prop("bein", 82, 108).prop("bein", 100, 40).prop("statue", 69, 130).prop("statue", 80, 130).prop("fakkel", 34, 34).prop("fakkel", 68, 34).prop("fakkel", 34, 68).prop("fakkel", 68, 68).prop("statue", 20, 47).prop("statue", 20, 54).done("askedypet", "Askedypet", "krypt", [74, 138], [15, 51]);
+/** Deeper for every hall, then out on a shelf above the black water. */
+var lysgrotta = new Plan().room("forrom", 14, 14, 20, 18).room("bakke", 34, 17, 22, 12, "W", 4, 8).room("kammer", 56, 8, 36, 34, void 0, void 0, 11).room("gang", 69, 42, 10, 14, void 0, void 0, 7).room("storsal", 52, 56, 48, 40, void 0, void 0, 13).room("bakke", 36, 70, 16, 12, "E", 3, 8).room("kammer", 10, 60, 26, 32, void 0, void 0, 10).room("bakke", 17, 92, 12, 14, "N", 4, 9).room("bossrom", 10, 106, 44, 38, void 0, void 0, 15).room("skattkammer", 54, 118, 16, 12).pack("Sporflokken", 74, 24, 14, [
+	[
+		"sporling",
+		-3,
+		0
+	],
+	[
+		"sporling",
+		3,
+		1
+	],
+	[
+		"sporling",
+		0,
+		-3
+	],
+	[
+		"sporling",
+		1,
+		3
+	],
+	[
+		"skallvakt",
+		-1,
+		1
+	]
+]).one("dryppskytter", 88, 12, 20).pack("Ved tjernet", 62, 66, 14, [
+	[
+		"sporeprest",
+		0,
+		-3
+	],
+	[
+		"sporling",
+		-3,
+		0
+	],
+	[
+		"sporling",
+		3,
+		0
+	],
+	[
+		"lysmanet",
+		1,
+		-5
+	]
+]).pack("Trollet og vennene hans", 88, 84, 15, [
+	[
+		"grottetroll",
+		0,
+		0
+	],
+	[
+		"sporling",
+		-4,
+		1
+	],
+	[
+		"sporling",
+		3,
+		3
+	],
+	[
+		"dryppskytter",
+		4,
+		-4
+	]
+]).pack("Skallmuren", 22, 74, 13, [
+	[
+		"skallvakt",
+		-2,
+		0
+	],
+	[
+		"skallvakt",
+		2,
+		0
+	],
+	[
+		"lysmanet",
+		0,
+		-5
+	],
+	[
+		"sporling",
+		0,
+		3
+	]
+]).one("modermorkel", 32, 126, 18).trap("slime", 74, 48).trap("bear_trap", 72, 52, true).trap("bear_trap", 44, 76, true).trap("trapdoor", 23, 88, true).trap("arrow_trap", 38, 71, false, 90).prop("tre", 60, 12).prop("tre", 88, 38).prop("merke", 56, 92).prop("krystall", 95, 60).prop("krystall", 12, 62).prop("lykt", 32, 88).prop("statue", 14, 110).prop("statue", 50, 110).prop("merke", 14, 140).prop("krystall", 50, 140).prop("bein", 40, 122).done("lysgrotta", "Lysgrotta", "grotte", [20, 22], [66, 124]);
+/** In the order a hero would meet them. */
+var SAMPLES = [
+	new Plan().room("forrom", 64, 126, 22, 18).room("bakke", 69, 108, 13, 18, "N", 3).room("kammer", 56, 74, 38, 34).room("gang", 94, 86, 14, 10).room("kammer", 108, 76, 30, 34).room("bakke", 117, 58, 13, 18, "N", 4).room("storsal", 92, 18, 46, 40).room("gang", 76, 32, 16, 11).room("trapp", 64, 33, 12, 10, "W", 4).room("bossrom", 18, 14, 46, 46).room("skattkammer", 32, 60, 14, 14).pack("Kvistene", 74, 92, 14, [
+		[
+			"barkling",
+			-3,
+			0
+		],
+		[
+			"barkling",
+			3,
+			0
+		],
+		[
+			"barkling",
+			0,
+			-3
+		],
+		[
+			"barkling",
+			2,
+			3
+		],
+		[
+			"eikevakt",
+			0,
+			1
+		]
+	]).one("tornskytter", 60, 78, 20).pack("Lysningen", 124, 92, 14, [
+		[
+			"hjorteseer",
+			0,
+			-3
+		],
+		[
+			"barkling",
+			-3,
+			1
+		],
+		[
+			"barkling",
+			3,
+			1
+		],
+		[
+			"vettelys",
+			3,
+			-5
+		]
+	]).pack("Galtene", 104, 30, 15, [
+		[
+			"villsvin",
+			0,
+			0
+		],
+		[
+			"barkling",
+			-3,
+			3
+		],
+		[
+			"barkling",
+			3,
+			3
+		]
+	]).pack("Gamleskogen", 126, 46, 14, [
+		[
+			"eikevakt",
+			-2,
+			0
+		],
+		[
+			"tornskytter",
+			3,
+			2
+		],
+		[
+			"vettelys",
+			0,
+			4
+		],
+		[
+			"barkling",
+			-3,
+			-3
+		]
+	]).one("eikevakt", 82, 37, 12).one("rotkongen", 40, 36, 19).trap("bear_trap", 75, 112, true).trap("bear_trap", 100, 90, true).trap("bear_trap", 122, 64, true).trap("arrow_trap", 93, 24, false, 90).trap("hamster_wheel", 74, 38).prop("merke", 66, 130).prop("lykt", 82, 130).prop("tre", 62, 100).prop("tre", 88, 80).prop("merke2", 64, 86).prop("statue", 122, 80).prop("stein", 112, 104).prop("tre", 132, 106).prop("ruin", 98, 52).prop("merke2", 130, 24).prop("merke", 24, 20).prop("merke", 58, 20).prop("merke", 24, 54).prop("lykt", 56, 54).prop("busk", 70, 80).prop("busk", 116, 88).done("taakeskogen", "Tåkeskogen", "skog", [75, 136], [39, 70]),
+	klokketaarnet,
+	kruttgangen,
+	lysgrotta,
+	new Plan().room("forrom", 64, 126, 22, 16).room("bakke", 69, 108, 12, 18, "S", 4, 8).room("kammer", 58, 78, 34, 30, void 0, void 0, 10).room("trapp", 46, 88, 12, 10, "W", 4, 8).room("kammer", 16, 78, 30, 32, void 0, void 0, 10).room("gang", 26, 62, 9, 16, void 0, void 0, 7).room("soylesal", 14, 18, 48, 44, void 0, void 0, 13).room("trapp", 62, 34, 14, 12, "E", 5, 9).room("bossrom", 76, 16, 48, 46).room("skattkammer", 124, 32, 16, 14).pack("Gravrøverne", 75, 94, 14, [
+		[
+			"sandrotte",
+			-3,
+			0
+		],
+		[
+			"sandrotte",
+			3,
+			0
+		],
+		[
+			"sandrotte",
+			0,
+			-3
+		],
+		[
+			"sandrotte",
+			2,
+			3
+		]
+	]).one("skarabe", 88, 82, 12).pack("Æresvakten", 30, 94, 14, [
+		[
+			"gravsoldat",
+			-2,
+			0
+		],
+		[
+			"gravsoldat",
+			2,
+			0
+		],
+		[
+			"balsamerer",
+			0,
+			5
+		],
+		[
+			"sandrotte",
+			-4,
+			3
+		]
+	]).pack("Hoffet", 28, 36, 14, [
+		[
+			"balsamerer",
+			0,
+			0
+		],
+		[
+			"sjakalskytter",
+			-4,
+			-3
+		],
+		[
+			"gravsoldat",
+			2,
+			3
+		],
+		[
+			"sandrotte",
+			-3,
+			3
+		]
+	]).pack("Vokterne", 50, 48, 15, [
+		[
+			"steinvokter",
+			0,
+			0
+		],
+		[
+			"sandaand",
+			3,
+			4
+		],
+		[
+			"sandrotte",
+			-3,
+			2
+		]
+	]).one("skarabe", 42, 24, 11).one("solfarao", 100, 39, 19).trap("spikes", 73, 112).trap("spikes", 74, 112).trap("spikes", 75, 112).trap("trapdoor", 30, 68, true).trap("arrow_trap", 33, 64, false, 270).trap("flamethrower", 16, 40, false, 90).trap("bear_trap", 54, 40, true).prop("statue", 66, 130).prop("statue", 83, 130).prop("merke", 62, 82).prop("krukke", 88, 104).prop("merke2", 20, 82).prop("merke2", 20, 104).prop("fakkel", 42, 82).prop("fakkel", 18, 22).prop("fakkel", 57, 22).prop("statue", 82, 20).prop("statue", 118, 20).prop("fakkel", 82, 56).prop("fakkel", 118, 56).prop("merke", 120, 39).prop("krukke", 132, 33).done("solkammeret", "Solkammeret", "pyramide", [75, 135], [135, 39]),
+	new Plan().room("forrom", 14, 62, 18, 22).room("bakke", 32, 67, 20, 12, "W", 5, 8).room("kammer", 52, 56, 34, 34, void 0, void 0, 12).room("gang", 64, 42, 9, 14).room("kammer", 54, 14, 30, 28, void 0, void 0, 11).room("trapp", 84, 22, 12, 10, "E", 4, 9).room("soylesal", 96, 12, 44, 48, void 0, void 0, 13).room("trapp", 112, 60, 14, 14, "N", 5, 10).room("bossrom", 94, 74, 48, 46).room("skattkammer", 110, 120, 16, 14).pack("Stimen", 70, 74, 14, [
+		[
+			"dypling",
+			-3,
+			0
+		],
+		[
+			"dypling",
+			3,
+			0
+		],
+		[
+			"dypling",
+			0,
+			-3
+		],
+		[
+			"dypling",
+			0,
+			3
+		],
+		[
+			"krabbevakt",
+			-5,
+			0
+		]
+	]).one("harpunist", 82, 60, 20).pack("Perlekammeret", 68, 26, 14, [
+		[
+			"perleprest",
+			0,
+			-3
+		],
+		[
+			"krabbevakt",
+			-2,
+			1
+		],
+		[
+			"dypling",
+			3,
+			1
+		],
+		[
+			"manetaand",
+			5,
+			-5
+		]
+	]).pack("Ankerlaget", 124, 26, 15, [
+		[
+			"dyphavsbrute",
+			0,
+			0
+		],
+		[
+			"dypling",
+			-3,
+			3
+		],
+		[
+			"harpunist",
+			4,
+			-5
+		]
+	]).pack("Taffelet", 108, 46, 14, [
+		[
+			"krabbevakt",
+			0,
+			0
+		],
+		[
+			"dypling",
+			-3,
+			2
+		],
+		[
+			"dypling",
+			3,
+			2
+		],
+		[
+			"perleprest",
+			0,
+			5
+		]
+	]).one("manetaand", 132, 50, 16).one("tidedronning", 118, 98, 19).trap("bear_trap", 44, 73, true).trap("trapdoor", 68, 50, true).trap("arrow_trap", 98, 40, false, 90).trap("slime", 118, 66).trap("bear_trap", 116, 40, true).prop("fakkel", 18, 66).prop("fakkel", 18, 80).prop("statue", 56, 60).prop("statue", 56, 86).prop("tre", 82, 86).prop("merke", 58, 18).prop("merke2", 78, 38).prop("tre", 100, 16).prop("tre", 136, 56).prop("fakkel", 100, 80).prop("fakkel", 136, 80).prop("fakkel", 100, 114).prop("fakkel", 136, 114).prop("merke", 104, 98).prop("busk", 60, 70).prop("busk", 130, 98).done("druknedepalass", "Det druknede palasset", "hav", [20, 73], [118, 129]),
+	askedypet,
+	new Plan().room("forrom", 14, 120, 24, 20).room("bakke", 19, 100, 14, 20, "N", 5).room("kammer", 12, 64, 34, 36).room("trapp", 46, 76, 14, 12, "E", 5).room("soylesal", 60, 62, 46, 42).room("gang", 76, 48, 12, 14).room("kammer", 66, 18, 32, 30).room("trapp", 98, 26, 14, 14, "E", 5).room("bossrom", 112, 12, 34, 46).room("skattkammer", 121, 58, 16, 14).pack("Nissene", 28, 86, 14, [
+		[
+			"rimnisse",
+			-3,
+			0
+		],
+		[
+			"rimnisse",
+			3,
+			0
+		],
+		[
+			"rimnisse",
+			0,
+			-3
+		],
+		[
+			"rimnisse",
+			1,
+			3
+		],
+		[
+			"isvakt",
+			0,
+			0
+		]
+	]).one("snoskytter", 40, 68, 20).pack("Runeringen", 74, 76, 14, [
+		[
+			"runemor",
+			0,
+			0
+		],
+		[
+			"rimnisse",
+			-3,
+			2
+		],
+		[
+			"rimnisse",
+			3,
+			2
+		],
+		[
+			"frostaand",
+			0,
+			-5
+		]
+	]).pack("Snømannen", 96, 92, 15, [
+		[
+			"yeti",
+			0,
+			0
+		],
+		[
+			"snoskytter",
+			4,
+			-5
+		],
+		[
+			"rimnisse",
+			-4,
+			1
+		]
+	]).pack("Murvakten", 82, 34, 14, [
+		[
+			"isvakt",
+			-2,
+			0
+		],
+		[
+			"isvakt",
+			2,
+			0
+		],
+		[
+			"runemor",
+			0,
+			-5
+		],
+		[
+			"frostaand",
+			5,
+			-4
+		]
+	]).one("jotunkong", 129, 32, 19).trap("bear_trap", 26, 106, true).trap("spikes", 81, 54).trap("spikes", 82, 54).trap("spikes", 83, 54).trap("trapdoor", 70, 90, true).trap("arrow_trap", 61, 66, false, 90).trap("bear_trap", 94, 30, true).prop("merke", 17, 124).prop("lykt", 34, 124).prop("tre", 16, 96).prop("tre", 42, 96).prop("merke", 16, 68).prop("krystall", 102, 66).prop("statue", 82, 98).prop("merke2", 70, 22).prop("statue", 82, 21).prop("fakkel", 116, 16).prop("fakkel", 142, 16).prop("fakkel", 116, 53).prop("fakkel", 142, 53).prop("kiste", 125, 68).done("frostborgen", "Frostborgen", "isen", [25, 132], [129, 67]),
+	new Plan().room("forrom", 116, 14, 22, 18).room("bakke", 96, 17, 20, 12, "E", 5, 8).room("kammer", 62, 10, 34, 34, void 0, void 0, 12).room("gang", 74, 44, 10, 14, void 0, void 0, 7).room("storsal", 54, 58, 50, 46, void 0, void 0, 14).room("trapp", 104, 74, 14, 12, "E", 4, 9).room("kammer", 118, 64, 24, 34, void 0, void 0, 11).room("trapp", 40, 74, 14, 14, "W", 5, 10).room("bossrom", 8, 58, 32, 48, void 0, void 0, 15).room("skattkammer", 16, 106, 16, 14).pack("Svennene", 80, 26, 14, [
+		[
+			"gloding",
+			-3,
+			0
+		],
+		[
+			"gloding",
+			3,
+			0
+		],
+		[
+			"gloding",
+			0,
+			-3
+		],
+		[
+			"gloding",
+			1,
+			3
+		],
+		[
+			"slaggvakt",
+			-1,
+			0
+		]
+	]).one("globille", 92, 38, 12).pack("Esselaget", 66, 70, 14, [
+		[
+			"smiprest",
+			0,
+			-2
+		],
+		[
+			"gloding",
+			-3,
+			1
+		],
+		[
+			"gloding",
+			3,
+			1
+		],
+		[
+			"flammeaand",
+			2,
+			-5
+		]
+	]).pack("Golemen", 90, 92, 15, [
+		[
+			"magmagolem",
+			0,
+			0
+		],
+		[
+			"glorskytter",
+			5,
+			2
+		],
+		[
+			"gloding",
+			-3,
+			2
+		]
+	]).pack("Støperiet", 130, 82, 14, [
+		[
+			"slaggvakt",
+			-2,
+			0
+		],
+		[
+			"slaggvakt",
+			2,
+			0
+		],
+		[
+			"smiprest",
+			0,
+			6
+		],
+		[
+			"flammeaand",
+			4,
+			-6
+		]
+	]).one("globille", 60, 96, 11).one("smimester", 24, 82, 19).trap("flamethrower", 76, 44, false, 0).trap("bear_trap", 78, 52, true).trap("powder_barrel", 72, 80).trap("powder_barrel", 98, 62).trap("spikes", 110, 78).trap("spikes", 110, 79).trap("spikes", 110, 80).trap("hamster_wheel", 48, 78).prop("lykt", 120, 18).prop("merke2", 134, 28).prop("merke", 78, 13).prop("merke2", 66, 38).prop("merke", 79, 100).prop("lykt", 58, 62).prop("lykt", 100, 100).prop("merke", 138, 81, 270).prop("krukke", 122, 94).prop("fakkel", 12, 62).prop("fakkel", 36, 62).prop("fakkel", 12, 102).prop("fakkel", 36, 102).prop("merke2", 24, 62).done("slaggsmia", "Slaggsmia", "slagg", [130, 23], [23, 115])
+];
 // src/core/dungeons.ts
 var DIFFICULTIES = [
 	"normal",
@@ -4106,67 +6865,28 @@ function weekKey$1(now = /* @__PURE__ */ new Date()) {
 	const week = Math.ceil(((d.getTime() - Date.UTC(year, 0, 1)) / 864e5 + 1) / 7);
 	return `${year}-W${String(week).padStart(2, "0")}`;
 }
+var place = (id, size, minLevel, blurb) => {
+	const plan = SAMPLES.find((s) => s.id === id);
+	return {
+		id,
+		name: plan.name,
+		blurb,
+		size,
+		minLevel,
+		plan
+	};
+};
+/** The nine, from the friendliest to the hottest. */
 var DUNGEONS = [
-	{
-		id: "snorrgruvene",
-		name: "Snørrgruvene",
-		kind: "dungeon",
-		blurb: "Klissete ganger der snørrklanen graver etter gull. Bra første tur.",
-		size: 4,
-		minLevel: 1,
-		personality: "snot",
-		seed: 1101
-	},
-	{
-		id: "pilhvelvet",
-		name: "Pilhvelvet",
-		kind: "dungeon",
-		blurb: "Skyttere på hver hylle. Hold deg i bevegelse og bruk skjold.",
-		size: 5,
-		minLevel: 4,
-		personality: "archers",
-		seed: 2202
-	},
-	{
-		id: "fellekjelleren",
-		name: "Fellekjelleren",
-		kind: "dungeon",
-		blurb: "Ingeniør Oops har bygget om kjelleren. Se hvor du tråkker.",
-		size: 6,
-		minLevel: 8,
-		personality: "trapper",
-		seed: 3303
-	},
-	{
-		id: "trollfestningen",
-		name: "Trollfestningen",
-		kind: "keep",
-		blurb: "En hel festning full av troll. Ta med en tank.",
-		size: 8,
-		minLevel: 12,
-		personality: "brutes",
-		seed: 4404
-	},
-	{
-		id: "askeborgen",
-		name: "Askeborgen",
-		kind: "keep",
-		blurb: "Ildheksas borg på toppen av vulkanen. Det blir varmt.",
-		size: 9,
-		minLevel: 18,
-		personality: "fire",
-		seed: 5505
-	},
-	{
-		id: "kongens-hvelv",
-		name: "Kongens hvelv",
-		kind: "keep",
-		blurb: "Den største skatten i riket. Bare for de modigste gruppene.",
-		size: 10,
-		minLevel: 25,
-		personality: "brutes",
-		seed: 6606
-	}
+	place("taakeskogen", 3, 1, "Trærne flytter på seg når du ikke ser. De minste har klubber. Bra første tur."),
+	place("klokketaarnet", 4, 1, "Munkene ringer inn til kamp. Følg trappene opp til klokka."),
+	place("kruttgangen", 4, 1, "Lunter, krutt og korte pauser. Billene er raskere enn deg."),
+	place("lysgrotta", 5, 1, "Alt som lyser her nede, er i live. Noe av det er sint."),
+	place("solkammeret", 6, 1, "Faraoen skulle hvile evig. Det var før du kom."),
+	place("druknedepalass", 7, 1, "Hoffet danser fortsatt, bare våtere. Pust med magen."),
+	place("askedypet", 8, 1, "Asken legger seg aldri helt til ro. Det gjør ikke de døde heller."),
+	place("frostborgen", 9, 1, "Jotunkongen samler på helter. Han har dem på rekke, i is."),
+	place("slaggsmia", 10, 1, "Smimesteren har ventet på noe å banke på. Ta med vann.")
 ];
 var dungeonById = (id) => DUNGEONS.find((d) => d.id === id);
 /** Record and server key: "dng:<id>:<difficulty>". */
@@ -4187,27 +6907,19 @@ function dungeonMonsterLevel(dungeon, d, heroLevel) {
 	return Math.max(1, Math.min(100, Math.max(dungeon.minLevel, heroLevel) + DIFFICULTY[d].levelBonus));
 }
 var castleCache = /* @__PURE__ */ new Map();
-/** The dungeon's castle at a difficulty: the same layout, with more elites the harder it gets. */
+/** The dungeon at a difficulty: the same halls, with more elites the harder it gets. */
 function dungeonCastle(dungeon, d) {
 	const key = `${dungeon.id}:${d}`;
 	const cached = castleCache.get(key);
 	if (cached) return structuredClone(cached);
-	const ai = generateAiCastle({
-		seed: dungeon.seed,
-		level: dungeon.size,
-		personality: dungeon.personality
-	});
-	const castle = structuredClone(ai.castle);
+	const castle = toCastle(dungeon.plan);
 	castle.id = `dungeon-${dungeon.id}`;
-	castle.name = dungeon.name;
-	castle.ownerId = null;
-	const share = DIFFICULTY[d].eliteShare;
-	if (share > 0) {
-		const rng = createRng(hashString(`${dungeon.id}:elites`));
-		for (const room of castle.rooms) for (const p of room.placements) {
-			if (p.kind !== "monster" || p.elite || p.id === "boss") continue;
-			if (rng.next() < share) p.elite = true;
-		}
+	delete castle.monsterLevel;
+	const share = DIFFICULTY[d].eliteShare / 3;
+	const rng = createRng(hashString(`${dungeon.id}:elites`));
+	for (const p of castle.layout.placements) {
+		if (p.kind !== "monster" || p.elite || MONSTERS[p.type].boss) continue;
+		if (rng.next() < share) p.elite = true;
 	}
 	castleCache.set(key, castle);
 	return structuredClone(castle);
@@ -17637,50 +20349,6 @@ var SPELLS = Object.fromEntries(Object.values(CLASS_KITS).flatMap((k) => k.spell
 function spellsAtLevel(classId, level) {
 	return CLASS_KITS[classId].spells.filter((s) => s.level > 0 && s.level <= level);
 }
-// src/core/combat/loadout.ts
-/** Multiplies every amount in a list of effects. */
-/**
-* Multiplies the damage numbers in a list of effects. `weapon` also scales
-* weapon strikes (talents do; levels don't, since the weapon itself grows).
-*/
-function scaleFx$1(list, mult, weapon = false) {
-	return list.map((fx) => {
-		switch (fx.k) {
-			case "strike": return {
-				...fx,
-				...weapon ? { weapon: fx.weapon * mult } : {},
-				...fx.flat ? { flat: fx.flat * mult } : {}
-			};
-			case "damage":
-			case "dot":
-			case "meteor": return {
-				...fx,
-				amount: fx.amount * mult
-			};
-			case "aoe": return {
-				...fx,
-				...fx.amount ? { amount: fx.amount * mult } : {},
-				...weapon && fx.weapon ? { weapon: fx.weapon * mult } : {}
-			};
-			case "missile": return {
-				...fx,
-				then: scaleFx$1(fx.then, mult, weapon)
-			};
-			case "summon": return {
-				...fx,
-				ally: {
-					...fx.ally,
-					damage: fx.ally.damage * mult,
-					...fx.ally.pulse?.damage ? { pulse: {
-						...fx.ally.pulse,
-						damage: fx.ally.pulse.damage * mult
-					} } : {}
-				}
-			};
-			default: return fx;
-		}
-	});
-}
 // src/core/hero/abilities.ts
 var ABILITY_SLOTS = {
 	skill: 3,
@@ -18188,147 +20856,6 @@ function rollDrops(seed, f, level) {
 	}
 	return items;
 }
-// src/core/mobs.ts
-var MOBS = {
-	novise: {
-		name: "Klokkenovise",
-		blurb: "Rask og ivrig nærkjemper. Farlig i flokk.",
-		type: "snotling",
-		faction: "solkloster"
-	},
-	klostervakt: {
-		name: "Klostervakt",
-		blurb: "Skjold foran: angrip bakfra.",
-		type: "shield_guard",
-		faction: "solkloster"
-	},
-	lysskytter: {
-		name: "Lysskytter",
-		blurb: "Skyter piler på lang avstand.",
-		type: "skeleton_archer",
-		faction: "solkloster"
-	},
-	korleder: {
-		name: "Korleder",
-		blurb: "Synger liv i de andre. Ta henne først.",
-		type: "shaman",
-		faction: "solkloster"
-	},
-	fakkelmunk: {
-		name: "Fakkelmunk",
-		blurb: "Kaster ild dit du står.",
-		type: "fire_imp",
-		faction: "solkloster"
-	},
-	klokkeloefter: {
-		name: "Klokkeløfter",
-		blurb: "Kjempe med klokkehammer. Treg, men hard.",
-		type: "troll",
-		faction: "solkloster"
-	},
-	abbed: {
-		name: "Abbed Malmklang",
-		blurb: "Boss: skjelv, storm og hammerslag.",
-		type: "troll_chieftain",
-		faction: "solkloster",
-		boss: true
-	},
-	hakkefant: {
-		name: "Hakkefant",
-		blurb: "Liten gruvearbeider med hakke. Kommer i flokk.",
-		type: "snotling",
-		faction: "gruve"
-	},
-	gruvevakt: {
-		name: "Gruvevakt",
-		blurb: "Bærer en vogndør som skjold.",
-		type: "shield_guard",
-		faction: "gruve"
-	},
-	boltskytter: {
-		name: "Boltskytter",
-		blurb: "Armbrøst på lang avstand.",
-		type: "skeleton_archer",
-		faction: "gruve"
-	},
-	lampekone: {
-		name: "Lampekone",
-		blurb: "Lyset hennes leger de andre.",
-		type: "shaman",
-		faction: "gruve"
-	},
-	kruttkaster: {
-		name: "Kruttkaster",
-		blurb: "Kaster krutt med kort lunte.",
-		type: "fire_imp",
-		faction: "gruve"
-	},
-	sprengbille: {
-		name: "Sprengbille",
-		blurb: "Raskere enn deg. Eksploderer.",
-		type: "bomb_beetle",
-		faction: "gruve"
-	},
-	malmknuser: {
-		name: "Malmknuser",
-		blurb: "Stein på skuldrene og null tålmodighet.",
-		type: "troll",
-		faction: "gruve"
-	},
-	storformann: {
-		name: "Storformann Knusk",
-		blurb: "Boss: roper på arbeiderne sine.",
-		type: "snot_king",
-		faction: "gruve",
-		boss: true
-	},
-	gravgast: {
-		name: "Gravgast",
-		blurb: "Krumbøyd og sulten. Kommer i flokk.",
-		type: "snotling",
-		faction: "krypt"
-	},
-	beinvakt: {
-		name: "Beinvakt",
-		blurb: "Skjelett med tårnskjold.",
-		type: "shield_guard",
-		faction: "krypt"
-	},
-	beinskytter: {
-		name: "Beinskytter",
-		blurb: "Skjelett med bue.",
-		type: "skeleton_archer",
-		faction: "krypt"
-	},
-	likprest: {
-		name: "Likprest",
-		blurb: "Lapper sammen de døde.",
-		type: "shaman",
-		faction: "krypt"
-	},
-	askeaand: {
-		name: "Askeånd",
-		blurb: "Svever og kaster kald ild.",
-		type: "fire_imp",
-		faction: "krypt"
-	},
-	likkoloss: {
-		name: "Likkoloss",
-		blurb: "Sydd sammen av flere. Slår deg overende.",
-		type: "troll",
-		faction: "krypt"
-	},
-	askedronning: {
-		name: "Askedronningen",
-		blurb: "Boss: ildregn, og borte når du kommer nær.",
-		type: "fire_witch",
-		faction: "krypt",
-		boss: true
-	}
-};
-var MOB_IDS = Object.keys(MOBS);
-/** Everyone in the catalogue, with the optional fields readable. */
-var mobDef = (id) => MOBS[id];
 // src/core/sim/heroLogic.ts
 function stepHero(sim, input, events) {
 	const h = sim.hero;
@@ -18746,7 +21273,7 @@ function stepMonsters(sim, events) {
 	for (const m of sim.monsters) {
 		if (m.mode === "dead") continue;
 		let target = sim.targetFor(m);
-		if ((m.elite || m.boss) && sim.heroes.length > 1 && sim.heroes[target]?.room !== m.homeRoom) {
+		if ((m.boss || m.elite && !sim.wow) && sim.heroes.length > 1 && sim.heroes[target]?.room !== m.homeRoom) {
 			const inside = sim.heroes.find((x) => !x.dead && x.room === m.homeRoom);
 			if (inside) target = m.targetHero = inside.id;
 		}
@@ -18778,7 +21305,7 @@ function stepMonster(sim, m, events) {
 		if (m.boss && !sim.wow && sim.heroInRoom(m.homeRoom) || !h.dead && dist <= range && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) sim.alert(m, events);
 		return;
 	}
-	const guarding = m.elite || m.boss;
+	const guarding = m.boss || m.elite && !sim.wow;
 	const nobodyHome = !sim.heroInRoom(m.homeRoom);
 	const away = guarding && nobodyHome && sim.tick - sim.heroLeftRoomTick(m.homeRoom) >= ticks(2);
 	if (guarding && nobodyHome && m.mode !== "windup" && m.mode !== "fuse" && m.chargeTicks === 0) {
@@ -19465,11 +21992,17 @@ var scaleAuto = (a) => ({
 	range: a.ranged ? Math.min(30, round(a.range * RANGE)) : WOW_DISTANCES.melee
 });
 function wowLoadout(lo) {
+	const close = !lo.auto.ranged && !lo.formAuto;
 	return {
 		...lo,
 		stats: {
 			...lo.stats,
-			speed: round(lo.stats.speed * SPEED)
+			speed: round(lo.stats.speed * SPEED),
+			...close ? {
+				maxHp: Math.round(lo.stats.maxHp * 1.22),
+				armor: Math.min(.7, lo.stats.armor + .17),
+				lifesteal: lo.stats.lifesteal + .025
+			} : {}
 		},
 		auto: scaleAuto(lo.auto),
 		...lo.formAuto ? { formAuto: Object.fromEntries(Object.entries(lo.formAuto).map(([k, a]) => [k, scaleAuto(a)])) } : {},
@@ -19614,7 +22147,7 @@ var table = null;
 function wowMonsters() {
 	table ??= Object.fromEntries(Object.entries(MONSTERS).map(([id, d]) => [id, {
 		...d,
-		maxHp: Math.round(d.maxHp * TOUGH.hp),
+		maxHp: Math.round(d.maxHp * TOUGH.hp * (d.boss ? 1.35 : 1)),
 		damage: Math.round(d.damage * TOUGH.damage),
 		speed: SPEEDS[id],
 		aggroRange: id === "mimic" ? 4 : d.boss ? 18 : 16,
@@ -19639,6 +22172,7 @@ var RaidSim = class {
 	/** Monster level and the health/damage factor it gives. */
 	monsterLevel;
 	dangerScale;
+	mercy;
 	/**
 	* Monsters are tougher for a group (WoW-style scaling): +80 % health per extra
 	* hero and +10 % damage, so five heroes don't just walk through a castle built for one.
@@ -19704,15 +22238,23 @@ var RaidSim = class {
 		this.defs = this.wow ? wowMonsters() : MONSTERS;
 		this.distances = this.wow ? WOW_DISTANCES : OLD_DISTANCES;
 		this.map = buildCastleMap(castle);
-		if (this.map.errors.length > 0) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(" ")}`);
+		if (this.map.errors.length > 0 && !options.peaceful) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(" ")}`);
 		this.seed = options.seed;
 		this.rng = createRng(options.seed);
-		this.targetTimeMs = castle.validation?.targetTimeMs ?? (castle.scale === "wow" ? 18e4 : 6e4);
+		this.targetTimeMs = castle.validation?.targetTimeMs ?? (castle.scale === "wow" ? 27e4 : 6e4);
 		const dungeonLimit = castle.difficulty ? castle.difficulty === "mythic" ? 600 : 900 : null;
 		this.timeLimitTicks = ticks(options.timeLimitSeconds ?? dungeonLimit ?? timeLimitSeconds(this.targetTimeMs, options.profile));
 		this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * .5));
 		this.monsterLevel = Math.max(1, Math.min(100, Math.round(options.monsterLevel ?? castle.monsterLevel ?? 1)));
 		this.dangerScale = levelScale(this.monsterLevel);
+		const grown = Math.min(1, (this.monsterLevel - 1) / 19);
+		this.mercy = !this.wow ? {
+			hp: 1,
+			damage: 1
+		} : {
+			hp: .85 + .3 * grown,
+			damage: .56 + .5 * grown
+		};
 		this.difficulty = options.difficulty ?? castle.difficulty ?? "normal";
 		this.affixes = new Set(options.affixes ?? castle.affixes ?? []);
 		const { width, height } = this.map;
@@ -19740,7 +22282,7 @@ var RaidSim = class {
 			const diff = DIFFICULTY[this.difficulty];
 			const affixHp = this.affixes.has("fortified") && !big ? 1.2 : this.affixes.has("tyrannical") && big ? 1.3 : 1;
 			const affixDmg = this.affixes.has("fortified") && !big ? 1.2 : this.affixes.has("tyrannical") && big ? 1.15 : 1;
-			const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale * diff.hp * affixHp;
+			const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale * diff.hp * affixHp * this.mercy.hp;
 			return {
 				id,
 				placementId,
@@ -19808,7 +22350,8 @@ var RaidSim = class {
 			}
 		}
 		const mrng = createRng(hashString(`merchant:${options.seed}`));
-		const rooms = castle.rooms.map((r, i) => ({
+		const L = castle.layout;
+		const rooms = L ? L.areas.map((_, i) => ({ i })).filter(({ i }) => i !== this.map.bossRoom && i !== this.roomAt(L.start.x + .5, L.start.y + .5) && !L.areas[i].rise) : castle.rooms.map((r, i) => ({
 			r,
 			i
 		})).filter((x) => x.r.template !== "entrance" && !isBossRoom(x.r.template));
@@ -19861,11 +22404,14 @@ var RaidSim = class {
 		stepStrikes(this, events);
 		if (this.affixes.has("volcanic")) this.volcanic(events);
 		const mer = this.merchant;
-		if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < 1.6 * 1.6)) {
+		if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < (this.wow ? 9 : 1.6 * 1.6))) {
 			mer.met = true;
 			events.push({ type: "merchantMet" });
 		}
-		for (const e of events) if (e.type === "chestOpened") this.chestsOpened++;
+		for (const e of events) if (e.type === "chestOpened") {
+			this.chestsOpened++;
+			this.withHero(e.hero ?? 0, () => gainHand(this));
+		}
 		this.checkEnd(events);
 		this.active = this.localHero;
 		return events;
@@ -19919,7 +22465,8 @@ var RaidSim = class {
 			potionCooldown: 0,
 			slowTicks: 0,
 			rootTicks: 0,
-			portalLock: 0
+			portalLock: 0,
+			run: newRun(start.x, start.y)
 		};
 	}
 	/** A walkable spot near (x, y), or the fallback. */
@@ -20072,6 +22619,7 @@ var RaidSim = class {
 		for (const h of this.heroes) {
 			const r = h.res;
 			parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(","), h.cast?.ticks ?? -1, h.target?.kind ?? "", h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+			parts.push(h.run.level, h.run.xp, h.run.waiting, h.run.hand?.join(",") ?? "", Object.entries(h.run.cards).join(";"));
 			parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(","), r.combo, r.shards);
 		}
 		for (const a of this.allies) parts.push(a.id, a.x, a.y, a.ticksLeft);
@@ -20108,7 +22656,7 @@ var RaidSim = class {
 	*/
 	moveMonster(m, dx, dy) {
 		const r = this.defs[m.type].radius;
-		if (!m.elite && !m.boss) {
+		if ((!m.elite || this.wow) && !m.boss) {
 			moveBody(this.grid, m, dx, dy, r);
 			return;
 		}
@@ -20218,11 +22766,12 @@ var RaidSim = class {
 	damageHero(amount, source, events) {
 		const h = this.hero;
 		if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
-		amount = Math.round(amount * this.dangerScale * (1 + .1 * (this.heroes.length - 1)) * DIFFICULTY[this.difficulty].damage);
+		amount = Math.round(amount * this.mercy.damage * this.dangerScale * (1 + .1 * (this.heroes.length - 1)) * DIFFICULTY[this.difficulty].damage);
 		const armor = this.heroArmor();
 		if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
 		h.lastHurtTick = this.tick;
 		onHeroHurt(this, amount, events);
+		if (source === "monster") thorns(this, events);
 		amount = Math.round(absorbDamage(this, amount, events));
 		if (amount <= 0) {
 			h.invulnerableTicks = ticks(this.distances.hurtGrace);
@@ -20274,6 +22823,7 @@ var RaidSim = class {
 	* Blasts ignore shields. Returns the damage dealt.
 	*/
 	damageMonster(m, amount, fromX, fromY, events, ignoreShield = false) {
+		if (m.boss && !this.bossPulled && this.wow && this.hero.room === this.map.bossRoom) this.pullBoss(events);
 		if (m.boss && !this.bossPulled && this.map.bossRoom >= 0) {
 			if (this.tick - this.notReadyTick >= ticks(1)) {
 				this.notReadyTick = this.tick;
@@ -20326,6 +22876,7 @@ var RaidSim = class {
 				});
 			}
 			if (m.boss && !this.sealed) events.push({ type: "vaultOpened" });
+			gainRunXp(this, m, events);
 			return dealt;
 		}
 		const enrageAt = b.kind === "boss" ? b.enrageAt : m.elite ? ELITE.enrageAt : 0;
@@ -20345,7 +22896,7 @@ var RaidSim = class {
 	}
 	/** Sum of a stat over active buffs (and the druid form). */
 	buffSum(key) {
-		let s = this.loadout.formMods?.[this.hero.form]?.[key] ?? 0;
+		let s = (this.loadout.formMods?.[this.hero.form]?.[key] ?? 0) + (this.hero.run.mods[key] ?? 0);
 		for (const b of this.hero.buffs) s += b.mods[key] ?? 0;
 		return s;
 	}
@@ -20446,7 +22997,7 @@ var RaidSim = class {
 			type: "crit",
 			id: m.id
 		});
-		const ls = this.loadout.stats.lifesteal;
+		const ls = this.loadout.stats.lifesteal + (this.hero.run.mods.lifesteal ?? 0);
 		const h = this.hero;
 		if (ls > 0 && dealt > 0 && !h.dead && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + dealt * ls);
 		return dealt;
@@ -20675,6 +23226,11 @@ var RaidSim = class {
 			if (deep) this.withHero(deep.id, () => this.pullBoss(events));
 		}
 		if (this.bossPulled && boss && this.heroes.every((h) => h.dead || h.room !== this.map.bossRoom)) {
+			if (this.wow && this.retries > 0 && (this.difficulty === "normal" || this.difficulty === "elite")) {
+				this.retries--;
+				this.resetBoss(boss, events);
+				return;
+			}
 			this.finish("lost", "wipe", events);
 			events.push({ type: "bossWipe" });
 			return;
@@ -20739,6 +23295,60 @@ var RaidSim = class {
 	}
 	/** Is the boss room's gate shut right now? */
 	gateShut = false;
+	/** How many times the boss may beat you before the raid is lost. */
+	retries = 2;
+	/** The fight starts over: gate up, boss rested, everyone back outside it. */
+	resetBoss(boss, events) {
+		this.openGate(events);
+		this.bossPulled = false;
+		Object.assign(boss, {
+			hp: boss.maxHp,
+			x: boss.spawnX,
+			y: boss.spawnY,
+			mode: "idle",
+			aware: false,
+			enraged: false,
+			pattern: -1,
+			chargeTicks: 0,
+			modeTicks: 0,
+			stunTicks: 0,
+			dots: []
+		});
+		for (const m of this.monsters) if (m.reserve === false && m.placementId.startsWith(`${boss.placementId}-minion-`) && m.mode !== "dead") {
+			m.mode = "dead";
+			m.hp = 0;
+			m.reserve = true;
+		}
+		const { width } = this.map, g = this.map.bossGate[Math.floor(this.map.bossGate.length / 2)];
+		if (g) {
+			let at = g.y * width + g.x;
+			const seen = /* @__PURE__ */ new Set([at]);
+			let edge = [at];
+			for (let k = 0; k < 6; k++) {
+				const next = [];
+				for (const i of edge) for (const j of [
+					i - 1,
+					i + 1,
+					i - width,
+					i + width
+				]) if (!seen.has(j) && this.grid.walk[j] === 1 && this.map.roomOf[j] !== this.map.bossRoom) {
+					seen.add(j);
+					next.push(j);
+				}
+				if (next.length === 0) break;
+				edge = next;
+				at = next[Math.floor(next.length / 2)];
+			}
+			for (const h of this.heroes) {
+				h.checkpointX = at % width + .5;
+				h.checkpointY = Math.floor(at / width) + .5;
+			}
+		}
+		events.push({
+			type: "bossRetry",
+			left: this.retries
+		});
+	}
 	pullBoss(events) {
 		const boss = this.boss;
 		if (!boss || this.bossPulled) return;
@@ -22744,11 +25354,11 @@ var DAILY = [
 			gold: 80,
 			materials: { snot: 4 }
 		},
-		text: "Rydd opp 15 snørrlinger."
+		text: "Rydd opp 15 av de små, i hvilken som helst dungeon."
 	},
 	{
 		id: "d_bones",
-		title: "Knokkelkvote",
+		title: "Kikkertsikte",
 		goal: {
 			kind: "kills",
 			monster: "skeleton_archer"
@@ -22758,11 +25368,11 @@ var DAILY = [
 			gold: 100,
 			materials: { bone: 4 }
 		},
-		text: "Pensjoner seks skjelettskyttere."
+		text: "Pensjoner seks skyttere."
 	},
 	{
 		id: "d_trolls",
-		title: "Trollfelling",
+		title: "Kjempefelling",
 		goal: {
 			kind: "kills",
 			monster: "troll"
@@ -22772,7 +25382,7 @@ var DAILY = [
 			gold: 120,
 			materials: { hair: 3 }
 		},
-		text: "Felle tre troll. De er store, men treige."
+		text: "Fell tre kjemper. De er store, men treige."
 	},
 	{
 		id: "d_boss",
@@ -22783,7 +25393,7 @@ var DAILY = [
 			gold: 150,
 			xp: 80
 		},
-		text: "Beseir to sluttbosser."
+		text: "Beseir to bosser."
 	},
 	{
 		id: "d_chests",
@@ -22831,14 +25441,14 @@ var DAILY = [
 	},
 	{
 		id: "d_ai",
-		title: "Adelsbesøk",
+		title: "Rundreise",
 		goal: { kind: "aiWins" },
 		target: 2,
 		reward: {
 			gold: 130,
 			xp: 60
 		},
-		text: "Vinn mot to av dagens AI-slott."
+		text: "Kom deg gjennom to av de ni dungeonene."
 	},
 	{
 		id: "d_gold",
@@ -22942,7 +25552,7 @@ var STORY = [
 	},
 	{
 		id: "s2",
-		title: "Et ordentlig slott",
+		title: "Et ordentlig gjemmested",
 		goal: { kind: "validate" },
 		target: 1,
 		reward: {
@@ -22950,8 +25560,8 @@ var STORY = [
 			xp: 120,
 			materials: { scrap: 4 }
 		},
-		text: "Den som vil bli rik, må ha et sted å gjemme pengene. Bygg et slott og klar det selv – det kalles validering. Kongen gjorde aldri det. Han har folk til sånt.",
-		done: "Et slott! Med feller! Kongens slott har bare en vaktmester som heter Ole."
+		text: "Den som vil bli rik, må ha et sted å gjemme pengene. Bygg din egen dungeon, og klar den selv. Kongen gjorde aldri det. Han har folk til sånt.",
+		done: "En hel dungeon! Med feller! Kongen har bare en vaktmester som heter Ole."
 	},
 	{
 		id: "s3",
@@ -22967,7 +25577,7 @@ var STORY = [
 	},
 	{
 		id: "s4",
-		title: "Trollhøvdingens skjegg",
+		title: "Skjelv i kjelleren",
 		goal: {
 			kind: "bossKills",
 			boss: "troll_chieftain"
@@ -22978,7 +25588,7 @@ var STORY = [
 			xp: 200,
 			weaponTier: 2
 		},
-		text: "Trollhøvdingen skylder Kongen penger. Kongen skylder meg penger. Hvis du beseirer høvdingen, kansellerer vi liksom hverandre ut. Matematikk!",
+		text: "Rotkongen, abbed Malmklang og jotunkong Hrim skylder Kongen penger. Kongen skylder meg penger. Slår du en av dem, kansellerer vi hverandre ut. Matematikk!",
 		done: "Her, et våpen fra Kongens våpenkammer. Han merker det ikke. Han teller bare gull, ikke sverd."
 	},
 	{
@@ -22999,7 +25609,7 @@ var STORY = [
 	},
 	{
 		id: "s6",
-		title: "Snørrkongens nese",
+		title: "De som roper på hjelp",
 		goal: {
 			kind: "bossKills",
 			boss: "snot_king"
@@ -23010,8 +25620,8 @@ var STORY = [
 			xp: 250,
 			materials: { crystal: 2 }
 		},
-		text: "Det finnes en annen konge – Snørrkongen. Han er ikke rikere enn Kongen, men han er klissete. Beseir ham, for moralen.",
-		done: "Æsj. Men godt gjort. Vask hendene før du tar i gullet."
+		text: "Storformann Knusk, Moder Morkel og Smimester Brannkjeft gjør ingenting selv. De roper på andre. Akkurat som Kongen. Beseir en av dem, for moralen.",
+		done: "Godt gjort. Vask hendene før du tar i gullet."
 	},
 	{
 		id: "s7",
@@ -23022,12 +25632,12 @@ var STORY = [
 			gold: 700,
 			xp: 300
 		},
-		text: "Ingen blir rik alene. Man blir rik av andre! Raid slottene til venner eller familie tre ganger. Det er tradisjon. Kongen kaller det skatt.",
+		text: "Ingen blir rik alene. Man blir rik av andre! Raid det familien har bygget, tre ganger. Det er tradisjon. Kongen kaller det skatt.",
 		done: "Hører jeg tenners gnissel fra vennene dine? Det er lyden av fremgang."
 	},
 	{
 		id: "s8",
-		title: "Ildheksas regnskap",
+		title: "Regnskapet som brant",
 		goal: {
 			kind: "bossKills",
 			boss: "fire_witch"
@@ -23038,7 +25648,7 @@ var STORY = [
 			xp: 400,
 			weaponTier: 3
 		},
-		text: "Ildheksa fører Kongens regnskap. Det brenner hver gang revisoren kommer. Beseir henne, så ser vi hva som egentlig står i bøkene.",
+		text: "Faraoen, Askedronningen og Tidevannsdronningen fører hver sin del av Kongens regnskap. Det brenner hver gang revisoren kommer. Beseir en av dem, så ser vi hva som står der.",
 		done: "Bøkene sier … Kongen har lånt penger av sin egen mor. Jeg visste det! Ta dette våpenet. Det var hans."
 	},
 	{

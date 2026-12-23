@@ -1,12 +1,17 @@
 // The quest board: Hubert's story, today's three and this week's two.
 
 import { useState } from 'react';
-import { goalText, rewardText, STORY, type ActiveQuest } from '../core/quests';
+import { goalText, rewardText, STORY, type ActiveQuest, type Goal } from '../core/quests';
 import { sfx } from '../game/sound';
 import { claimQuest, currentQuests, questProgress } from '../meta/quests';
 import type { Profile } from '../meta/store';
+import type { HomeTab } from './HomeScreen';
+import { Icon } from './icon';
+import { Bar, Note, Panel } from './parts';
 
-export function QuestScreen({ profile, onClose }: { profile: Profile; onClose: () => void }) {
+const SIGN: Partial<Record<Goal['kind'], string>> = { wins: 'raid', stars: 'stjerne', threeStars: '🌟', kills: 'mob', bossKills: 'boss', chests: 'lager', friendRaids: 'venner', aiWins: 'inngang', noDeathWins: '🛡️', mine: '⛏️', forge: '⚒️', validate: 'bygg', merchant: '🎒', level: 'helt', raidGold: '💰' };
+
+export function QuestScreen({ profile, onTab }: { profile: Profile; onTab: (t: HomeTab) => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [lastDone, setLastDone] = useState<string | null>(null);
   const quests = currentQuests(profile);
@@ -29,21 +34,19 @@ export function QuestScreen({ profile, onClose }: { profile: Profile; onClose: (
     const claimed = profile.quests.claimed.includes(q.key);
     return (
       <li className={`quest ${claimed ? 'claimed' : done ? 'done' : ''}`}>
+        <Icon sign={SIGN[q.def.goal.kind] ?? 'raid'} size={50} />
         <div>
           <b>{q.def.title}</b>
           <small>{goalText(q.def)}</small>
-          <div className="quest-bar">
-            <div className="quest-fill" style={{ width: `${Math.min(100, (p / q.def.target) * 100)}%` }} />
-            <span>
-              {Math.min(p, q.def.target)}/{q.def.target}
-            </span>
-          </div>
-          <small className="reward-text">🎁 {rewardText(q.def.reward)}</small>
+          <Bar value={p} max={q.def.target} text={`${Math.min(p, q.def.target)} / ${q.def.target}`} />
+          <small className="reward-text">
+            <Icon sign="🎁" bare size={20} /> {rewardText(q.def.reward)}
+          </small>
         </div>
         {claimed ? (
-          <span className="ok small">Hentet</span>
+          <Icon sign="ja" bare size={34} title="Hentet" />
         ) : (
-          <button className="go small" disabled={!done} onClick={() => claim(q)}>
+          <button className={`btn small ${done ? 'go-in' : ''}`} disabled={!done} onClick={() => claim(q)}>
             Hent
           </button>
         )}
@@ -52,59 +55,39 @@ export function QuestScreen({ profile, onClose }: { profile: Profile; onClose: (
   };
 
   return (
-    <div className="home hero-screen">
-      <header className="home-head">
-        <h1>Oppdrag</h1>
-        <div className="home-head-right">
-          <span className="chip wallet-chip">💰 {profile.gold}</span>
-          <button className="chip" onClick={onClose}>
-            ← Hjem
-          </button>
-        </div>
-      </header>
-      {message && (
-        <p className="check center" onClick={() => setMessage(null)}>
-          {message}
-        </p>
-      )}
-      <div className="home-grid">
-        <section className="panel wide hubert">
-          <div className="npc">🃏</div>
+    <div className="page-wide">
+      <Note text={message} onClose={() => setMessage(null)} />
+      <Panel title="Hubert, hoffnarren" side={<span className="dim">Kapittel {Math.min(chapter, STORY.length)} av {STORY.length}</span>}>
+        <div className="npc-row">
+          <Icon sign="narr" size={96} />
           <div>
-            <b>
-              Hubert, hoffnarren <small className="dim">· kapittel {Math.min(chapter, STORY.length)} av {STORY.length}</small>
-            </b>
             {lastDone && <p className="npc-line">«{lastDone}»</p>}
-            {story ? <p className="npc-line">«{story.def.text}»</p> : <p className="npc-line">«Du er rikere enn Kongen. Jeg har ikke flere planer. Jeg har faktisk aldri hatt en plan. Det gikk bra likevel!»</p>}
-            {story && (
-              <ul className="quest-list">
-                <Row q={story} />
-              </ul>
-            )}
+            <p className="npc-line">{story ? `«${story.def.text}»` : '«Du er rikere enn Kongen. Jeg har ikke flere planer. Jeg har faktisk aldri hatt en plan. Det gikk bra likevel!»'}</p>
           </div>
-        </section>
-        <section className="panel">
-          <h2>Dagens oppdrag</h2>
-          <p className="dim small">Nye hver dag. Alle får de samme.</p>
+        </div>
+        {story && (
           <ul className="quest-list">
-            {quests
-              .filter((q) => q.kind === 'daily')
-              .map((q) => (
-                <Row key={q.key} q={q} />
-              ))}
+            <Row q={story} />
           </ul>
-        </section>
-        <section className="panel">
-          <h2>Ukens oppdrag</h2>
-          <p className="dim small">Større oppgaver, større belønning. Nye hver mandag.</p>
-          <ul className="quest-list">
-            {quests
-              .filter((q) => q.kind === 'weekly')
-              .map((q) => (
-                <Row key={q.key} q={q} />
-              ))}
-          </ul>
-        </section>
+        )}
+        {story?.def.goal.kind === 'validate' && (
+          <button className="link" onClick={() => onTab('build')}>
+            Gå til byggeplassen
+          </button>
+        )}
+      </Panel>
+      <div className="home-grid">
+        {(['daily', 'weekly'] as const).map((kind) => (
+          <Panel key={kind} title={kind === 'daily' ? 'Dagens oppdrag' : 'Ukens oppdrag'} side={<span className="dim">{kind === 'daily' ? 'Nye hver dag' : 'Nye hver mandag'}</span>}>
+            <ul className="quest-list">
+              {quests
+                .filter((q) => q.kind === kind)
+                .map((q) => (
+                  <Row key={q.key} q={q} />
+                ))}
+            </ul>
+          </Panel>
+        ))}
       </div>
     </div>
   );

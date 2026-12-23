@@ -6,8 +6,10 @@ import { formatClock } from '../game/hud';
 import type { Profile } from '../meta/store';
 import { loadConfig, online, type Friend, type LogEntry } from '../net/online';
 import { PHRASES, REACTION_EMOJI } from '../net/phrases';
+import { LeaderboardPanel } from './HomePanels';
+import { Note, Stars } from './parts';
 
-export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: () => void }) {
+export function OnlineScreen({ profile }: { profile: Profile }) {
   const status = useSyncExternalStore(
     (l) => online.subscribe(l),
     () => online.status,
@@ -41,30 +43,22 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
   const connected = status.kind === 'on';
 
   return (
-    <div className="home">
-      <header className="home-head">
-        <h1>Venner</h1>
-        <div className="home-head-right">
-          <button className="chip" onClick={onClose}>
-            ← Hjem
-          </button>
-        </div>
-      </header>
-
+    <div className="page-wide">
+      <Note text={message} onClose={() => setMessage(null)} />
       <div className="home-grid">
+        <LeaderboardPanel profile={profile} />
         {!connected && (
-          <section className="panel wide">
+          <section className="panel">
             <h2>Koble til nettet</h2>
             <p className="dim">
-              For å raide venners slott trengs en server. Den som setter opp spillet lager et gratis Supabase-prosjekt (se docs/SUPABASE.md i kodelageret) og
-              limer inn adressen og den offentlige nøkkelen her. Alle i familien og vennegjengen bruker de samme to.
+              Vil dere spille fra hver deres enhet, trengs en server. Den som satte opp spillet, har en adresse og en nøkkel som limes inn her. Alle bruker de samme to.
             </p>
             <p className="pick-label">Prosjektadresse</p>
             <input className="text-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" />
             <p className="pick-label">Offentlig nøkkel (anon key)</p>
             <input className="text-input" value={key} onChange={(e) => setKey(e.target.value)} placeholder="eyJhbGciOi…" />
             <button
-              className="primary"
+              className="btn go-in"
               disabled={!url.trim() || !key.trim() || status.kind === 'connecting'}
               onClick={() => {
                 setMessage(null);
@@ -74,7 +68,7 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
               {status.kind === 'connecting' ? 'Kobler til …' : 'Koble til'}
             </button>
             {status.kind === 'error' && <p className="check bad">{status.message}</p>}
-            <p className="dim small">Uten nett kan du fortsatt spille AI-slott og slottene til andre spillere på denne enheten.</p>
+            <p className="dim">Uten nett kan du spille alle ni stedene, ta med følgesvenner og raide det de andre på denne enheten har bygget.</p>
           </section>
         )}
 
@@ -83,12 +77,12 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
             <section className="panel">
               <h2>Din vennekode</h2>
               <div className="friend-code">{profile.friendCode ?? '……'}</div>
-              <p className="dim small">Gi koden til noen du kjenner. Når en av dere legger den inn, kan dere raide hverandres slott.</p>
+              <p className="dim small">Gi koden til noen du kjenner. Når en av dere legger den inn, kan dere raide sammen og se hverandres kroner.</p>
               <p className="pick-label">Legg til en venn</p>
               <div className="row-input">
                 <input className="text-input" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABC123" />
                 <button
-                  className="go"
+                  className="btn small"
                   disabled={code.trim().length < 6}
                   onClick={() => {
                     setMessage(null);
@@ -105,13 +99,12 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
                   Legg til
                 </button>
               </div>
-              {message && <p className="check">{message}</p>}
             </section>
 
             <section className="panel">
               <h2>Vennene dine</h2>
               {friends.length === 0 && <p className="dim small">Ingen ennå.</p>}
-              <ul className="friend-list">
+              <ul className="plain-list">
                 {friends.map((f) => (
                   <li key={f.id}>
                     <b>{f.name}</b>
@@ -128,7 +121,7 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
               </ul>
             </section>
 
-            <section className="panel wide">
+            <section className="panel">
               <h2>Raidlogg</h2>
               {log.length === 0 && <p className="dim small">Ingen raid ennå. Raid en venn – eller vent på at noen raider deg.</p>}
               <ul className="raid-log">
@@ -145,11 +138,11 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
                             </>
                           ) : (
                             <>
-                              <b>{e.otherName}</b> raidet slottet ditt
+                              <b>{e.otherName}</b> raidet deg
                             </>
                           )}
                         </span>
-                        <span className="log-stars">{'★'.repeat(e.stars) + '☆'.repeat(3 - e.stars)}</span>
+                        <Stars n={e.stars} size={18} />
                         <span className="dim small">
                           {formatClock(e.timeMs)} · {new Date(e.at).toLocaleDateString('nb-NO', { day: 'numeric', month: 'short' })}
                         </span>
@@ -182,7 +175,7 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
               </ul>
             </section>
 
-            <section className="panel wide">
+            <section className="panel">
               <h2>Kontoen</h2>
               <p className="dim small">
                 {status.email
@@ -193,7 +186,7 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
                 <div className="row-input">
                   <input className="text-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="voksen@epost.no" />
                   <button
-                    className="go"
+                    className="btn small"
                     disabled={!email.includes('@')}
                     onClick={() =>
                       online.linkEmail(email).then(
@@ -207,9 +200,9 @@ export function OnlineScreen({ profile, onClose }: { profile: Profile; onClose: 
                 </div>
               )}
               <button
-                className="secondary"
+                className="btn dim"
                 onClick={() => {
-                  if (window.confirm('Koble fra nettet på denne enheten? Slottene og spillerne her blir liggende.')) void online.disconnect();
+                  if (window.confirm('Koble fra nettet på denne enheten? Spillerne her blir liggende.')) void online.disconnect();
                 }}
               >
                 Koble fra

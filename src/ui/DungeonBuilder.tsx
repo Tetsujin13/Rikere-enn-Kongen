@@ -12,6 +12,7 @@ import { DECOR, DECOR_IDS, PIECE_IDS, PIECES, TILESET_IDS, TILESETS, type DecorI
 import { MOB_IDS, mobDef, type MobId } from '../core/mobs';
 import { CLASS_IDS, type ClassId, type Rotation, type Side4, type TrapId } from '../core/types';
 import { portrait } from '../game/portraits';
+import { drawIcon, Icon } from './icon';
 import { painted, type PaintName } from '../game/textures';
 import { assets } from '../game/assets';
 
@@ -25,11 +26,12 @@ type Ref = { k: 'room' | 'mob' | 'trap' | 'decor'; id: string } | { k: 'start' |
 type Tab = 'rooms' | 'mobs' | 'traps' | 'decor';
 
 const TRAP_LIST: TrapId[] = ['spikes', 'bear_trap', 'arrow_trap', 'flamethrower', 'slime', 'powder_barrel', 'hamster_wheel', 'trapdoor', 'barricade', 'bonus_chest'];
-const TRAP_ICON: Record<string, string> = { spikes: '▲', bear_trap: '◎', arrow_trap: '➶', flamethrower: '🔥', slime: '💧', powder_barrel: '💣', hamster_wheel: '☸', trapdoor: '⬚', barricade: '▤', bonus_chest: '🎁' };
-const DECOR_ICON: Record<DecorId, string> = { kasser: '📦', toenner: '🛢', fakkel: '🔥', statue: '🗿', benk: '🪑', bord: '🍽', krystall: '💎', kiste: '⚰', bein: '🦴', teppe: '🟥' };
+/** Signs in the icon sheet. */
+const TRAP_SIGN: Record<string, string> = { spikes: '🪡', bear_trap: '🪤', arrow_trap: '➶', flamethrower: '🔥', slime: '🟢', powder_barrel: '💣', hamster_wheel: '☸', trapdoor: '⬚', barricade: '🧱', bonus_chest: '🎁' };
+const DECOR_SIGN: Record<DecorId, string> = { kasser: '📦', toenner: '🛢', fakkel: 'ild', lykt: '🕯', tre: '🌲', busk: '🌿', stein: '🪨', ruin: '🏛', merke: '🗼', merke2: '🔣', krukke: '🏺', vaapen: '⚔', statue: '🗿', benk: '🪑', bord: '🍽', krystall: '💎', kiste: '⚰', bein: '🦴', teppe: '🟥' };
 const GROUP_COLORS = ['#ff8a5c', '#5cc8ff', '#c58aff', '#ffd45c', '#7be08a', '#ff7ab8', '#8fa8ff', '#e0b080'];
-const FLOOR: Record<TilesetId, PaintName> = { solkloster: 'sol_floor', gruve: 'gruve_floor', krypt: 'krypt_floor' };
-const STAIR: Record<TilesetId, PaintName> = { solkloster: 'sol_stone', gruve: 'planks', krypt: 'krypt_stone' };
+const FLOOR: Record<TilesetId, PaintName> = { solkloster: 'sol_floor', gruve: 'gruve_floor', krypt: 'krypt_floor', grotte: 'grotte_floor', skog: 'skog_grass', pyramide: 'pyr_floor', hav: 'hav_floor', isen: 'is_floor', slagg: 'lava_floor' };
+const STAIR: Record<TilesetId, PaintName> = { solkloster: 'sol_stone', gruve: 'planks', krypt: 'krypt_stone', grotte: 'grotte_wall', skog: 'skog_rock', pyramide: 'pyr_stone', hav: 'hav_stone', isen: 'is_stone', slagg: 'lava_stone' };
 const PER = 5;
 
 export function emptyDungeon(): Dungeon {
@@ -59,13 +61,13 @@ function snap(r: DungeonRoom, others: DungeonRoom[]): DungeonRoom {
   return { ...r, x, y };
 }
 
-export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: Dungeon | null; onSave: (d: Dungeon) => void; onTest: (d: Dungeon, cls: ClassId) => void; onClose: () => void }) {
+export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: Dungeon | null; onSave: (d: Dungeon) => void; onTest: (d: Dungeon, cls: ClassId | null) => void; onClose: () => void }) {
   const [d, setD] = useState<Dungeon>(() => (initial ? (readDungeon(initial) ?? emptyDungeon()) : emptyDungeon()));
   const [tool, setTool] = useState<Tool>({ k: 'pick' });
   const [tab, setTab] = useState<Tab>('rooms');
   const [sel, setSel] = useState<Ref[]>([]);
   const [group, setGroup] = useState<string | null>(null);
-  const [cls, setCls] = useState<ClassId>('mage');
+  const [cls, setCls] = useState<ClassId | null>(null);
   const [saved, setSaved] = useState(!!initial);
   const [, redraw] = useState(0);
   const past = useRef<Dungeon[]>([]);
@@ -200,10 +202,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
     g.lineWidth = 2;
     for (const p of d.decor) {
       const s = v.z * (p.piece === 'teppe' ? 2.4 : 1.7);
-      g.font = `${s}px sans-serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(DECOR_ICON[p.piece], X(p.x + 0.5), Y(p.y + 0.5));
+      drawIcon(g, DECOR_SIGN[p.piece], X(p.x + 0.5), Y(p.y + 0.5), s * 1.25);
       if (isSel('decor', p.id)) ring(g, X(p.x + 0.5), Y(p.y + 0.5), v.z * 1.3);
     }
     for (const t of d.traps) {
@@ -215,11 +214,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
       g.fillRect(x - s, y - s, s * 2, s * 2);
       g.strokeRect(x - s, y - s, s * 2, s * 2);
       g.setLineDash([]);
-      g.fillStyle = '#ffe9d0';
-      g.font = `${s * 1.25}px sans-serif`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(TRAP_ICON[t.type] ?? '✖', x, y);
+      drawIcon(g, TRAP_SIGN[t.type] ?? '🪤', x, y, s * 1.9);
       if (t.type === 'arrow_trap' || t.type === 'flamethrower' || t.type === 'hamster_wheel') { const a = (t.rotation * Math.PI) / 180; g.beginPath(); g.moveTo(x + Math.cos(a) * s, y + Math.sin(a) * s); g.lineTo(x + Math.cos(a) * s * 2.6, y + Math.sin(a) * s * 2.6); g.stroke(); }
       g.globalAlpha = 1;
       if (isSel('trap', t.id)) ring(g, x, y, s * 1.7);
@@ -267,10 +262,10 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
       g.stroke();
       if (isSel('mob', m.id)) ring(g, x, y, r + 5);
     }
-    for (const [k, p, icon] of [['start', d.start, '🚪'], ['vault', d.vault, '💰']] as const) {
+    for (const [k, p, icon] of [['start', d.start, 'inngang'], ['vault', d.vault, 'lager']] as const) {
       const x = X(p.x + 0.5), y = Y(p.y + 0.5), r = Math.max(11, v.z * 1.8);
       g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = k === 'start' ? '#2f6a3a' : '#7a5a1c'; g.fill(); g.strokeStyle = '#fff3cf'; g.lineWidth = 2; g.stroke();
-      g.font = `${r * 1.15}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(icon, x, y + 1);
+      drawIcon(g, icon, x, y, r * 1.8);
       if (isSel(k, '')) ring(g, x, y, r + 5);
     }
     // Selected room: outline and handles.
@@ -496,21 +491,22 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
   return (
     <div className="db">
       <header className="db-top">
-        <button className="db-btn" onClick={leave}>← Ut</button>
+        <button className="db-btn" onClick={leave}>Ut</button>
         <input className="db-name" value={d.name} maxLength={40} aria-label="Navn på dungeonen" onChange={(e) => change((q) => ({ ...q, name: e.target.value }))} />
         <div className="db-seg">
           {TILESET_IDS.map((t) => (
             <button key={t} className={d.tileset === t ? 'on' : ''} title={TILESETS[t].blurb} onClick={() => change((q) => ({ ...q, tileset: t }))}>{TILESETS[t].name}</button>
           ))}
         </div>
-        <button className="db-btn" onClick={undo} disabled={past.current.length === 0} title="Angre (Ctrl+Z)">↶</button>
-        <button className="db-btn" onClick={redo} disabled={future.current.length === 0} title="Gjør om (Ctrl+Y)">↷</button>
+        <button className="db-btn" onClick={undo} disabled={past.current.length === 0} title="Ctrl+Z">Angre</button>
+        <button className="db-btn" onClick={redo} disabled={future.current.length === 0} title="Ctrl+Y">Gjør om</button>
         <span className={`db-state ${problems.length ? 'bad' : 'ok'}`}>{problems.length ? problems[0] : 'Klar til å spilles'}</span>
-        <select value={cls} onChange={(e) => setCls(e.target.value as ClassId)} aria-label="Klasse du prøver med">
-          {CLASS_IDS.map((c) => <option key={c} value={c}>{CLASSES[c].name}</option>)}
+        <select value={cls ?? ''} onChange={(e) => setCls((e.target.value || null) as ClassId | null)} aria-label="Klasse du prøver med">
+          <option value="">Min egen helt</option>
+          {CLASS_IDS.map((c) => <option key={c} value={c}>{CLASSES[c].name}, nivå 30</option>)}
         </select>
-        <button className="db-btn go" disabled={problems.length > 0} onClick={() => { save(); onTest(d, cls); }}>▶ Prøv</button>
-        <button className="db-btn save" onClick={save}>{saved ? 'Lagret ✓' : 'Lagre'}</button>
+        <button className="db-btn go" disabled={problems.length > 0} onClick={() => { save(); onTest(d, cls); }}>Spill den</button>
+        <button className="db-btn save" onClick={save}>{saved ? 'Lagret' : 'Lagre'}</button>
       </header>
 
       <aside className="db-left">
@@ -519,7 +515,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setTool({ k: 'pick' }); }}>{n}</button>
           ))}
         </div>
-        <button className={`db-item wide ${tool.k === 'pick' ? 'on' : ''}`} onClick={() => setTool({ k: 'pick' })}>🖐 Velg og flytt</button>
+        <button className={`db-item wide ${tool.k === 'pick' ? 'on' : ''}`} onClick={() => setTool({ k: 'pick' })}><Icon sign="🖐" size={34} /><b>Velg og flytt</b></button>
         <div className="db-list">
           {tab === 'rooms' && PIECE_IDS.map((p) => {
             const q = PIECES[p];
@@ -545,12 +541,12 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
           ))}
           {tab === 'traps' && TRAP_LIST.map((t) => (
             <button key={t} title={TRAPS[t].description} className={`db-item ${tool.k === 'trap' && tool.type === t ? 'on' : ''}`} onClick={() => setTool({ k: 'trap', type: t })}>
-              <span className="db-icon">{TRAP_ICON[t]}</span><b>{TRAPS[t].name}</b>
+              <span className="db-icon"><Icon sign={TRAP_SIGN[t] ?? '🪤'} size={42} /></span><b>{TRAPS[t].name}</b>
             </button>
           ))}
           {tab === 'decor' && DECOR_IDS.map((p) => (
             <button key={p} className={`db-item ${tool.k === 'decor' && tool.piece === p ? 'on' : ''}`} onClick={() => setTool({ k: 'decor', piece: p })}>
-              <span className="db-icon">{DECOR_ICON[p]}</span><b>{DECOR[p].name}</b>
+              <span className="db-icon"><Icon sign={DECOR_SIGN[p]} size={42} /></span><b>{DECOR[p].name}</b>
             </button>
           ))}
         </div>
@@ -579,7 +575,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
             </> : (
               <label className="db-check"><input type="checkbox" checked={rooms[0]!.pillars} onChange={(e) => setRooms((r) => ({ ...r, pillars: e.target.checked }))} /> Søylerekker</label>
             )}
-            <div className="db-row"><button className="db-btn" onClick={turn}>⟳ Snu (R)</button><button className="db-btn bad" onClick={remove}>Slett</button></div>
+            <div className="db-row"><button className="db-btn" onClick={turn}>Snu (R)</button><button className="db-btn bad" onClick={remove}>Slett</button></div>
           </section>
         )}
         {mobs.length > 0 && (
@@ -609,11 +605,11 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
             <h3>{TRAPS[traps[0]!.type].name}</h3>
             <p>{TRAPS[traps[0]!.type].description}</p>
             {!TRAPS[traps[0]!.type].blocks && <label className="db-check"><input type="checkbox" checked={traps.every((t) => t.hidden)} onChange={(e) => change((q) => ({ ...q, traps: q.traps.map((t) => (isSel('trap', t.id) ? { ...t, hidden: e.target.checked } : t)) }))} /> Skjult (synes først på nært hold)</label>}
-            <div className="db-row"><button className="db-btn" onClick={turn}>⟳ Snu (R)</button><button className="db-btn bad" onClick={remove}>Slett</button></div>
+            <div className="db-row"><button className="db-btn" onClick={turn}>Snu (R)</button><button className="db-btn bad" onClick={remove}>Slett</button></div>
           </section>
         )}
         {decor.length > 0 && (
-          <section><h3>{DECOR[decor[0]!.piece].name}</h3><div className="db-row"><button className="db-btn" onClick={turn}>⟳ Snu (R)</button><button className="db-btn bad" onClick={remove}>Slett</button></div></section>
+          <section><h3>{DECOR[decor[0]!.piece].name}</h3><div className="db-row"><button className="db-btn" onClick={turn}>Snu (R)</button><button className="db-btn bad" onClick={remove}>Slett</button></div></section>
         )}
 
         <section>
@@ -640,7 +636,7 @@ export function DungeonBuilder({ initial, onSave, onTest, onClose }: { initial: 
         <section>
           <h3>Regler</h3>
           {slider('Tidsgrense', Math.round(d.timeLimit / 60), 1, 30, 'min', (v) => change((q) => ({ ...q, timeLimit: v * 60 })))}
-          {slider('Fiendenes nivå', d.level, 1, 100, '', (v) => change((q) => ({ ...q, level: v })))}
+          {slider('Nivå når du øver med lånt helt', d.level, 1, 100, '', (v) => change((q) => ({ ...q, level: v })))}
           {problems.length > 0 && <ul className="db-problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         </section>
       </aside>

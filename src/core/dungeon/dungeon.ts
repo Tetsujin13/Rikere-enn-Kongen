@@ -7,7 +7,7 @@ import { areaGrid } from './height';
 import { MOBS, mobDef, type MobId } from '../mobs';
 import { TRAPS } from '../content';
 import type { Castle, CastleLayout, Rotation, Side4, TilePos, TrapId } from '../types';
-import { DECOR, PIECES, type DecorId, type PieceId, type TilesetId } from './tilesets';
+import { DECOR, PIECES, TILESET_IDS, type DecorId, type PieceId, type TilesetId } from './tilesets';
 
 export const DUNGEON_SIZE = 150;
 /** Rock kept round the edge. */
@@ -17,7 +17,7 @@ export const AGGRO_MAX = 30;
 export const AGGRO_DEFAULT = 14;
 export const MAX_MOBS = 90;
 export const MAX_TRAPS = 60;
-export const MAX_DECOR = 120;
+export const MAX_DECOR = 200;
 
 export interface DungeonRoom {
   id: string;
@@ -258,7 +258,7 @@ export function readDungeon(raw: unknown): Dungeon | null {
     schema: 1,
     id: str(o.id, newId('d')),
     name: str(o.name, 'Min dungeon'),
-    tileset: o.tileset === 'gruve' || o.tileset === 'krypt' ? o.tileset : 'solkloster',
+    tileset: TILESET_IDS.find((t) => t === o.tileset) ?? 'solkloster',
     level: int(o.level, 1, 100, 30),
     timeLimit: int(o.timeLimit, 60, 1800, 600),
     rooms: list<DungeonRoom>(o.rooms, 40).filter((r) => r.kind in PIECES).map((r, i) => {

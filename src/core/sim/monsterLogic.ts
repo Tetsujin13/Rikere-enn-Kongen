@@ -19,7 +19,7 @@ export function stepMonsters(sim: RaidSim, events: SimEvent[]): void {
     // Each monster acts against one hero: the one at the top of its threat table.
     let target = sim.targetFor(m);
     // Guards stay in their room: they fight whoever is in it.
-    if ((m.elite || m.boss) && sim.heroes.length > 1 && sim.heroes[target]?.room !== m.homeRoom) {
+    if ((m.boss || (m.elite && !sim.wow)) && sim.heroes.length > 1 && sim.heroes[target]?.room !== m.homeRoom) {
       const inside = sim.heroes.find((x) => !x.dead && x.room === m.homeRoom);
       if (inside) target = m.targetHero = inside.id;
     }
@@ -63,7 +63,8 @@ function stepMonster(sim: RaidSim, m: MonsterState, events: SimEvent[]): void {
   }
 
   // Elites and bosses guard their room: if the hero leaves it, they walk back to their post.
-  const guarding = m.elite || m.boss;
+  // In the big halls elites hunt you like everyone else; only the boss keeps to its room.
+  const guarding = m.boss || (m.elite && !sim.wow);
   // A short grace period: being knocked or dodging through the door doesn't reset the fight.
   const nobodyHome = !sim.heroInRoom(m.homeRoom);
   const away = guarding && nobodyHome && sim.tick - sim.heroLeftRoomTick(m.homeRoom) >= ticks(LEASH_GRACE_SECONDS);

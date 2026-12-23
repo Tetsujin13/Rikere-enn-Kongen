@@ -4,10 +4,13 @@
 
 import { useState } from 'react';
 import { CLASSES } from '../core/content';
-import { RARITY_COLORS, RARITY_NAMES, type Item } from '../core/hero/items';
-import { formatMod, STAT_NAMES, type StatKey } from '../core/hero/stats';
+import { RARITY_COLORS, type Item } from '../core/hero/items';
+import { STAT_NAMES, type StatKey } from '../core/hero/stats';
 import { masterworkChance, nodeEffects, WEAPON_EFFECTS } from '../core/hero/forgeQuality';
 import { ForgeCeremony } from './ForgeCeremony';
+import { MinePanel } from './HomePanels';
+import { Icon } from './icon';
+import { Gold, ItemBox, ItemName, MATERIAL_SIGN, Note, Panel, Tabs } from './parts';
 import { ABILITIES } from '../core/hero/abilities';
 import { CLASS_FORGE_TREE, FORGE_TREE_NAMES, FORGE_TREES } from '../core/hero/forgeTrees';
 import { heroLevel } from '../core/hero/hero';
@@ -28,44 +31,22 @@ import { sfx } from '../game/sound';
 import type { Profile } from '../meta/store';
 import { buyFromMerchant, buyFromShop, forge, merchantOffers, sell, todaysShop, upgradeSmithy } from '../meta/town';
 
-type Tab = 'smithy' | 'shop' | 'materials';
+type Tab = 'smithy' | 'shop' | 'mine' | 'materials';
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function TownScreen({ profile, onClose }: { profile: Profile; onClose: () => void }) {
+export function TownScreen({ profile }: { profile: Profile }) {
   const [tab, setTab] = useState<Tab>('smithy');
   const [message, setMessage] = useState<string | null>(null);
   return (
-    <div className="home hero-screen">
-      <header className="home-head">
-        <h1>Byen</h1>
-        <div className="home-head-right">
-          <span className="chip wallet-chip">💰 {profile.gold}</span>
-          <button className="chip" onClick={onClose}>
-            ← Hjem
-          </button>
-        </div>
-      </header>
-      <nav className="hero-tabs">
-        {(
-          [
-            ['smithy', `⚒️ Smia (nivå ${profile.smithyLevel})`],
-            ['shop', '🪙 Kjøpmannen'],
-            ['materials', '🧺 Materialer'],
-          ] as [Tab, string][]
-        ).map(([id, name]) => (
-          <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
-            {name}
-          </button>
-        ))}
-      </nav>
-      {message && (
-        <p className="check center" onClick={() => setMessage(null)}>
-          {message}
-        </p>
-      )}
+    <div className="page-wide">
+      <Panel className="page-head">
+        <Tabs value={tab} onChange={setTab} list={[['smithy', 'Smia', '⚒️'], ['shop', 'Kjøpmannen', '🎒'], ['mine', 'Gruva', '⛏️'], ['materials', 'Materialer', '🧺']]} />
+      </Panel>
+      <Note text={message} onClose={() => setMessage(null)} />
       {tab === 'smithy' && <SmithyTab profile={profile} say={setMessage} />}
       {tab === 'shop' && <ShopTab profile={profile} say={setMessage} />}
+      {tab === 'mine' && <MinePanel profile={profile} />}
       {tab === 'materials' && <MaterialsTab profile={profile} />}
     </div>
   );
@@ -91,46 +72,38 @@ function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null)
   const cx = (n: WeaponNode) => ((n.col - 0.5) / 3) * 100;
   const cy = (n: WeaponNode) => ((n.tier - 0.5) / 5) * 100;
   return (
-    <div>
-      <section className="panel trainer narrow">
-        <div className="npc">🧑‍🏭</div>
-        <div>
-          <p className="npc-line" onClick={() => setLine((line + 1) % SMITH_LINES.length)}>
-            {SMITH_LINES[line]}
-          </p>
-          <p className="dim small">
-            Tre grunnvåpen øverst smies fra bunnen av. Pilene viser hva hvert våpen kan smis om til; det gamle våpenet går med (startvåpenet beholder du). Tegninger trengs
-            fra trinn 3, og helten må ha nivå {TIER_HERO_LEVEL[2]}, {TIER_HERO_LEVEL[3]}, {TIER_HERO_LEVEL[4]} og {TIER_HERO_LEVEL[5]} for trinn 2–5.{' '}
-            {cost !== null && (
-              <button
-                className="go small"
-                disabled={profile.gold < cost}
-                onClick={() => {
-                  if (window.confirm(`Bygge ut smia til nivå ${profile.smithyLevel + 1} for ${cost} gull?`))
-                    upgradeSmithy(profile).then(
-                      () => {
-                        sfx.fanfare();
-                        say(`Smia er nå nivå ${profile.smithyLevel + 1}.`);
-                      },
-                      (e: unknown) => say(err(e)),
-                    );
-                }}
-              >
-                Bygg ut smia ({cost} 💰)
-              </button>
-            )}
-          </p>
-        </div>
-      </section>
-      <div className="class-tabs">
-        {Object.keys(FORGE_TREES).map((id) => (
-          <button key={id} className={treeId === id ? 'selected' : ''} onClick={() => setTreeId(id)}>
-            {FORGE_TREE_NAMES[id]}
+    <div className="smithy">
+      <Panel className="forge-tree" title={`Smia, nivå ${profile.smithyLevel}`} side={
+        cost !== null && (
+          <button
+            className="btn small"
+            disabled={profile.gold < cost}
+            onClick={() => {
+              if (window.confirm(`Bygge ut smia til nivå ${profile.smithyLevel + 1} for ${cost} gull?`))
+                upgradeSmithy(profile).then(
+                  () => {
+                    sfx.fanfare();
+                    say(`Smia er nå nivå ${profile.smithyLevel + 1}.`);
+                  },
+                  (e: unknown) => say(err(e)),
+                );
+            }}
+          >
+            Bygg ut <Gold n={cost} />
           </button>
-        ))}
-      </div>
-      {treeId === 'shield' && <p className="dim small center">Skjold bæres i venstre hånd av krigere, paladiner og sjamaner.</p>}
-      <div className="forge-layout">
+        )
+      }>
+        <button className="npc-row" onClick={() => setLine((line + 1) % SMITH_LINES.length)}>
+          <Icon sign="⚒️" size={58} />
+          <p className="npc-line">{SMITH_LINES[line]}</p>
+        </button>
+        <div className="seg wrap">
+          {Object.keys(FORGE_TREES).map((id) => (
+            <button key={id} className={treeId === id ? 'on' : ''} onClick={() => setTreeId(id)}>
+              {FORGE_TREE_NAMES[id]}
+            </button>
+          ))}
+        </div>
         <div className="forge-grid">
           <svg className="talent-arrows" viewBox="0 0 100 100" preserveAspectRatio="none">
             {tree.flatMap((n) =>
@@ -141,26 +114,29 @@ function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null)
             )}
           </svg>
           {tree.map((n) => (
-            <ForgeNode key={n.id} node={n} profile={profile} say={say} onFocus={setFocus} focused={focus?.id === n.id} />
+            <ForgeNode key={n.id} node={n} profile={profile} onFocus={setFocus} focused={(focus ?? tree[0])?.id === n.id} />
           ))}
         </div>
-        <ForgeDetails node={focus ?? tree[0] ?? null} profile={profile} say={say} />
-      </div>
+      </Panel>
+      <ForgeDetails node={focus ?? tree[0] ?? null} profile={profile} say={say} />
     </div>
   );
 }
 
-/** A box in the forge tree: name and whether you have it, know it or can make it. */
-function ForgeNode({ node, profile, onFocus, focused }: { node: WeaponNode; profile: Profile; say: (m: string | null) => void; onFocus: (n: WeaponNode) => void; focused: boolean }) {
+/** A box in the forge tree: the weapon, and whether you have it, know it or can make it. */
+function ForgeNode({ node, profile, onFocus, focused }: { node: WeaponNode; profile: Profile; onFocus: (n: WeaponNode) => void; focused: boolean }) {
   const owned = profile.hero.items.some((i) => i.base === node.id);
   const known = !node.plan || profile.plans.includes(node.id) || owned;
   const sources = profile.hero.items.filter((i) => node.from.includes(i.base));
   const why = forgeProblem(node, sources[0] ?? null, { gold: profile.gold, smithyLevel: profile.smithyLevel, materials: profile.materials, plans: profile.plans, level: heroLevel(profile.hero) });
   const state = owned ? 'owned' : !known ? 'unknown' : !why ? 'ready' : 'locked';
   return (
-    <button className={`forge-box ${state} t${node.tier} ${focused ? 'focused' : ''}`} style={{ gridColumn: node.col, gridRow: node.tier }} onMouseEnter={() => onFocus(node)} onClick={() => onFocus(node)}>
-      <b>{known ? node.name : '?'}</b>
-      <small>{owned ? 'Du har den' : !known ? 'Trenger tegning' : isStarterNode(node) ? 'Startvåpen' : !why ? 'Kan smies!' : `Trinn ${node.tier}`}</small>
+    <button className={`forge-box ${state} t${node.tier} ${focused ? 'focused' : ''}`} style={{ gridColumn: node.col, gridRow: node.tier }} onClick={() => onFocus(node)}>
+      <Icon sign={known ? (node.classId ? `arm-${node.classId}` : 'slot-offhand') : '📜'} size={42} />
+      <span>
+        <b>{known ? node.name : 'Ukjent'}</b>
+        <small>{owned ? 'Du har den' : !known ? 'Trenger tegning' : isStarterNode(node) ? 'Startvåpen' : !why ? 'Kan smies' : `Trinn ${node.tier}`}</small>
+      </span>
     </button>
   );
 }
@@ -178,15 +154,18 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
   if (!known) {
     return (
       <section className="panel forge-details">
-        <h3>Ukjent våpen</h3>
-        <p className="dim">Du trenger en tegning for å se hva dette er. Kjøpmannen selger noen, Gubben Gnom har dem billigere, og en sjelden gang finner du en i et raid.</p>
+        <h2>Ukjent våpen</h2>
+        <p>Du trenger en tegning for å se hva dette er. Kjøpmannen selger noen, Gubben Gnom har dem billigere, og en sjelden gang finner du en i et raid.</p>
         <small className="dim">Smies av {node.from.map((id) => (profile.plans.includes(id) || profile.hero.items.some((i) => i.base === id) || !WEAPON_NODES[id]?.plan ? WEAPON_NODES[id]?.name : '?')).join(' eller ')}</small>
       </section>
     );
   }
   return (
     <section className="panel forge-details">
-      <h3>{node.name}</h3>
+      <header className="panel-head">
+        <Icon sign={node.classId ? `arm-${node.classId}` : 'slot-offhand'} size={54} />
+        <h2>{node.name}</h2>
+      </header>
       <p className="dim small">
         Trinn {node.tier} · smie {TIER_SMITHY[node.tier]} · helt nivå {TIER_HERO_LEVEL[node.tier]}
         {node.plan ? ' · trenger tegning' : ''}
@@ -199,12 +178,30 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
       {node.from.length > 0 && <p className="small">Smies av: {node.from.map((id) => WEAPON_NODES[id]?.name).join(' eller ')}</p>}
       {!isStarterNode(node) && (
         <>
-          <p className="small">
-            {Object.entries(node.materials)
-              .map(([m, k]) => `${k} × ${MATERIALS[m]?.name} (har ${profile.materials[m] ?? 0})`)
-              .join(' · ')}
-            {node.gold > 0 && ` · ${node.gold} 💰`}
-          </p>
+          <ul className="needs">
+            {Object.entries(node.materials).map(([m, k]) => (
+              <li key={m} className={(profile.materials[m] ?? 0) >= k ? 'ok' : 'bad'}>
+                <Icon sign={MATERIAL_SIGN[m] ?? '🧺'} size={38} />
+                <span>
+                  {MATERIALS[m]?.name}
+                  <small>
+                    {profile.materials[m] ?? 0} av {k}
+                  </small>
+                </span>
+              </li>
+            ))}
+            {node.gold > 0 && (
+              <li className={profile.gold >= node.gold ? 'ok' : 'bad'}>
+                <Icon sign="🪙" size={38} />
+                <span>
+                  Gull
+                  <small>
+                    {profile.gold} av {node.gold}
+                  </small>
+                </span>
+              </li>
+            )}
+          </ul>
           {sources.length > 1 && (
             <select value={source?.uid} onChange={(e) => setFrom(e.target.value)}>
               {sources.map((s) => (
@@ -215,7 +212,7 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
             </select>
           )}
           <button
-            className="go"
+            className="btn go-in"
             disabled={!!why}
             onClick={() => {
               if (source && !source.uid.startsWith('w-') && !window.confirm(`Smi ${source.name} om til ${node.name}? Det gamle våpenet går med.`)) return;
@@ -231,18 +228,18 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
           >
             Smi
           </button>
-          {why && <small className="dim"> {why}</small>}
+          {why && <p className="dim">{why}</p>}
         </>
       )}
-      {owned.length > 0 && <p className="ok small">Du har {owned.length}.</p>}
+      {owned.length > 0 && <p className="ok">Du har {owned.length}.</p>}
       {node.tier >= 3 && (
         <p className="small forge-fx">
           {nodeEffects(node).map((id) => (
             <span key={id}>
-              {WEAPON_EFFECTS[id]?.icon} {WEAPON_EFFECTS[id]?.name}{' '}
+              <Icon sign={WEAPON_EFFECTS[id]?.icon ?? '✨'} bare size={22} /> {WEAPON_EFFECTS[id]?.name}{' '}
             </span>
           ))}
-          · smidde våpen er 20 % sterkere enn funnede, og {Math.round(masterworkChance(profile.smithyLevel) * 100)} % blir mesterverk her
+          <br />Smidde våpen er 20 % sterkere enn funnede. {Math.round(masterworkChance(profile.smithyLevel) * 100)} % av dem blir mesterverk her.
         </p>
       )}
       {ceremony && <ForgeCeremony item={ceremony.item} before={ceremony.before} onClose={() => setCeremony(null)} />}
@@ -253,56 +250,57 @@ function ForgeDetails({ node, profile, say }: { node: WeaponNode | null; profile
 // ------------------------------------------------------------------ shop
 
 function OfferView({ offer, profile, onBuy, bought }: { offer: Offer; profile: Profile; onBuy: () => void; bought?: boolean }) {
+  const node = offer.plan ? WEAPON_NODES[offer.plan] : undefined;
   return (
     <li>
+      {offer.kind === 'weapon' && offer.item ? <ItemBox item={offer.item} /> : <span className="item-box q-uncommon"><Icon sign={offer.kind === 'plan' ? '📜' : (MATERIAL_SIGN[offer.material?.id ?? ''] ?? '🧺')} size={42} /></span>}
       <div>
         {offer.kind === 'weapon' && offer.item && (
           <>
-            <span style={{ color: RARITY_COLORS[offer.item.rarity] }}>{offer.item.name}</span>
-            <small className="item-details">
-              {RARITY_NAMES[offer.item.rarity]} {CLASSES[toClassId(offer.item.classId)].name.toLowerCase()}våpen · nivå {offer.item.level}
-              {Object.entries(offer.item.mods).map(([k, v]) => (
-                <span key={k}> · {formatMod(k as StatKey, v as number)}</span>
-              ))}
+            <ItemName item={offer.item} />
+            <small className="dim">
+              {CLASSES[toClassId(offer.item.classId)].name}, nivå {offer.item.level}
             </small>
           </>
         )}
-        {offer.kind === 'plan' && offer.plan && (
+        {node && (
           <>
-            <b>Tegning: {WEAPON_NODES[offer.plan]?.name}</b>
-            <small className="item-details">
-              {WEAPON_NODES[offer.plan]!.classId ? CLASSES[WEAPON_NODES[offer.plan]!.classId!].name : 'Skjold'}, trinn {WEAPON_NODES[offer.plan]?.tier}
-              {profile.plans.includes(offer.plan) ? ' · du har den allerede' : ''}
+            <b>Tegning: {node.name}</b>
+            <small className="dim">
+              {node.classId ? CLASSES[node.classId].name : 'Skjold'}, trinn {node.tier}
+              {offer.plan && profile.plans.includes(offer.plan) ? ' · du har den allerede' : ''}
             </small>
           </>
         )}
         {offer.kind === 'material' && offer.material && (
-          <b>
-            {offer.material.count} × {MATERIALS[offer.material.id]?.name}
-          </b>
+          <>
+            <b>{MATERIALS[offer.material.id]?.name}</b>
+            <small className="dim">{offer.material.count} stykker</small>
+          </>
         )}
       </div>
       {bought ? (
-        <span className="ok small">Kjøpt</span>
+        <span className="ok">Kjøpt</span>
       ) : (
-        <button className="go small" disabled={profile.gold < offer.price} onClick={onBuy}>
-          {offer.price} 💰
+        <button className="btn small" disabled={profile.gold < offer.price} onClick={onBuy}>
+          <Gold n={offer.price} />
         </button>
       )}
     </li>
   );
 }
 
-
 function ShopTab({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
   const { day, offers } = todaysShop(profile);
   const sellable = profile.hero.items.filter((i) => !i.uid.startsWith('w-') && !profile.hero.specs.some((s) => Object.values(s.equipment).includes(i.uid)));
   return (
     <div className="home-grid">
-      <section className="panel">
-        <h2>Kjøpmannen</h2>
-        <p className="npc-line">«Sjeldne varer til sjeldne priser! Nye varer hver morgen. Ingen pruting – jeg har ikke tid, jeg teller penger.»</p>
-        <ul className="item-list">
+      <Panel title="Kjøpmannen">
+        <div className="npc-row">
+          <Icon sign="🎒" size={58} />
+          <p className="npc-line">«Sjeldne varer til sjeldne priser! Nye varer hver morgen. Ingen pruting. Jeg har ikke tid, jeg teller penger.»</p>
+        </div>
+        <ul className="offers">
           {offers.map((o) => (
             <OfferView
               key={o.id}
@@ -321,33 +319,33 @@ function ShopTab({ profile, say }: { profile: Profile; say: (m: string | null) =
             />
           ))}
         </ul>
-      </section>
-      <section className="panel">
-        <h2>Selg</h2>
-        <p className="dim small">Kjøpmannen kjøper det du ikke bruker. Ta av ting først.</p>
-        <ul className="item-list">
+      </Panel>
+      <Panel title="Selg">
+        <p className="dim">Trykk på en ting for å selge den. Det du har på deg, vises ikke her.</p>
+        <div className="bag-grid">
           {sellable.map((it: Item) => (
-            <li key={it.uid}>
-              <span style={{ color: RARITY_COLORS[it.rarity] }}>{it.name}</span>
-              <button
-                className="go small"
-                onClick={() =>
-                  sell(profile, it.uid).then(
-                    (v) => {
-                      sfx.coin();
-                      say(`Solgt for ${v} gull.`);
-                    },
-                    (e: unknown) => say(err(e)),
-                  )
-                }
-              >
-                +{sellValue(it)} 💰
-              </button>
-            </li>
+            <ItemBox
+              key={it.uid}
+              item={it}
+              onClick={() => {
+                if (!window.confirm(`Selge ${it.name} for ${sellValue(it)} gull?`)) return;
+                sell(profile, it.uid).then(
+                  (v) => {
+                    sfx.coin();
+                    say(`Solgt for ${v} gull.`);
+                  },
+                  (e: unknown) => say(err(e)),
+                );
+              }}
+            >
+              <span className="price">{sellValue(it)}</span>
+            </ItemBox>
           ))}
-          {sellable.length === 0 && <li className="dim small">Ingenting å selge.</li>}
-        </ul>
-      </section>
+          {Array.from({ length: Math.max(0, 24 - sellable.length) }, (_, i) => (
+            <span key={i} className="item-box hole" />
+          ))}
+        </div>
+      </Panel>
     </div>
   );
 }
@@ -355,23 +353,38 @@ function ShopTab({ profile, say }: { profile: Profile; say: (m: string | null) =
 function MaterialsTab({ profile }: { profile: Profile }) {
   return (
     <div className="home-grid">
-      <section className="panel wide">
-        <h2>Materialer</h2>
-        <ul className="item-list">
+      <Panel title="Materialer">
+        <ul className="needs grid">
           {Object.values(MATERIALS).map((m) => (
-            <li key={m.id}>
-              <div>
-                <span style={{ color: RARITY_COLORS[m.rarity] }}>{m.name}</span>
-                <small className="item-details">{m.description}</small>
-              </div>
-              <b>{profile.materials[m.id] ?? 0}</b>
+            <li key={m.id} className={(profile.materials[m.id] ?? 0) > 0 ? '' : 'none'}>
+              <Icon sign={MATERIAL_SIGN[m.id] ?? '🧺'} size={46} />
+              <span>
+                <b style={{ color: RARITY_COLORS[m.rarity] }}>
+                  {m.name} × {profile.materials[m.id] ?? 0}
+                </b>
+                <small>{m.description}</small>
+              </span>
             </li>
           ))}
         </ul>
-        <p className="dim small">Monstre slipper materialer: snørrlinger snørr, troll hår, bosser noe helt spesielt.</p>
-        <h2>Tegninger</h2>
-        <p>{profile.plans.length === 0 ? <span className="dim">Ingen ennå.</span> : profile.plans.map((id) => WEAPON_NODES[id]?.name).join(', ')}</p>
-      </section>
+      </Panel>
+      <Panel title="Tegninger">
+        {profile.plans.length === 0 ? (
+          <p className="lead">Ingen ennå. Kjøpmannen og Gubben Gnom selger dem, og en sjelden gang ligger det en i et skattkammer.</p>
+        ) : (
+          <ul className="needs">
+            {profile.plans.map((id) => (
+              <li key={id}>
+                <Icon sign="📜" size={38} />
+                <span>
+                  {WEAPON_NODES[id]?.name}
+                  <small>Trinn {WEAPON_NODES[id]?.tier}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
     </div>
   );
 }
@@ -384,10 +397,13 @@ export function MerchantPanel({ profile, seed, raidId }: { profile: Profile; see
   const [message, setMessage] = useState<string | null>(null);
   return (
     <div className="merchant">
-      <p>
-        <b>🎒 Gubben Gnom:</b> «Psst! Fine varer, lave priser, ingen spørsmål.»
-      </p>
-      <ul className="item-list">
+      <div className="npc-row">
+        <Icon sign="🎒" size={50} />
+        <p className="npc-line">
+          <b>Gubben Gnom:</b> «Psst! Fine varer, lave priser, ingen spørsmål.»
+        </p>
+      </div>
+      <ul className="offers">
         {offers.map((o) => (
           <OfferView
             key={o.id}
@@ -406,7 +422,7 @@ export function MerchantPanel({ profile, seed, raidId }: { profile: Profile; see
           />
         ))}
       </ul>
-      {message && <p className="check bad">{message}</p>}
+      {message && <p className="bad">{message}</p>}
     </div>
   );
 }

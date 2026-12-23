@@ -75,9 +75,11 @@ const scaleRange = (r: BarSpell['range']): BarSpell['range'] => (typeof r === 'n
 const scaleAuto = (a: CombatLoadout['auto']): CombatLoadout['auto'] => ({ ...a, range: a.ranged ? Math.min(30, round(a.range * RANGE)) : WOW_DISTANCES.melee });
 
 export function wowLoadout(lo: CombatLoadout): CombatLoadout {
+  // Whoever has to stand in the middle of the pack is built for it.
+  const close = !lo.auto.ranged && !lo.formAuto;
   return {
     ...lo,
-    stats: { ...lo.stats, speed: round(lo.stats.speed * SPEED) },
+    stats: { ...lo.stats, speed: round(lo.stats.speed * SPEED), ...(close ? { maxHp: Math.round(lo.stats.maxHp * 1.22), armor: Math.min(0.7, lo.stats.armor + 0.17), lifesteal: lo.stats.lifesteal + 0.025 } : {}) },
     auto: scaleAuto(lo.auto),
     ...(lo.formAuto ? { formAuto: Object.fromEntries(Object.entries(lo.formAuto).map(([k, a]) => [k, scaleAuto(a!)])) } : {}),
     bar: lo.bar.map((s) => ({ ...s, range: scaleRange(s.range), effects: s.effects.map(scaleFx) })),
@@ -157,7 +159,7 @@ let table: Record<MonsterId, MonsterDef> | null = null;
 /** Every monster with WoW distances and speeds. */
 export function wowMonsters(): Record<MonsterId, MonsterDef> {
   table ??= Object.fromEntries(
-    (Object.entries(MONSTERS) as [MonsterId, MonsterDef][]).map(([id, d]) => [id, { ...d, maxHp: Math.round(d.maxHp * TOUGH.hp), damage: Math.round(d.damage * TOUGH.damage), speed: SPEEDS[id], aggroRange: id === 'mimic' ? 4 : d.boss ? 18 : 16, callRange: id === 'mimic' ? 0 : 8, behaviour: scaleBehaviour(d.behaviour) }]),
+    (Object.entries(MONSTERS) as [MonsterId, MonsterDef][]).map(([id, d]) => [id, { ...d, maxHp: Math.round(d.maxHp * TOUGH.hp * (d.boss ? 1.35 : 1)), damage: Math.round(d.damage * TOUGH.damage), speed: SPEEDS[id], aggroRange: id === 'mimic' ? 4 : d.boss ? 18 : 16, callRange: id === 'mimic' ? 0 : 8, behaviour: scaleBehaviour(d.behaviour) }]),
   ) as Record<MonsterId, MonsterDef>;
   return table;
 }

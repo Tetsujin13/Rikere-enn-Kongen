@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aiKey } from '../src/core/ai/generator';
 import { starterCastle } from '../src/core/building';
 import { Bot } from '../src/core/bot';
+import { KiteBot } from '../src/core/kiteBot';
 import { encodeInputs, decodeInputs, type TickInput } from '../src/core/sim/input';
 import { RaidSim } from '../src/core/sim/raidSim';
 import { TICK_RATE } from '../src/core/rules';
@@ -189,7 +190,7 @@ function setup() {
 /** Plays like a client: the bot drives the sim, inputs are recorded. */
 function play(castle: RaidSim['castle'], seed: number, profile: 'junior' | 'standard', classId: 'warrior' | 'hunter' | 'shaman' | 'mage', timeLimitSeconds?: number, loadouts?: Loadout[]) {
   const sim = new RaidSim(castle, { seed, profile, classId, ...(timeLimitSeconds ? { timeLimitSeconds } : {}), ...(loadouts ? { loadouts } : {}) });
-  const bot = new Bot(sim);
+  const bot = sim.wow ? new KiteBot(sim) : new Bot(sim);
   const inputs: TickInput[] = [];
   while (sim.status === 'running') {
     const i = bot.input();
@@ -505,10 +506,10 @@ describe('group raids', () => {
 describe('dungeons on the server', () => {
   it('opens Elite only after Normal is cleared, and pays more for it', async () => {
     const db = setup();
-    await expect(startRaid(db, 'acc1', { playerId: 'anna', dungeon: { id: 'snorrgruvene', difficulty: 'elite' } }, db.clock, () => 1)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(startRaid(db, 'acc1', { playerId: 'anna', dungeon: { id: 'taakeskogen', difficulty: 'elite' } }, db.clock, () => 1)).rejects.toMatchObject({ code: 'forbidden' });
     const paid: number[] = [];
     for (const difficulty of ['normal', 'elite'] as const) {
-      const t = await startRaid(db, 'acc1', { playerId: 'anna', dungeon: { id: 'snorrgruvene', difficulty } }, db.clock, () => 21);
+      const t = await startRaid(db, 'acc1', { playerId: 'anna', dungeon: { id: 'taakeskogen', difficulty } }, db.clock, () => 21);
       expect(t.castle.difficulty).toBe(difficulty);
       const { sim, inputs } = play(t.castle, t.seed, 'standard', 'warrior');
       expect(sim.status).toBe('won');

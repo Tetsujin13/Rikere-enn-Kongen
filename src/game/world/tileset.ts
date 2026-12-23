@@ -7,34 +7,13 @@ import { Tile, type CastleMap } from '../../core/castleMap';
 import { areaGrid, areaHeight } from '../../core/dungeon/height';
 import type { TilesetId } from '../../core/dungeon/tilesets';
 import type { CastleLayout } from '../../core/types';
-import { bones, brazier, candles, chandelier, crystals, decorate, mushrooms, rubble, sconce } from './props';
-import { chunk, hash, Kit, lathe, put, rock, wobble, type Surface } from './kit';
+import { candles, chandelier, decorate, sconce } from './props';
+import { caustics, chunk, hash, Kit, lathe, put, soften, wobble, worldTime, type Surface } from './kit';
+import { EDGES, LIGHT, LITTER, LOOKS, type Look, type Prop } from './looks';
+import { airOf, cliffs, coves, forest, hinterland, poolSurface, skyBall } from './nature';
+import { grass, Scenery, type LightAt } from './scenery';
 
 type Area = CastleLayout['areas'][number];
-
-interface Look {
-  wall: Surface;
-  trim: Surface;
-  /** Dressed stone without joints. */
-  stone: Surface;
-  floor: Surface;
-  roof: Surface;
-  wallPer: number;
-  floorPer: number;
-  fog: number;
-  near: number;
-  far: number;
-  sky: number;
-  bounce: number;
-  hemi: number;
-  sun: number;
-  sunPower: number;
-}
-const LOOKS: Record<TilesetId, Look> = {
-  solkloster: { wall: 'sol_wall', trim: 'sol_trim', stone: 'sol_stone', floor: 'sol_floor', roof: 'sol_vault', wallPer: 5, floorPer: 5, fog: 0x4a4258, near: 30, far: 150, sky: 0xc4cdea, bounce: 0xa08a78, hemi: 1.45, sun: 0xffe2b8, sunPower: 1.1 },
-  gruve: { wall: 'gruve_wall', trim: 'planks', stone: 'planks', floor: 'gruve_floor', roof: 'gruve_wall', wallPer: 7, floorPer: 6, fog: 0x3a3040, near: 22, far: 120, sky: 0x9aa8dc, bounce: 0x8a6c5c, hemi: 2.1, sun: 0xffcf9a, sunPower: 1.0 },
-  krypt: { wall: 'krypt_wall', trim: 'krypt_trim', stone: 'krypt_stone', floor: 'krypt_floor', roof: 'krypt_vault', wallPer: 5, floorPer: 5, fog: 0x24323e, near: 20, far: 110, sky: 0x8fa8d8, bounce: 0x6a7484, hemi: 1.95, sun: 0xd8dcff, sunPower: 0.9 },
-};
 
 export interface LevelMood {
   fog: number;
@@ -62,17 +41,20 @@ interface Run {
 export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group {
   const set = layout.look ?? 'solkloster';
   const look = LOOKS[set];
-  const k = new Kit();
+  const k = new Kit(), sc = new Scenery();
   const W = map.width, H = map.height;
   const own = areaGrid(layout, W, H);
   const areas = layout.areas;
   const at = (x: number, z: number) => (x < 0 || z < 0 || x >= W || z >= H ? -1 : own[z * W + x]!);
+  /** The floor and the coves beside it: walls and roofs stand round both. */
+  const cove = coves(own, W, H, areas, look);
+  const wide = (x: number, z: number) => { const i = at(x, z); return i >= 0 || x < 0 || z < 0 || x >= W || z >= H ? i : cove[z * W + x]!; };
   const ground = (x: number, z: number) => {
     const i = at(Math.floor(x), Math.floor(z));
     return i < 0 ? 0 : areaHeight(areas[i]!, x, z);
   };
   const isPillar = (x: number, z: number) => map.tiles[z * W + x] === Tile.Pillar;
-  const solid = (x: number, z: number) => at(x, z) < 0 || isPillar(x, z);
+  const solid = (x: number, z: number) => wide(x, z) < 0 || isPillar(x, z);
 
   // Metres to the nearest wall or pillar, for the dark in the corners.
   const toWall = (x: number, z: number) => {
@@ -102,11 +84,12 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     return n / (a.w * a.h);
   });
   /** How each room is roofed. */
-  type Roof = { kind: 'flat' | 'vault' | 'nave' | 'cave'; along: 'x' | 'z'; spring: number; inset: number };
+  type Roof = { kind: 'flat' | 'vault' | 'nave' | 'cave' | 'open'; along: 'x' | 'z'; spring: number; inset: number };
   const roofs: Roof[] = areas.map((a, i) => {
     const along = a.h >= a.w ? 'z' : 'x';
     const short = Math.min(a.w, a.h), c = a.ceiling ?? 5;
-    if (set === 'gruve') return { kind: 'cave', along, spring: c, inset: 0 };
+    if (look.style === 'open') return { kind: 'open', along, spring: c, inset: 0 };
+    if (look.style === 'cave') return { kind: 'cave', along, spring: c, inset: 0 };
     if (a.rise || covered[i]! < 0.999) return { kind: 'flat', along, spring: c, inset: 0 };
     const rows = (layout.pillars ?? []).filter((p) => at(p.x, p.y) === i).map((p) => (along === 'z' ? p.x - a.x : p.y - a.y));
     if (rows.length >= 4) return { kind: 'nave', along, spring: c * 0.66, inset: Math.min(...rows) + 1 };
@@ -119,6 +102,7 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     if (i < 0) return 0;
     const a = areas[i]!, r = roofs[i]!;
     const base = areaHeight(a, x, z), c = a.ceiling ?? 5;
+    if (r.kind === 'open' || (look.dome && r.kind !== 'flat')) return base + 60;
     if (r.kind === 'flat') return base + c;
     if (r.kind === 'cave') return base + c - 0.9;
     const across = r.along === 'z' ? x - a.x : z - a.y, wide = r.along === 'z' ? a.w : a.h;
@@ -142,14 +126,21 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
         nor.push(n.x, n.y, n.z);
       }
     }
-    if (pos.length) k.add(look.floor, geometry(pos, nor), { per: look.floorPer });
+    if (pos.length) {
+      const much = look.overMuch ?? 0;
+      if (look.over) k.add(`mix:${look.floor as 'pyr_floor'}:${look.over as 'pyr_sand'}`, geometry(pos, nor), { per: look.floorPer, ...(set === 'skog' ? { tint: 0xb8c4a8 } : set === 'hav' ? { tint: 0xa8b4b0 } : {}), blend: (x, z) => much + wobble(x * 0.11, 2, z * 0.11) * 0.62 + wobble(x * 0.31, 7, z * 0.31) * 0.22 + (set === 'skog' ? toWall(x, z) * 0.06 - 0.12 : 0.34 - toWall(x, z) * 0.16) });
+      else k.add(look.floor, geometry(pos, nor), { per: look.floorPer });
+    }
   }
   areas.forEach((a) => {
     if (a.rise && a.steps) stairs(k, look, a);
   });
 
+  const group0 = new THREE.Group();
   // ------------------------------------------------------------------ walls
-  const runs = findRuns(at, W, H, areas);
+  const runs = findRuns(wide, W, H, areas);
+  const natural = look.style !== 'masonry';
+  coveEdges(k, sc, set, look, own, cove, areas, W, H, group0);
   const openings: Run[] = [];
   for (const r of runs) {
     const a = areas[r.area]!;
@@ -157,8 +148,9 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     const foot = (t: number) => areaHeight(a, r.x0 + (r.x1 - r.x0) * t - r.nx * -0.01, r.z0 + (r.z1 - r.z0) * t - r.nz * -0.01);
     const c = a.ceiling ?? 5;
     if (r.other < 0) {
-      wall(k, set, look, r, len, foot, (t) => foot(t) + c + 0.1);
-      dressWall(k, set, look, r, len, foot, c, a, roofs[r.area]!, map);
+      if (look.style !== 'open') wall(k, look, r, len, foot, (t) => foot(t) + c + 0.1, natural ? 1.1 : 0);
+      if (natural) cliffs(sc, set, r, len, foot, look.style === 'open' ? 4.6 + hash(Math.round(r.x0), Math.round(r.z0)) * 2.4 : c);
+      dressWall(k, sc, set, look, r, len, foot, c, a, roofs[r.area]!);
       continue;
     }
     const b = areas[r.other]!;
@@ -166,25 +158,30 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     const cb = b.ceiling ?? 5;
     const mid = footB(0.5) - foot(0.5);
     // A drop: the low side sees a wall up to the other floor.
-    if (mid > 0.06 || footB(0) - foot(0) > 0.06 || footB(1) - foot(1) > 0.06) wall(k, set, look, r, len, foot, (t) => Math.max(foot(t), footB(t)));
+    if (mid > 0.06 || footB(0) - foot(0) > 0.06 || footB(1) - foot(1) > 0.06) {
+      wall(k, look, r, len, foot, (t) => Math.max(foot(t), footB(t)));
+      if (natural && mid > 1.6) cliffs(sc, set, r, len, foot, mid - 0.5);
+    }
     // A lower roof next door: the wall above the opening.
-    if (foot(0.5) + c > footB(0.5) + cb + 0.05) wall(k, set, look, r, len, (t) => Math.max(foot(t), footB(t) + (roofs[r.other]!.kind === 'cave' ? cb - 0.9 : cb)), (t) => foot(t) + c + 0.1);
+    if (look.style !== 'open' && foot(0.5) + c > footB(0.5) + cb + 0.05) wall(k, look, r, len, (t) => Math.max(foot(t), footB(t) + (roofs[r.other]!.kind === 'cave' ? cb - 0.9 : cb)), (t) => foot(t) + c + 0.1);
     if (r.area < r.other && Math.abs(mid) < 0.7) openings.push(r);
     // Railing on the high side.
     if (mid < -0.7 || footB(0) - foot(0) < -0.7 || footB(1) - foot(1) < -0.7) railing(k, set, look, r, len, foot, footB);
   }
-  for (const r of openings) doorway(k, set, look, r, areas, roofs);
+  for (const r of openings) doorway(k, sc, set, look, r, areas);
 
   // ------------------------------------------------------------------ roofs
-  areas.forEach((a, i) => roof(k, set, look, a, i, roofs[i]!, at, layout));
+  areas.forEach((a, i) => roof(k, sc, set, look, a, i, roofs[i]!, wide, layout));
+  const land = look.style === 'open' ? hinterland(k, look, set, wide, W, H, areas) : null;
+  if (land) forest(sc, set, land, W, H);
 
   // ------------------------------------------------------------------ pillars
   for (const p of layout.pillars ?? []) {
     if (map.tiles[p.y * W + p.x] !== Tile.Pillar) continue;
     const i = at(p.x, p.y);
     if (i < 0) continue;
-    const top = roofs[i]!.kind === 'nave' ? roofs[i]!.spring * 0.94 : (areas[i]!.ceiling ?? 5);
-    pillar(k, set, look, p.x + 1, p.y + 1, ground(p.x + 1, p.y + 1), top);
+    const top = roofs[i]!.kind === 'nave' ? roofs[i]!.spring * 0.94 : look.style === 'open' ? Math.min(9, areas[i]!.ceiling ?? 5) : (areas[i]!.ceiling ?? 5);
+    pillar(k, sc, set, look, p.x + 1, p.y + 1, ground(p.x + 1, p.y + 1), top);
   }
 
   // ------------------------------------------------------------------ the middle of rooms
@@ -193,21 +190,30 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     const long = Math.max(a.w, a.h), short = Math.min(a.w, a.h), base = a.floor ?? 0, c = a.ceiling ?? 5;
     if (a.rise || short < 12 || covered[i]! < 0.999) return;
     const n = Math.max(1, Math.round(long / 17));
-    if (set !== 'gruve' && c >= 9) {
+    if ((set === 'solkloster' || set === 'krypt') && c >= 9) {
       for (let j = 0; j < n; j++) {
         const t = ((j + 0.5) / n) * long;
         const x = r.along === 'z' ? a.x + a.w / 2 : a.x + t, z = r.along === 'z' ? a.y + t : a.y + a.h / 2;
         chandelier(k, set, x, base + Math.max(5.8, Math.min(c * 0.6, 8.5)), z, base + c);
       }
     }
-    if (set === 'solkloster' && long >= 24) {
+    const runner = ({ solkloster: 'sol_carpet', pyramide: 'pyr_carpet' } as Partial<Record<TilesetId, Surface>>)[set];
+    if (runner && long >= 24) {
       const g = new THREE.PlaneGeometry(4, long - 6, 2, Math.round(long / 3)).rotateX(-Math.PI / 2);
       const uv = g.getAttribute('uv') as THREE.BufferAttribute;
       for (let j = 0; j < uv.count; j++) uv.setY(j, uv.getY(j) * ((long - 6) / 4));
-      k.add('sol_carpet', g, { at: put(a.x + a.w / 2, base + 0.025, a.y + a.h / 2, r.along === 'x' ? Math.PI / 2 : 0), per: 'keep', clean: true });
+      k.add(runner, g, { at: put(a.x + a.w / 2, base + 0.025, a.y + a.h / 2, r.along === 'x' ? Math.PI / 2 : 0), per: 'keep', clean: true });
     }
+    // Light falling in from above, where there is something above.
+    if (set === 'hav' || set === 'skog') for (let j = 0; j < n * 2; j++) {
+      const x = a.x + 3 + hash(i, j, 5) * (a.w - 6), z = a.y + 3 + hash(i, j, 6) * (a.h - 6), h = set === 'hav' ? 17 : 13, w = 2.2 + hash(i, j, 7) * 2.6;
+      for (const q of [0, 1.05, 2.1]) k.add('shaft', new THREE.PlaneGeometry(w, h).translate(0, h / 2 - 0.4, 0), { at: put(x, base, z, q, 1, new THREE.Euler(0, 0, 0.16)), per: 'keep', tint: set === 'hav' ? 0x0b2228 : 0x1c180c });
+      k.lamp(x, base + 4.5, z, set === 'hav' ? 0x9af0ff : 0xffe8b0, set === 'hav' ? 0.75 : 0.45, 13);
+    }
+    // Caves and open ground have no lamps on the walls: something in the room glows instead.
+    if (natural && set !== 'gruve') k.lamp(a.x + a.w / 2, base + Math.min(7, c * 0.6), a.y + a.h / 2, LIGHT[set].lamp, set === 'skog' ? 0.5 : 1.15, Math.max(18, short * 0.7));
   });
-  if (set === 'gruve') areas.forEach((a, i) => mineWorks(k, look, a, i, at));
+  if (set === 'gruve') areas.forEach((a, i) => mineWorks(k, sc, look, a, i, at));
 
   // Along the walls: what gathers there. Never in anyone's way.
   const busy = new Set<number>();
@@ -226,24 +232,58 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
       const s = hash(Math.round(x * 3), Math.round(z * 3), 7);
       if (s > 0.42 || busy.has(Math.floor(z) * W + Math.floor(x))) continue;
       const seed = Math.floor(s * 9999) + Math.round(x * 31 + z * 17);
-      const spot = { x, y: ground(x, z), z, yaw: Math.atan2(r.nx, r.nz) + (s - 0.2) };
-      const kind = hash(seed, 1);
-      if (kind < 0.42) rubble(k, set, spot, seed);
-      else if (set === 'gruve') {
-        if (kind < 0.62) mushrooms(k, spot, seed);
-        else crystals(k, spot, seed, 0.45 + kind * 0.4);
-      } else if (kind < 0.66) candles(k, set, spot, seed);
-      else if (set === 'krypt') bones(k, spot, seed);
+      if (at(Math.floor(x), Math.floor(z)) < 0) continue;
+      const list = EDGES[set], sum = list.reduce((q, e) => q + e[0], 0);
+      let pick = hash(seed, 1) * sum;
+      const found = list.find((e) => (pick -= e[0]) < 0) ?? list[0]!;
+      sc.prop(k, found[1], x, ground(x, z), z, Math.atan2(r.nx, r.nz) + (s - 0.2) * 2, 0.8 + hash(seed, 2) * 0.4, LIGHT[set].flame);
     }
+  }
+  // And out on the floor: small things, thicker near the walls and in patches.
+  const litter = LITTER[set], total = litter.list.reduce((q, e) => q + e[0], 0);
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = at(x, z);
+    if (i < 0 || areas[i]!.rise || busy.has(z * W + x)) continue;
+    const patch = 0.35 + 1.3 * (0.5 + 0.5 * Math.sin(x * 0.31 + Math.sin(z * 0.23) * 2) * Math.cos(z * 0.27 + Math.sin(x * 0.19) * 2));
+    if (hash(x, z, 21) > litter.many * patch) continue;
+    let pick = hash(x, z, 22) * total;
+    const found = litter.list.find((e) => (pick -= e[0]) < 0) ?? litter.list[0]!;
+    const px = x + hash(x, z, 23), pz = z + hash(x, z, 24);
+    sc.prop(k, found[1], px, ground(px, pz) + 0.01, pz, hash(x, z, 25) * 6.28, 0.75 + hash(x, z, 26) * 0.6, LIGHT[set].flame);
   }
   for (const [i, p] of (layout.decor ?? []).entries()) {
     const x = p.tile.x + 0.5, z = p.tile.y + 0.5;
     if (at(p.tile.x, p.tile.y) < 0) continue;
-    decorate(k, set, p.piece, { x, y: ground(x, z), z, yaw: (-p.rotation * Math.PI) / 180 }, i * 37 + 5);
+    decorate(k, sc, set, p.piece, { x, y: ground(x, z), z, yaw: (-p.rotation * Math.PI) / 180 }, i * 37 + 5);
   }
 
+  /** Lamp light at a point, and where most of it comes from. */
+  const lightAt: LightAt = (x, y, z) => {
+    const color = new THREE.Color(0, 0, 0), dir = new THREE.Vector3(0, 0.4, 0);
+    for (const l of k.lamps) {
+      const dx = l.x - x, dy = l.y - y, dz = l.z - z, d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > l.range * l.range) continue;
+      const fade = 1 - d2 / (l.range * l.range);
+      const q = ((l.power * fade * fade * 3.4) / (3.4 + d2 * 0.33)) * (clear(l.x, l.z, x, z) ? 1 : 0.16);
+      if (q < 0.004) continue;
+      color.r += l.color.r * q;
+      color.g += l.color.g * q;
+      color.b += l.color.b * q;
+      const d = Math.sqrt(d2) || 1;
+      dir.x += (dx / d) * q;
+      dir.y += (dy / d) * q;
+      dir.z += (dz / d) * q;
+    }
+    color.multiplyScalar(soften(Math.max(color.r, color.g, color.b)));
+    return { color, dir: dir.normalize() };
+  };
   const group = k.build({ clear, toWall, ground });
-  group.add(flames(k));
+  const built = sc.build(lightAt);
+  group.userData.lods = built.userData.lods;
+  group.add(flames(k), built, group0, airOf(look.air));
+  if (set === 'skog') group.add(grass(tufts(own, areas, W, H, busy, toWall, land), lightAt));
+  if (look.dome) group.add(skyBall(look.dome, look.fog, set === 'hav'));
+  caustics.value = look.caustics ?? 0;
   group.userData.ceiling = ceiling;
   group.userData.ground = ground;
   group.userData.mood = look satisfies LevelMood;
@@ -269,6 +309,8 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
 
 /** Vault profile: 1 at the crown, 0 at the spring. Round for the cloister, pointed for the crypt. */
 function arc(t: number, set: TilesetId): number {
+  // The pyramid's halls step inwards, stone by stone.
+  if (set === 'pyramide') return Math.min(1, Math.ceil(Math.max(0, 1 - t) * 6) / 5);
   return set === 'krypt' ? Math.pow(Math.max(0, 1 - Math.pow(t, 1.55)), 0.72) : Math.sqrt(Math.max(0, 1 - t * t));
 }
 
@@ -334,21 +376,75 @@ function findRuns(at: (x: number, z: number) => number, W: number, H: number, ar
   return out;
 }
 
-/** A wall between two heights. Rock bulges; masonry is flat. */
-function wall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, y0: (t: number) => number, y1: (t: number) => number): void {
+/** A wall between two heights. Rock bulges and stands `back` behind its cliffs; masonry is flat. */
+function wall(k: Kit, look: Look, r: Run, len: number, y0: (t: number) => number, y1: (t: number) => number, back = 0): void {
   const tall = Math.max(y1(0) - y0(0), y1(1) - y0(1), y1(0.5) - y0(0.5));
   if (tall < 0.02) return;
-  const cave = set === 'gruve';
-  const nu = Math.max(1, Math.ceil(len / (cave ? 1 : 1.5))), nv = Math.max(1, Math.ceil(tall / (cave ? 1 : 1.5)));
+  const cave = look.style !== 'masonry';
+  const nu = Math.max(1, Math.ceil(len / (cave ? 1.2 : 1.5))), nv = Math.max(1, Math.ceil(tall / (cave ? 1.2 : 1.5)));
   k.add(look.wall, sheet(nu, nv, (u, v) => {
     const x = r.x0 + (r.x1 - r.x0) * u, z = r.z0 + (r.z1 - r.z0) * u;
     const a = y0(u), y = a + (Math.max(a, y1(u)) - a) * v;
     if (!cave) return [x, y, z];
     // Bulges stay out of the walkway and die out at the ends, so corners close.
     const ends = Math.min(1, (u * len) / 1.5, ((1 - u) * len) / 1.5);
-    const out = (wobble(x * 0.33, y * 0.4, z * 0.33) * 0.75 + wobble(x * 0.9 + 9, y, z * 0.9) * 0.3 - 0.35 + (v > 0.55 ? (v - 0.55) * 1.9 : 0)) * Math.max(0, ends);
+    const out = (wobble(x * 0.33, y * 0.4, z * 0.33) * 0.75 + wobble(x * 0.9 + 9, y, z * 0.9) * 0.3 - 0.35 - back + (v > 0.55 ? (v - 0.55) * (1.9 + back) : 0)) * Math.max(0, ends);
     return [x + r.nx * out, y, z + r.nz * out];
   }, () => [r.nx, 0, r.nz]), { per: look.wallPer });
+}
+
+/** The brink of every cove: a drop, loose stones, and what lies in it. */
+function coveEdges(k: Kit, sc: Scenery, set: TilesetId, look: Look, own: Int16Array, cove: Int16Array, areas: Area[], W: number, H: number, group: THREE.Group): void {
+  if (!look.pool) return;
+  const tiles: { x: number; z: number; y: number }[] = [];
+  const pos: number[] = [], nor: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[], n: [number, number, number]) => {
+    for (const p of [a, b, c, a, c, d]) { pos.push(...p); nor.push(...n); }
+  };
+  for (let z = 1; z < H - 1; z++) for (let x = 1; x < W - 1; x++) {
+    const i = cove[z * W + x]!;
+    if (i < 0) continue;
+    const y = areas[i]!.floor ?? 0;
+    tiles.push({ x, z, y: y - 0.42 });
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      if (own[(z + dz) * W + x + dx]! < 0) continue;
+      // The face of the floor, seen from the cove.
+      const ex = x + (dx > 0 ? 1 : 0), ez = z + (dz > 0 ? 1 : 0), top = y + 0.02, low = y - 1.1;
+      if (dx) quad(...(dx > 0 ? [[ex, low, z], [ex, low, z + 1], [ex, top, z + 1], [ex, top, z]] : [[ex, low, z + 1], [ex, low, z], [ex, top, z], [ex, top, z + 1]]) as [number[], number[], number[], number[]], [-dx, 0, 0]);
+      else quad(...(dz > 0 ? [[x + 1, low, ez], [x, low, ez], [x, top, ez], [x + 1, top, ez]] : [[x, low, ez], [x + 1, low, ez], [x + 1, top, ez], [x, top, ez]]) as [number[], number[], number[], number[]], [0, 0, -dz]);
+      const s = hash(x * 3 + dx, z * 3 + dz, 11);
+      const cx = x + 0.5 + dx * 0.55, cz = z + 0.5 + dz * 0.55;
+      sc.add(set, s < 0.5 ? 'stein0' : 'stein1', put(cx - dx * 0.25, y - 0.32, cz - dz * 0.25, s * 9, 0.55 + s * 0.35));
+      if (s > 0.86) sc.add(set, ({ grotte: 'sopper', skog: 'bregne', isen: 'istapp', slagg: 'pigg' } as Record<string, string>)[set] ?? 'stein0', put(cx - dx * 0.5, y - 0.35, cz - dz * 0.5, s * 20, 0.4 + (1 - s) * 2));
+    }
+    if (look.pool === 'lava' && hash(x, z, 4) < 0.13) k.lamp(x + 0.5, y + 0.7, z + 0.5, 0xff6a1c, 0.95, 12);
+    if (look.pool === 'water' && set === 'grotte' && hash(x, z, 4) < 0.05) k.lamp(x + 0.5, y + 0.6, z + 0.5, 0x3ac8d8, 0.6, 9);
+  }
+  if (pos.length) k.add(look.wall, geometry(pos, nor), { per: look.wallPer, clean: true });
+  const pool = poolSurface(look.pool, tiles);
+  if (pool) group.add(pool);
+}
+
+/** Where grass grows: thick along the edges, thin where feet have worn the path. */
+function tufts(own: Int16Array, areas: Area[], W: number, H: number, busy: Set<number>, toWall: (x: number, z: number) => number, land: ((x: number, z: number) => { y: number; far: number }) | null): { x: number; y: number; z: number; size: number; color: number }[] {
+  const out: { x: number; y: number; z: number; size: number; color: number }[] = [];
+  const greens = [0x4a8426, 0x5f9a30, 0x3f7430, 0x74a83e, 0x8a9a3c];
+  for (let z = -6; z < H + 6; z++) for (let x = -6; x < W + 6; x++) {
+    const i = x < 0 || z < 0 || x >= W || z >= H ? -1 : own[z * W + x]!;
+    for (let q = 0; q < 3; q++) {
+      const X = x + hash(x + 99, z + 99, q), Z = z + hash(x + 99, z + 99, q + 7), s = hash(x + 99, z + 99, q + 17);
+      if (i >= 0) {
+        if (busy.has(z * W + x) || areas[i]!.steps) continue;
+        const worn = 0.42 + wobble(X * 0.11, 2, Z * 0.11) * 0.62 + wobble(X * 0.31, 7, Z * 0.31) * 0.22 + toWall(X, Z) * 0.06 - 0.12;
+        if (worn > 0.5 || s > 0.75 - worn * 0.5) continue;
+        out.push({ x: X, y: areaHeight(areas[i]!, X, Z), z: Z, size: 0.7 + s * 0.7, color: greens[Math.floor(s * 37) % 5]! });
+      } else if (land && s < 0.3) {
+        const l = land(X, Z);
+        if (l.far > 1.5 && l.far < 7) out.push({ x: Math.round(X), y: l.y, z: Math.round(Z), size: 1.1 + s * 2, color: greens[Math.floor(s * 37) % 5]! });
+      }
+    }
+  }
+  return out;
 }
 
 function stairs(k: Kit, look: Look, a: Area): void {
@@ -391,7 +487,7 @@ function railing(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot: 
 }
 
 /** Pilasters, windows, banners, niches, lamps and mouldings along a wall. */
-function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot: (t: number) => number, c: number, a: Area, roofed: { kind: string; spring: number; along: 'x' | 'z' }, map: CastleMap): void {
+function dressWall(k: Kit, sc: Scenery, set: TilesetId, look: Look, r: Run, len: number, foot: (t: number) => number, c: number, a: Area, roofed: { kind: string; spring: number; along: 'x' | 'z' }): void {
   const dx = (r.x1 - r.x0) / len, dz = (r.z1 - r.z0) / len;
   const yaw = Math.atan2(r.nx, r.nz);
   const slope = !!a.rise;
@@ -409,7 +505,7 @@ function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot
       const s = spot(d, 0.12);
       const h = Math.min(c - 0.9, 7.5);
       k.add('planks', chunk(0.42, h, 0.42, 0.07), { at: put(s.x, s.y, s.z, yaw + (hash(i, len) - 0.5) * 0.08), per: 1.8, turn: true });
-      k.add('gruve_wall', rock(i + len, 0.38), { at: put(s.x, s.y, s.z, i), per: 3 });
+      sc.add('gruve', i % 2 ? 'stein0' : 'stein1', put(s.x, s.y - 0.1, s.z, i, 0.42));
       if (i < n && step > 3 && !slope) {
         const m = spot(d + step / 2, 0.14);
         k.add('planks', chunk(step, 0.34, 0.34, 0.06), { at: put(m.x, m.y + Math.min(h, 7) - 0.4, m.z, yaw), per: 2 });
@@ -417,11 +513,23 @@ function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot
       }
       if (i > 0 && i < n && i % 2 === 1) {
         const q = spot(d, 0.35, 2.6);
-        sconce(k, set, q);
+        sconce(k, sc, set, q);
       }
     }
-    if (n === 1 && len > 5) sconce(k, set, spot(len / 2, 0.05, 2.6));
+    if (n === 1 && len > 5) sconce(k, sc, set, spot(len / 2, 0.05, 2.6));
     if (len > 14 && c > 7) for (let i = 1; i < n; i += 4) hang(k, 'gruve_banner', spot((i + 0.5) * step, 0.55, Math.min(c - 1.2, 6.6)), 1.5);
+    return;
+  }
+
+  if (look.style !== 'masonry') {
+    // Rock needs no dressing: a light here and there, and a banner by the bigger rooms.
+    if (len < 6 || slope) return;
+    for (let i = 0; i < n; i++) {
+      const d = (i + 0.5) * step, s = spot(d, 0.75), q = hash(Math.round(s.x * 3), Math.round(s.z * 3), 21);
+      const lamp = ({ grotte: ['grotte', 'sopper', 0.8, 0xff8ad8, 1.1], skog: ['skog', 'lyktestolpe', 0.95, 0xffc070, 1], isen: ['isen', 'iskrystall', 0.75, 0x7ac8ff, 0.85], slagg: ['felles', 'fyrfat', 1, 0xff8a40, 1.1] } as const)[set as 'skog'];
+      if (lamp && i % 2 === 0 && len > 8) sc.prop(k, lamp as unknown as Prop, s.x, s.y, s.z, yaw + q, 1, LIGHT[set].flame);
+      else if (c >= 8 && q < 0.45 && len > 12) hang(k, `${PREFIX[set]}_banner` as Surface, spot(d, 0.95, Math.min(c - 1.6, 5.6)), 1.6);
+    }
     return;
   }
 
@@ -437,6 +545,11 @@ function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot
     band(0, 0.62, 0.34);
     band(0.62, 0.16, 0.24);
     if (wallTop > 4) band(wallTop - 0.55, 0.5, 0.42);
+    if ((set === 'pyramide' || set === 'hav') && wallTop > 4.5) {
+      // A carved frieze all the way round, at the height of a tall man's reach.
+      const m = Math.max(1, Math.round(len / 2.6));
+      for (let i = 0; i < m; i++) { const s = spot(((i + 0.5) * len) / m, 0.05, 1.15); k.add(look.trim, new THREE.BoxGeometry(len / m, 1.3, 0.12).translate(0, 0.65, 0), { at: put(s.x, s.y, s.z, yaw), per: 2.6 }); }
+    }
   }
   if (len < 3) return;
   for (let i = 0; i <= n; i++) {
@@ -448,22 +561,38 @@ function dressWall(k: Kit, set: TilesetId, look: Look, r: Run, len: number, foot
     k.add(look.stone, chunk(1.1, 0.28, 0.6, 0.05), { at: put(s.x, s.y + h - 0.7, s.z, yaw), per: 4 });
     k.add(look.stone, chunk(1.35, 0.42, 0.8, 0.08), { at: put(s.x, s.y + h - 0.42, s.z, yaw), per: 4 });
     // Lamps on every other pilaster, or on each when the wall is short.
-    if (i > 0 && i < n && (n < 4 || i % 2 === 1)) sconce(k, set, spot(d, 0.33, 2.7));
+    if (i > 0 && i < n && (n < 4 || i % 2 === 1)) sconce(k, sc, set, spot(d, 0.33, 2.7));
   }
-  if (n === 1 && len > 3) sconce(k, set, spot(len / 2, 0.02, 2.7));
+  if (n === 1 && len > 3) sconce(k, sc, set, spot(len / 2, 0.02, 2.7));
   for (let i = 0; i < n; i++) {
     const d = (i + 0.5) * step;
     if (step < 4 || slope) continue;
     const s = spot(d, 0);
     const even = i % 2 === 0;
-    if (set === 'solkloster') {
+    if (set === 'pyramide' || set === 'hav') {
+      const p = put(s.x, s.y, s.z, s.yaw);
+      if (even && wallTop >= 5.5) hang(k, `${PREFIX[set]}_banner` as Surface, { ...s, x: s.x + r.nx * 0.22, z: s.z + r.nz * 0.22, y: s.y + Math.min(wallTop - 0.9, 7) }, 1.7);
+      else if (wallTop >= 4 && !even) {
+        // Statues in line, or an opening to the blue outside.
+        if (set === 'pyramide') sc.prop(k, ['pyramide', i % 4 === 1 ? 'statue' : 'obelisk', 0.72], s.x + r.nx * 0.95, s.y, s.z + r.nz * 0.95, s.yaw);
+        else {
+          const h = Math.min(4.6, wallTop - 2.4), w = h * 0.46;
+          k.add('glow', new THREE.ShapeGeometry(pointed(w, h), 10), { at: p.clone().multiply(put(0, 1.9, 0.14)), tint: 0x2f9ab8 });
+          k.add(look.stone, frame(w, h, 0.32, 0.3, pointed), { at: p.clone().multiply(put(0, 1.9, 0.06)), per: 4 });
+          for (const o of [-0.4, 0.4]) k.add('shaft', new THREE.PlaneGeometry(w * 0.8, h * 1.7).translate(0, -h * 0.85, 0), { at: p.clone().multiply(put(o * w * 0.5, 1.9 + h * 0.95, 0.2, o * 0.5, 1, new THREE.Euler(-0.72, 0, 0))), per: 'keep', tint: 0x16404a });
+          k.lamp(s.x + r.nx * 1.4, s.y + 3.4, s.z + r.nz * 1.4, 0x7ae0ff, 0.9, 12);
+        }
+      }
+    } else if (set === 'solkloster') {
       if (wallTop >= 7.5 && even) window_(k, look, s, Math.min(6.2, wallTop - 3.6));
       else if (wallTop >= 5.5) hang(k, 'sol_banner', { ...s, x: s.x + r.nx * 0.2, z: s.z + r.nz * 0.2, y: s.y + Math.min(wallTop - 0.9, 7.6) }, 1.7);
-    } else if (even) niche(k, look, s, i + Math.round(s.x));
+    } else if (even) niche(k, sc, look, s, i + Math.round(s.x));
     else if (wallTop >= 5.5) hang(k, 'krypt_banner', { ...s, x: s.x + r.nx * 0.2, z: s.z + r.nz * 0.2, y: s.y + Math.min(wallTop - 0.9, 7) }, 1.6);
   }
-  void map;
 }
+
+/** Short names of the painted pictures. */
+const PREFIX: Record<TilesetId, string> = { solkloster: 'sol', gruve: 'gruve', krypt: 'krypt', grotte: 'grotte', skog: 'skog', pyramide: 'pyr', hav: 'hav', isen: 'is', slagg: 'lava' };
 
 function hang(k: Kit, cloth: Surface, s: { x: number; y: number; z: number; yaw: number }, w: number): void {
   const g = new THREE.PlaneGeometry(w, w * 2, 6, 8);
@@ -509,7 +638,7 @@ function window_(k: Kit, look: Look, s: { x: number; y: number; z: number; yaw: 
   k.lamp(s.x + n * 1.6, s.y + 2.3 + h * 0.5, s.z + c * 1.6, 0xffd9a0, 1.25, 15);
 }
 
-function niche(k: Kit, look: Look, s: { x: number; y: number; z: number; yaw: number }, seed: number): void {
+function niche(k: Kit, sc: Scenery, look: Look, s: { x: number; y: number; z: number; yaw: number }, seed: number): void {
   const at = put(s.x, s.y + 0.8, s.z, s.yaw);
   const w = 2.3, h = 2.9;
   k.add('krypt_wall', new THREE.ShapeGeometry(pointed(w, h), 8), { at: at.clone().multiply(put(0, 0, 0.04)), per: 4, tint: 0x39404c });
@@ -517,17 +646,13 @@ function niche(k: Kit, look: Look, s: { x: number; y: number; z: number; yaw: nu
   k.add(look.stone, chunk(w + 0.9, 0.3, 0.75, 0.06), { at: at.clone().multiply(put(0, -0.3, 0.2)), per: 4 });
   const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
   const shelf = { x: s.x + n * 0.34, y: s.y + 0.8, z: s.z + c * 0.34, yaw: s.yaw };
-  if (hash(seed, 5) < 0.55) {
-    for (const e of [-0.7, 0.05, 0.72]) k.add('m_metal', lathe([[0.001, 0], [0.13, 0], [0.24, 0.24], [0.22, 0.42], [0.1, 0.54], [0.15, 0.62], [0.001, 0.62]], 10), { at: put(shelf.x, shelf.y, shelf.z, shelf.yaw).multiply(put(e, 0, 0, 0, 0.9 + hash(seed, e * 10) * 0.4)), tint: 0x8f7f9a, per: 1 });
-    candles(k, 'krypt', { ...shelf }, seed);
-  } else {
-    bones(k, shelf, seed);
-    candles(k, 'krypt', { ...shelf, x: shelf.x + c * 0.7, z: shelf.z - n * 0.7 }, seed);
-  }
+  if (hash(seed, 5) < 0.55) for (const e of [-0.7, 0.05, 0.72]) sc.add('krypt', 'urne', put(shelf.x + c * e, shelf.y, shelf.z - n * e, seed + e * 3, 0.42 + hash(seed, e * 10) * 0.2));
+  else sc.add('felles', 'hodeskaller', put(shelf.x, shelf.y, shelf.z, shelf.yaw, 0.62));
+  candles(k, 'krypt', { ...shelf, x: shelf.x + c * 0.55, z: shelf.z - n * 0.55 }, seed);
 }
 
 /** An arch (or timber frame) where one room opens into the next. */
-function doorway(k: Kit, set: TilesetId, look: Look, r: Run, areas: Area[], roofs: { kind: string }[]): void {
+function doorway(k: Kit, sc: Scenery, set: TilesetId, look: Look, r: Run, areas: Area[]): void {
   const len = Math.hypot(r.x1 - r.x0, r.z1 - r.z0);
   if (len < 3 || len > 18) return;
   const a = areas[r.area]!, b = areas[r.other]!;
@@ -535,6 +660,20 @@ function doorway(k: Kit, set: TilesetId, look: Look, r: Run, areas: Area[], roof
   const base = Math.max(areaHeight(a, mx, mz), areaHeight(b, mx, mz));
   const h = Math.min((a.ceiling ?? 5), (b.ceiling ?? 5)) - (set === 'gruve' ? 1 : 0.02);
   const yaw = Math.atan2(r.nx, r.nz);
+  if (set === 'grotte') {
+    for (const e of [-1, 1]) sc.add(set, 'dryppstein', put(mx, base - 0.2, mz, yaw).multiply(put(e * (len / 2 + 0.1), 0, 0, e, [1.3, 1.5, 1.3])));
+    return;
+  }
+  if (look.style === 'open') {
+    // Two old stones (or a gate of runes) mark the way on.
+    for (const e of [-1, 1]) {
+      const at = put(mx, base - 0.15, mz, yaw).multiply(put(e * (len / 2 + 0.2), 0, 0));
+      if (set === 'isen') sc.add(set, 'soyle', at.multiply(put(0, 0, 0, 0, [2, 5.4, 2])));
+      else sc.add(set, 'ruin', at.multiply(put(0, 0, 0, e > 0 ? Math.PI : 0, [1.15, 1.5, 1.2])));
+    }
+    if (set === 'isen') for (let i = 0; i < 3; i++) k.add('is_stone', chunk(len / 3 + 0.5, 0.75, 1, 0.09), { at: put(mx, base + 5.2, mz, yaw).multiply(put((i - 1) * (len / 3 + 0.35), 0, 0, 0, 1, new THREE.Euler(0, 0, (i - 1) * 0.02))), per: 4 });
+    return;
+  }
   if (set === 'gruve') {
     for (const e of [-1, 1]) {
       k.add('planks', chunk(0.6, h, 0.6, 0.09), { at: put(mx, base, mz, yaw).multiply(put(e * (len / 2 - 0.25), 0, 0, 0, 1, new THREE.Euler(0, 0, e * 0.03))), per: 2, turn: true });
@@ -572,17 +711,18 @@ function doorway(k: Kit, set: TilesetId, look: Look, r: Run, areas: Area[], roof
     }
     for (const e of [-1, 1]) k.add(look.stone, chunk(0.75, 0.9, 0.3, 0.07), { at: put(mx, base, mz, yaw).multiply(put(e * (len / 2 - 0.25), 0, side * 0.62)), per: 4 });
   }
-  void roofs;
 }
 
-function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind: string; along: 'x' | 'z'; spring: number; inset: number }, at: (x: number, z: number) => number, layout: CastleLayout): void {
+function roof(k: Kit, sc: Scenery, set: TilesetId, look: Look, a: Area, i: number, r: { kind: string; along: 'x' | 'z'; spring: number; inset: number }, at: (x: number, z: number) => number, layout: CastleLayout): void {
   const c = a.ceiling ?? 5, base = a.floor ?? 0;
   const down = (): [number, number, number] => [0, -1, 0];
+  if (r.kind === 'open') return;
   if (r.kind === 'cave') {
     // Hanging rock, tile by tile so oddly shaped rooms close too.
     const h = (x: number, z: number) => areaHeight(a, x, z) + c + wobble(x * 0.22, 3, z * 0.22) * 1.1 + wobble(x * 0.7, 8, z * 0.7) * 0.45 + 0.25;
     const pos: number[] = [], nor: number[] = [];
-    for (let z = a.y; z < a.y + a.h; z++) for (let x = a.x; x < a.x + a.w; x++) {
+    // (The coves beside the room lie under the same roof.)
+    for (let z = a.y - 6; z < a.y + a.h + 6; z++) for (let x = a.x - 6; x < a.x + a.w + 6; x++) {
       if (at(x, z) !== i) continue;
       const n = (px: number, pz: number) => new THREE.Vector3(h(px + 0.3, pz) - h(px - 0.3, pz), -0.6, h(px, pz + 0.3) - h(px, pz - 0.3)).normalize();
       for (const [dx, dz] of [[0, 0], [1, 1], [0, 1], [0, 0], [1, 0], [1, 1]] as const) {
@@ -591,12 +731,14 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
         nor.push(q.x, q.y, q.z);
       }
     }
-    if (pos.length) k.add(look.roof, geometry(pos, nor), { per: 7, clean: true, tint: 0xc8c0c4, lift: 0.12 });
+    if (pos.length) k.add(look.roof, geometry(pos, nor), { per: 7, clean: true, tint: 0xc8c0c4, lift: set === 'slagg' ? 0.2 : 0.13 });
     if (!a.rise) for (let j = 0; j < (a.w * a.h) / 45; j++) {
       const x = a.x + 1 + hash(i, j) * (a.w - 2), z = a.y + 1 + hash(i, j, 1) * (a.h - 2);
       if (at(Math.floor(x), Math.floor(z)) !== i) continue;
-      const l = 0.8 + hash(i, j, 2) * 2 * Math.min(1, (c - 4) / 6);
-      k.add('gruve_wall', lathe([[0.001, 0], [0.09, l * 0.25], [0.18, l * 0.6], [0.5, l], [0.001, l]], 7), { at: put(x, h(x, z) - l + 0.25, z, j), per: 4, tint: 0xc8c0c4 });
+      const l = (0.5 + hash(i, j, 2) * 0.9) * Math.min(1, (c - 3) / 6);
+      const spike = set === 'slagg' ? 'pigg' : 'dryppstein';
+      sc.add(set, spike, put(x, h(x, z) + 0.35, z, j, [l * 1.1, l * 1.25, l * 1.1], new THREE.Euler(Math.PI, 0, 0)));
+      if (set === 'slagg' && hash(i, j, 3) < 0.3) sc.add('slagg', 'kjetting', put(x + 1, h(x + 1, z) - 2.5, z + 1, j, 1.1));
     }
     return;
   }
@@ -611,7 +753,7 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
     }
     // (Wound to face down.)
     for (let t = 0; t < pos.length; t += 9) if (new THREE.Vector3(pos[t + 3]! - pos[t]!, 0, pos[t + 5]! - pos[t + 2]!).cross(new THREE.Vector3(pos[t + 6]! - pos[t]!, 0, pos[t + 8]! - pos[t + 2]!)).y > 0) for (let q = 0; q < 3; q++) [pos[t + 3 + q], pos[t + 6 + q]] = [pos[t + 6 + q]!, pos[t + 3 + q]!];
-    if (pos.length) k.add(set === 'krypt' ? 'krypt_vault' : 'planks', geometry(pos, nor), { per: 3, clean: true, turn: r.along === 'x', lift: 0.2 });
+    if (pos.length) k.add(look.boards, geometry(pos, nor), { per: look.boards === 'planks' ? 3 : 5, clean: true, turn: r.along === 'x', lift: 0.2 });
     // Beams or stone ribs across.
     const long = r.along === 'z' ? a.h : a.w, short = r.along === 'z' ? a.w : a.h;
     const n = Math.max(1, Math.round(long / 3.4));
@@ -620,8 +762,8 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
       const x = r.along === 'z' ? a.x + a.w / 2 : a.x + t, z = r.along === 'z' ? a.y + t : a.y + a.h / 2;
       if (at(Math.floor(x), Math.floor(z)) !== i) continue;
       const y = areaHeight(a, x, z) + c;
-      k.add(set === 'krypt' ? look.stone : 'planks', chunk(short, 0.42, 0.5, 0.07), { at: put(x, y - 0.4, z, r.along === 'z' ? 0 : Math.PI / 2), per: set === 'krypt' ? 4 : 2.2, clean: true });
-      for (const e of [-1, 1]) k.add(set === 'krypt' ? look.stone : 'planks', chunk(0.4, 1.5, 0.4, 0.06), { at: put(x, y - 1.4, z, r.along === 'z' ? 0 : Math.PI / 2).multiply(put(e * (short / 2 - 0.45), 0, 0, 0, 1, new THREE.Euler(0, 0, e * -0.7))), per: 2, turn: true, clean: true });
+      k.add(look.boards === 'planks' ? 'planks' : look.stone, chunk(short, 0.42, 0.5, 0.07), { at: put(x, y - 0.4, z, r.along === 'z' ? 0 : Math.PI / 2), per: look.boards === 'planks' ? 2.2 : 4, clean: true });
+      for (const e of [-1, 1]) k.add(look.boards === 'planks' ? 'planks' : look.stone, chunk(0.4, 1.5, 0.4, 0.06), { at: put(x, y - 1.4, z, r.along === 'z' ? 0 : Math.PI / 2).multiply(put(e * (short / 2 - 0.45), 0, 0, 0, 1, new THREE.Euler(0, 0, e * -0.7))), per: 2, turn: true, clean: true });
     }
     return;
   }
@@ -630,12 +772,15 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
   const half = wide / 2 - r.inset;
   const p = (across: number, y: number, along: number): [number, number, number] => (r.along === 'z' ? [a.x + across, base + y, a.y + along] : [a.x + along, base + y, a.y + across]);
   const mid = wide / 2;
-  k.add(look.roof, sheet(18, Math.max(1, Math.round(long / 2)), (u, v) => {
+  // Under the sea the great roofs have fallen in; the arches still stand.
+  const fallen = !!look.dome;
+  if (!fallen) k.add(look.roof, sheet(18, Math.max(1, Math.round(long / 2)), (u, v) => {
     const t = Math.cos(Math.PI * (1 - u));
     return p(mid + t * half, r.spring + (c - r.spring) * arc(Math.abs(t), set), v * long);
-  }, (x, y, z) => { const o = p(mid, r.spring, 0); return r.along === 'z' ? [o[0] - x, o[1] - y - 0.5, 0] : [0, o[1] - y - 0.5, o[2] - z]; }), { per: set === 'krypt' ? 4 : 8, clean: true, lift: set === 'krypt' ? 0.28 : 0.75 });
+  }, (x, y, z) => { const o = p(mid, r.spring, 0); return r.along === 'z' ? [o[0] - x, o[1] - y - 0.5, 0] : [0, o[1] - y - 0.5, o[2] - z]; }), { per: 5, clean: true, lift: set === 'krypt' ? 0.28 : 0.5 });
   const ribs = Math.max(1, Math.round(long / 6));
   for (let j = 0; j <= ribs; j++) {
+    if (fallen && hash(i, j, 9) < 0.35 && j > 0 && j < ribs) continue;
     const along = Math.min(long - 0.3, Math.max(0.3, (j / ribs) * long));
     for (let q = 0; q < 14; q++) {
       const t0 = Math.cos(Math.PI * (1 - q / 14)), t1 = Math.cos(Math.PI * (1 - (q + 1) / 14));
@@ -645,7 +790,7 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
       k.add(look.stone, chunk(l + 0.08, 0.46, 0.6, 0.07), { at: put(x, y - 0.32, z, r.along === 'z' ? 0 : -Math.PI / 2, 1, new THREE.Euler(0, 0, Math.atan2(y1 - y0, (t1 - t0) * half))), per: 3, clean: true });
     }
   }
-  for (let j = 0; j < long; j += 3) {
+  if (!fallen && set !== 'pyramide') for (let j = 0; j < long; j += 3) {
     const [x, y, z] = p(mid, c - 0.5, Math.min(long, j + 1.5));
     k.add(look.stone, chunk(0.6, 0.36, Math.min(3, long - j), 0.07), { at: put(x, y, z, r.along === 'z' ? 0 : Math.PI / 2), per: 3, clean: true });
   }
@@ -654,14 +799,16 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
   const low = r.spring * 0.94;
   for (const side of [0, 1]) {
     const from = side ? wide - r.inset : 0;
-    k.add('planks', sheet(Math.max(1, Math.round(r.inset / 2)), Math.round(long / 2), (u, v) => p(from + u * r.inset, low, v * long), down), { per: 3, clean: true, turn: r.along === 'x' });
+    k.add(look.boards, sheet(Math.max(1, Math.round(r.inset / 2)), Math.round(long / 2), (u, v) => p(from + u * r.inset, low, v * long), down), { per: look.boards === 'planks' ? 3 : 5, clean: true, turn: r.along === 'x' });
     const beams = Math.round(long / 3);
     for (let j = 0; j < beams; j++) {
       const [x, y, z] = p(from + r.inset / 2, low - 0.4, ((j + 0.5) / beams) * long);
-      k.add('planks', chunk(r.inset, 0.4, 0.42, 0.06), { at: put(x, y, z, r.along === 'z' ? 0 : Math.PI / 2), per: 2, clean: true });
+      k.add(look.boards === 'planks' ? 'planks' : look.stone, chunk(r.inset, 0.4, 0.42, 0.06), { at: put(x, y, z, r.along === 'z' ? 0 : Math.PI / 2), per: 2, clean: true });
     }
     const line = side ? wide - r.inset : r.inset;
     const spots = (layout.pillars ?? []).filter((q) => at(q.x, q.y) === i && Math.abs((r.along === 'z' ? q.x - a.x : q.y - a.y) + 1 - line) < 1.6).map((q) => (r.along === 'z' ? q.y - a.y : q.x - a.x) + 1).sort((m, n) => m - n);
+    // The legs stand inside the pillars, so slender columns need slender legs.
+    const leg = set === 'pyramide' || set === 'hav' ? 0.5 : 1;
     const stops = [-1, ...spots, long + 1];
     const top = low - 0.5;
     const shape = new THREE.Shape();
@@ -672,7 +819,7 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
     // Walk back along the arches.
     let pen = long;
     for (let j = stops.length - 2; j >= 0; j--) {
-      const z0 = Math.max(0, stops[j]! + 1), z1 = Math.min(long, stops[j + 1]! - 1);
+      const z0 = Math.max(0, stops[j]! + leg), z1 = Math.min(long, stops[j + 1]! - leg);
       if (z1 - z0 < 1) continue;
       if (z1 < pen) { shape.lineTo(pen, 0); shape.lineTo(z1, 0); }
       const rise = Math.min((z1 - z0) / 2, top * 0.45), m = (z0 + z1) / 2, hw = (z1 - z0) / 2;
@@ -683,24 +830,39 @@ function roof(k: Kit, set: TilesetId, look: Look, a: Area, i: number, r: { kind:
       pen = z0;
     }
     if (pen > 0) shape.lineTo(0, 0);
-    // The legs stand inside the pillars.
-    const g = new THREE.ExtrudeGeometry(shape, { depth: 1.1, bevelEnabled: false });
+    const g = new THREE.ExtrudeGeometry(shape, { depth: leg < 1 ? 0.9 : 1.1, bevelEnabled: false }).translate(0, 0, leg < 1 ? 0.1 : 0);
     const [ox, oy, oz] = p(line, 0, 0);
     const m = r.along === 'z' ? put(ox + 0.55, oy, oz, -Math.PI / 2) : put(ox, oy, oz - 0.55, 0);
     k.add(look.wall, g, { at: m, per: look.wallPer });
   }
 }
 
-function pillar(k: Kit, set: TilesetId, look: Look, x: number, z: number, y: number, h: number): void {
-  if (set === 'gruve') {
+function pillar(k: Kit, sc: Scenery, set: TilesetId, look: Look, x: number, z: number, y: number, h: number): void {
+  if (set === 'pyramide' || set === 'hav' || set === 'isen' || set === 'slagg') {
+    const w = set === 'isen' || set === 'slagg' ? 2.9 : 3.3;
+    sc.add(set, 'soyle', put(x, y, z, hash(x, z) * 6, [w, h, w]));
+    if (set === 'pyramide' || set === 'slagg') for (const e of [-1, 1]) sconce(k, sc, set, { x: x + e * 0.72, y: y + 2.7, z, yaw: (e * Math.PI) / 2 });
+    else k.lamp(x + 1.6, y + 3, z, LIGHT[set].lamp, 0.55, 9);
+    return;
+  }
+  if (set === 'skog') {
+    // One of the old ones: its trunk carries the wood.
+    sc.add('skog', 'eik', put(x, y - 0.25, z, hash(x, z) * 6, [1.45, 1.35, 1.45]));
+    return;
+  }
+  if (look.style === 'cave') {
     // A stump of rock left standing, banded with timber.
     const g = lathe([[1.45, 0], [1.15, h * 0.2], [1, h * 0.5], [1.25, h * 0.8], [1.9, h + 0.6]], 11);
     const p = g.getAttribute('position');
     for (let i = 0; i < p.count; i++) { const q = 1 + wobble(p.getX(i) * 1.3 + x, p.getY(i) * 0.6, p.getZ(i) * 1.3 + z) * 0.2; p.setX(i, p.getX(i) * q); p.setZ(i, p.getZ(i) * q); }
     g.computeVertexNormals();
-    k.add('gruve_wall', g, { at: put(x, y, z), per: 6 });
-    sconce(k, set, { x: x + 1.05, y: y + 2.6, z, yaw: Math.PI / 2 });
-    sconce(k, set, { x: x - 1.05, y: y + 2.6, z, yaw: -Math.PI / 2 });
+    k.add(look.wall, g, { at: put(x, y, z), per: 6 });
+    if (set === 'grotte') {
+      for (let i = 0; i < 4; i++) sc.prop(k, ['grotte', i % 2 ? 'sopper' : 'bregne', 0.6, i === 1 ? 0xb070ff : undefined, 0.6], x + Math.cos(i * 1.7) * 1.35, y, z + Math.sin(i * 1.7) * 1.35, i);
+      return;
+    }
+    sconce(k, sc, set, { x: x + 1.05, y: y + 2.6, z, yaw: Math.PI / 2 });
+    sconce(k, sc, set, { x: x - 1.05, y: y + 2.6, z, yaw: -Math.PI / 2 });
     return;
   }
   const t = look.stone;
@@ -718,11 +880,11 @@ function pillar(k: Kit, set: TilesetId, look: Look, x: number, z: number, y: num
   }
   k.add(t, lathe([[0.8, 0], [1.02, 0.2], [0.95, 0.32], [1.3, 0.8], [0.001, 0.8]], 12), { at: put(x, y + h - 1.2, z), per: 4 });
   k.add(t, chunk(2.6, 0.42, 2.6, 0.08), { at: put(x, y + h - 0.42, z), per: 4 });
-  for (const e of [-1, 1]) sconce(k, set, { x: x + e * 0.98, y: y + 2.7, z, yaw: (e * Math.PI) / 2 });
+  for (const e of [-1, 1]) sconce(k, sc, set, { x: x + e * 0.98, y: y + 2.7, z, yaw: (e * Math.PI) / 2 });
 }
 
 /** Rails and a parked cart, plank walks and props in the middle of the bigger caves. */
-function mineWorks(k: Kit, look: Look, a: Area, i: number, at: (x: number, z: number) => number): void {
+function mineWorks(k: Kit, sc: Scenery, look: Look, a: Area, i: number, at: (x: number, z: number) => number): void {
   const along = a.rise ? (a.up === 'N' || a.up === 'S' ? 'z' : 'x') : a.h >= a.w ? 'z' : 'x';
   const long = along === 'z' ? a.h : a.w, short = along === 'z' ? a.w : a.h;
   if (short < 5 || long < 8) return;
@@ -741,47 +903,68 @@ function mineWorks(k: Kit, look: Look, a: Area, i: number, at: (x: number, z: nu
   if (!a.rise && short >= 14) {
     // A loaded cart beside the track.
     const s = spot(long * (0.25 + hash(i, 9) * 0.5), short * 0.32);
-    const y = areaHeight(a, s.x, s.z);
-    const m = put(s.x, y, s.z, yaw + 0.3);
-    k.add('m_metal', chunk(1.15, 0.8, 1.7, 0.09), { at: m.clone().multiply(put(0, 0.4, 0)), tint: 0x7a6258, per: 1.4 });
-    for (const [q, w] of [[-0.55, 0.45], [0.55, 0.45], [-0.55, -0.45], [0.55, -0.45]] as const) k.add('m_metal', new THREE.CylinderGeometry(0.26, 0.26, 0.12, 12).rotateZ(Math.PI / 2), { at: m.clone().multiply(put(q, 0.26, w)), tint: 0x4a444c, per: 1 });
-    for (let j = 0; j < 7; j++) k.add('gruve_wall', rock(j, 0.28), { at: m.clone().multiply(put((hash(j) - 0.5) * 0.7, 1.22, (hash(j, 1) - 0.5) * 1.2)), per: 3 });
-    crystals(k, { x: s.x, y: y + 1.1, z: s.z, yaw: 0 }, i, 0.4);
+    sc.prop(k, ['gruve', 'vogn', 1, 0x46b4ff, 0.6], s.x, areaHeight(a, s.x, s.z), s.z, yaw + 1.87);
   }
   void look;
 }
 
+/** Painted fire: tongues that lick upwards in three clear bands of colour, with a soft glow round them. */
 function flames(k: Kit): THREE.Group {
   const group = new THREE.Group();
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const halo = g.createRadialGradient(32, 38, 0, 32, 34, 32);
-  halo.addColorStop(0, 'rgba(255,255,255,0.75)');
-  halo.addColorStop(0.35, 'rgba(255,255,255,0.22)');
-  halo.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = halo;
-  g.fillRect(0, 0, 64, 64);
-  g.filter = 'blur(1.5px)';
-  g.fillStyle = 'rgba(255,255,255,1)';
-  g.beginPath();
-  g.moveTo(33, 10);
-  g.bezierCurveTo(44, 26, 44, 34, 41, 42);
-  g.bezierCurveTo(38, 50, 26, 50, 23, 42);
-  g.bezierCurveTo(20, 33, 30, 27, 33, 10);
-  g.fill();
-  const map = new THREE.CanvasTexture(c);
   const kinds = new Map<string, typeof k.flames>();
   for (const f of k.flames) { const id = `${f.size.toFixed(2)}/${f.color}`; kinds.set(id, [...(kinds.get(id) ?? []), f]); }
   for (const list of kinds.values()) {
     const { size, color } = list[0]!;
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap((f) => [f.x, f.y, f.z]), 3));
-    const m = new THREE.PointsMaterial({ map, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, size, toneMapped: false });
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color) }, uTime: worldTime, uSize: { value: size }, uHigh: { value: 400 } },
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      toneMapped: false,
+      vertexShader: `
+uniform float uSize;
+uniform float uHigh;
+varying float vSeed;
+varying float vFar;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = uSize * 1.25 * uHigh * projectionMatrix[1][1] / max(0.2, -mv.z);
+  vSeed = fract(position.x * 0.713 + position.z * 0.377);
+  vFar = 1.0 - smoothstep(55.0, 110.0, -mv.z);
+}`,
+      fragmentShader: `
+uniform vec3 uColor;
+uniform float uTime;
+varying float vSeed;
+varying float vFar;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  vec2 p = (gl_PointCoord - 0.5) * 2.0;
+  float y = -p.y + 0.12, t = uTime * 1.5 + vSeed * 40.0;
+  float up = clamp((y + 0.5) / 1.35, 0.0, 1.0);
+  float sway = (n(vec2(p.x * 2.2 + vSeed * 9.0, y * 1.8 - t * 1.6)) - 0.5) * 0.62 * up + (n(vec2(t * 0.8, vSeed * 30.0)) - 0.5) * 0.24 * up;
+  float x = p.x + sway;
+  // Fat at the foot, split into tongues at the top.
+  float wide = 0.36 * smoothstep(-0.52, -0.3, y) * pow(1.0 - up, 0.62);
+  float tongue = n(vec2(x * 7.0 + vSeed * 20.0, y * 2.6 - t * 2.4));
+  float d = 1.0 - abs(x) / max(0.001, wide) - tongue * up * 1.15;
+  float edge = smoothstep(0.0, 0.06, d), mid = smoothstep(0.26, 0.34, d), core = smoothstep(0.56, 0.68, d - up * 0.35);
+  vec3 c = uColor * uColor * vec3(1.0, 0.62, 0.62) * 0.75 * edge;
+  c = mix(c, uColor * 0.95, mid);
+  c = mix(c, mix(uColor, vec3(1.0), 0.55) * 1.12, core);
+  float halo = pow(max(0.0, 1.0 - length(p * vec2(1.0, 0.9) + vec2(0.0, 0.05))), 2.6);
+  c += uColor * halo * 0.3;
+  gl_FragColor = vec4(c * vFar, 1.0);
+  #include <colorspace_fragment>
+}`,
+    });
     const p = new THREE.Points(geo, m);
-    const phase = Math.random() * 6;
-    p.onBeforeRender = (_r, _s, camera) => {
-      const t = performance.now() / 1000 + phase;
-      m.size = size * (camera as THREE.PerspectiveCamera).projectionMatrix.elements[5]! * (1 + 0.09 * Math.sin(t * 11) + 0.06 * Math.sin(t * 17.3));
+    const buffer = new THREE.Vector2();
+    p.onBeforeRender = (r) => {
+      m.uniforms.uHigh!.value = r.getDrawingBufferSize(buffer).y / 2;
     };
     group.add(p);
   }

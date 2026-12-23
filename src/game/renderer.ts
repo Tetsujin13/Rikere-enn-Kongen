@@ -17,9 +17,13 @@ import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
 import { buildLevel, levelCeiling, levelMood, levelSecretDoors, TorchLights } from './level';
 import type { LevelMood } from './world/tileset';
-import { flicker } from './world/kit';
-import { nameTexture, Sparks, Swoosh } from './fx';
-import { monsterName } from '../core/mobs';
+import { cutAway, flicker, heroAt, worldTime } from './world/kit';
+import { updateLods, type Lod } from './world/scenery';
+import { sfx } from './sound';
+import { Sparks, Swoosh } from './fx';
+import { createHelper, createMissile, type Helper } from './helpers';
+import { Magic, type Mark } from './magic';
+import { knives } from '../core/sim/runLogic';
 import type { Actor } from './actors';
 import { groundOf } from '../core/dungeon/height';
 import { floorAt, Tile } from '../core/castleMap';
@@ -29,9 +33,7 @@ import { applyWeaponGlow } from './weaponGlow';
 import {
   createCoin,
   createEliteRing,
-  createAlly,
   createHero,
-  createSpellOrb,
   createMerchant,
   createMonster,
   createProjectile,
@@ -55,9 +57,9 @@ interface MonsterView {
   flashUntil: number;
   windupAt: number;
   diedAt: number;
-  telegraph: THREE.Mesh | null;
+  telegraph: Mark | null;
   /** Boss attack warning: a circle for blasts, a strip for charges. */
-  warnCircle: THREE.Mesh | null;
+  warnCircle: Mark | null;
   warnStrip: THREE.Mesh | null;
   scale: number;
 }
@@ -91,7 +93,8 @@ export class RaidRenderer {
   private traps: TrapView[] = [];
   private projectiles = new Map<number, THREE.Object3D>();
   /** Landing markers for fireballs in flight. */
-  private landing = new Map<number, THREE.Mesh>();
+  private landing = new Map<number, Mark>();
+  private orbs = new Map<number, Mark[]>();
   private vault: ReturnType<typeof createVault>;
   private merchant: THREE.Group | null = null;
   private prevHero = { x: 0, y: 0 };
@@ -109,9 +112,14 @@ export class RaidRenderer {
   private heroForm = 'caster';
   private heroDown = false;
   private gateBars: THREE.Group[] = [];
-  private allies = new Map<number, THREE.Group>();
-  private targetRing: THREE.Mesh | null = null;
-  private castGlow: THREE.Mesh | null = null;
+  private allies = new Map<number, { helper: Helper | null; root: THREE.Object3D; swing: number }>();
+  private magic!: Magic;
+  private targetMark: Mark | null = null;
+  private castMark: Mark | null = null;
+  private handMark: Mark | null = null;
+  private blades: THREE.Object3D[] = [];
+  /** Where the hands are while casting. */
+  private handAt = new THREE.Vector3();
   private shotAt = -1;
   private effects: Effect[] = [];
   private cameraTarget = new THREE.Vector3();
@@ -133,6 +141,9 @@ export class RaidRenderer {
   private mood!: { fog: number; near: number; far: number; bg: number; hemi: number; sun: number };
   private fadeEl: HTMLDivElement | null = null;
   private secretViews: SecretDoorView[] = [];
+  private lods: Lod[] = [];
+  private walked = 0;
+  private footAt = { x: 0, y: 0 };
   private secretOpenedAt: number[] = [];
   /** Average seconds per picture, and how many times the resolution was lowered for it. */
   private pace = 1 / 60;
@@ -144,6 +155,10 @@ export class RaidRenderer {
   private shake = 0;
   private frame = 0;
   private castDebt = 0;
+  /** The picture in which the last steel arc was drawn (one is plenty). */
+  private slashed = -1;
+  /** How far into the next step we draw. */
+  private subTick = 0;
   private hand: THREE.Object3D | null = null;
   /** Height of the floor at a spot. */
   private g: (x: number, y: number) => number = () => 0;
@@ -197,6 +212,7 @@ export class RaidRenderer {
     this.ceiling = levelCeiling(level);
     this.probe = (level.userData.probe as typeof this.probe) ?? null;
     this.scene.add(level);
+    this.lods = (level.userData.lods as Lod[] | undefined) ?? [];
     this.secretViews = levelSecretDoors(level);
     this.secretOpenedAt = this.secretViews.map(() => -1);
     if (assets.ready && !hall) {
@@ -211,7 +227,10 @@ export class RaidRenderer {
     this.torchLights = hall ? new TorchLights(this.scene, 6, 22, 15) : new TorchLights(this.scene, 10, 8, 10);
     if (hall) this.lightDungeon(hall);
     this.torchLights.setLevel(level);
-    this.scene.add(this.dust.points, this.sparks.points, this.swoosh.mesh);
+    this.magic = new Magic(this.g);
+    this.scene.add(this.dust.points, this.sparks.points, this.swoosh.mesh, this.magic.mesh);
+    // The big halls have their own air.
+    this.dust.points.visible = !sim.wow;
     this.post = new PostFX(gl, this.scene, this.camera);
 
     this.hero = createHero(sim.hero.classId);
@@ -225,6 +244,7 @@ export class RaidRenderer {
       model.root.position.set(t.tx + 0.5, this.g(t.tx + 0.5, t.ty + 0.5), t.ty + 0.5);
       model.root.rotation.y = Math.atan2(t.dirX, t.dirY);
       if (t.type === 'hamster_wheel' && model.part2) model.part2.rotation.set(0, Math.PI / 2, 0);
+      this.lightPiece(model.root);
       this.scene.add(model.root);
       this.traps.push({ model, hitAt: -1, firedAt: -1, goneAt: -1 });
     }
@@ -236,6 +256,7 @@ export class RaidRenderer {
       this.scene.add(this.merchant);
     }
     this.vault.root.position.set(sim.map.vault.x, this.g(sim.map.vault.x, sim.map.vault.y), sim.map.vault.y);
+    this.lightPiece(this.vault.root);
     this.scene.add(this.vault.root);
 
     // The boss room's portcullis: iron bars that drop when the fight starts.
@@ -263,6 +284,7 @@ export class RaidRenderer {
     this.beforeStep();
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
     this.rig = new CameraRig(this.camera, gl.domElement);
+    this.rig.cutaway = sim.wow;
     this.rig.collider = (from, to) => cameraClearance(sim, from, to, this.ceiling, this.g);
     this.rig.update(sim.hero.x, sim.hero.y, 0, true, this.g(sim.hero.x, sim.hero.y));
     const fog = this.scene.fog as THREE.Fog;
@@ -270,6 +292,12 @@ export class RaidRenderer {
     this.floor = floorAt(sim.map, sim.hero.x).floor;
     this.applyMood(this.floor);
     this.resize();
+  }
+
+  /** Gives a thing the lamp light of the spot it stands on. */
+  private lightPiece(o: THREE.Object3D): void {
+    const l = o.userData.light as { ambient: { value: THREE.Color } } | undefined;
+    if (l && this.probe) l.ambient.value.copy(this.probe(o.position.x, o.position.y + 0.8, o.position.z)).multiplyScalar(1.1);
   }
 
   /** A painted dungeon: haze, sky-fill and shadows in the colours of its set. */
@@ -382,12 +410,6 @@ export class RaidRenderer {
     hpFill.position.set(-0.33, 0, 0.001);
     hpBar.add(bg, hpFill);
     hpBar.visible = false;
-    if (this.sim.wow) {
-      const label = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 0.28), new THREE.MeshBasicMaterial({ map: nameTexture(monsterName(m, MONSTERS), m.boss ? '#ffb347' : m.elite ? '#ffd36a' : '#ff9a86'), transparent: true, depthWrite: false, fog: false, toneMapped: false }));
-      label.position.y = 0.2;
-      hpBar.add(label);
-      for (const c of [bg, hpFill]) (c.material as THREE.MeshBasicMaterial).fog = false;
-    }
     this.scene.add(hpBar);
 
     const zzz = createTextSprite('Zzz', '#cfe3ff');
@@ -570,11 +592,14 @@ export class RaidRenderer {
           this.spawnRing(v.x, v.y, 0xf2c14e, 2.5, 0.8);
           break;
         }
-        case 'nova':
-          this.spawnRing(e.x, e.y, e.frost ? 0x9fe0ff : 0xffd08a, e.radius, 0.45);
-          this.sparks.burst(e.x, this.g(e.x, e.y) + 0.5, e.y, e.frost ? 0x8fd8ff : 0xffb060, 60, { speed: e.radius * 2.4, flat: true, size: 0.34, life: 0.5, fall: 1, up: 1 });
-          if (!e.frost) this.spawnDust(e.x, e.y, e.radius);
+        case 'nova': {
+          const c = e.frost ? 0x9fe0ff : e.school && e.school !== 'physical' ? (SCHOOL_COLORS[e.school as School] ?? 0xffb060) : 0xffb870;
+          this.spawnRing(e.x, e.y, c, e.radius, 0.45);
+          this.magic.floor(e.frost ? 'frost' : e.school === 'physical' || !e.school ? 'cracks' : 'swirl', e.x, e.y, e.radius * 0.7, c, e.frost ? 0.9 : 0.55, { grow: e.radius * 1.9, turn: Math.random() * 6, spin: e.frost ? 0 : 1.5, strength: 0.65 });
+          this.sparks.burst(e.x, this.g(e.x, e.y) + 0.5, e.y, c, 34, { speed: e.radius * 2.2, flat: true, size: 0.28, life: 0.45, fall: 1, up: 1 });
+          if (e.school === 'physical' || !e.school) this.spawnDust(e.x, e.y, e.radius);
           break;
+        }
         case 'heroBlink':
           this.spawnRing(e.fromX, e.fromY, 0xb58aff, 1.0, 0.4);
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xb58aff, 1.0, 0.4);
@@ -600,9 +625,8 @@ export class RaidRenderer {
           const spot = targetSpot(this.sim, { kind: e.trap ? 'trap' : 'monster', id: e.id });
           if (spot && e.school !== 'physical') {
             const c = SCHOOL_COLORS[e.school as School] ?? 0xffffff;
-            this.spawnRing(spot.x, spot.y, c, 0.6, 0.25);
-            this.sparks.burst(spot.x, this.g(spot.x, spot.y) + 1.1, spot.y, c, 22, { speed: 5, size: 0.3, life: 0.4 });
-            this.sparks.add({ x: spot.x, y: this.g(spot.x, spot.y) + 1.1, z: spot.y, color: c, size: 2.2, life: 0.18 });
+            this.magic.face(e.school === 'frost' ? 'frost' : e.school === 'shadow' ? 'swirl' : 'burst', spot.x, 1.1, spot.y, 0.7, c, 0.28, { grow: e.crit ? 3.4 : 2.1, turn: Math.random() * 6, spin: 2, strength: 1.2 });
+            this.sparks.burst(spot.x, this.g(spot.x, spot.y) + 1.1, spot.y, c, 14, { speed: 5, size: 0.26, life: 0.4 });
           }
           break;
         }
@@ -616,6 +640,59 @@ export class RaidRenderer {
           break;
         case 'strikeIncoming':
           this.spawnWarning(e.x, e.y, e.radius, e.delay);
+          if (this.sim.wow) this.fallingStone(e.x, e.y, e.delay);
+          break;
+        case 'chain': {
+          for (let i = 1; i < e.line.length; i++) {
+            const [ax, ay] = e.line[i - 1]!, [bx, by] = e.line[i]!;
+            this.magic.bolt([ax, this.g(ax, ay) + (i === 1 ? 5 : 1.2), ay], [bx, this.g(bx, by) + 1.1, by], 0x7ac8ff, 0.24 + i * 0.03);
+            this.magic.face('burst', bx, 1.1, by, 0.8, 0x9ad8ff, 0.2, { grow: 1.9, turn: i });
+          }
+          break;
+        }
+        case 'pulse': {
+          const c = SCHOOL_COLORS[e.school as School] ?? 0xffffff;
+          this.magic.floor(e.school === 'frost' ? 'frost' : e.school === 'nature' ? 'thorns' : e.school === 'holy' ? 'rays' : 'burst', e.x, e.y, e.radius * 0.5, c, 0.6, { grow: e.radius * 2.1, spin: 0.6, strength: 0.85 });
+          this.magic.floor('shock', e.x, e.y, e.radius * 0.3, c, 0.42, { grow: e.radius * 2.1 });
+          this.sparks.burst(e.x, this.g(e.x, e.y) + 0.4, e.y, c, 40, { speed: e.radius * 2.2, flat: true, size: 0.3, life: 0.45, fall: 1, up: 1 });
+          break;
+        }
+        case 'ember':
+          this.magic.floor('cracks', e.x, e.y, e.radius, 0xff5a18, 2.1, { turn: Math.random() * 6, strength: 0.9 });
+          for (let i = 0; i < 3; i++) {
+            const a = Math.random() * 6.28, r = e.radius * 0.6 * Math.random();
+            this.magic.add({ stamp: 'flame', x: e.x + Math.cos(a) * r, y: this.g(e.x, e.y) + 0.45, z: e.y + Math.sin(a) * r, size: 1.05, grow: 0.7, color: 0xff7a24, life: 1.5 + Math.random() * 0.6, lie: 'stand', rise: 0.1, pulse: 21 + i * 3 });
+          }
+          break;
+        case 'cloud':
+          this.magic.floor('bubbles', e.x, e.y, e.radius, 0x6ad838, 1.25, { rise: 0.25, spin: 0.5, turn: Math.random() * 6, strength: 0.6, solid: 0.12 });
+          break;
+        case 'hammer': {
+          const gy = this.g(e.x, e.y), ham = createMissile('hammer');
+          if (ham) this.addEffect(ham, 0.42, (k) => {
+            const drop = Math.min(1, k * 2.2);
+            ham.position.set(e.x, 5 * (1 - drop * drop), e.y);
+            ham.rotation.set(Math.PI, k < 0.45 ? k * 9 : 4, 0);
+            ham.visible = k < 0.95;
+          });
+          this.magic.bolt([e.x, gy + 9, e.y], [e.x, gy + 0.2, e.y], 0xffe48a, 0.3, 0.7);
+          this.spawnExplosion(e.x, e.y, 3, 0xffd860);
+          break;
+        }
+        case 'runLevel': {
+          const h = this.shown;
+          this.magic.floor('rune', h.x, h.y, 1.2, 0xffc850, 1.3, { grow: 5.4, spin: 1.4 });
+          this.magic.face('rays', h.x, 1.2, h.y, 1.4, 0xffc040, 0.7, { grow: 4, spin: 1, strength: 0.7 });
+          this.magic.add({ stamp: 'glow', x: h.x, y: this.g(h.x, h.y), z: h.y, to: [h.x, this.g(h.x, h.y) + 7, h.y], wide: 1.1, size: 1, color: 0xffc850, life: 0.7, lie: 'beam', strength: 0.7 });
+          this.rise(h.x, h.y, 0xffe08a, 40);
+          break;
+        }
+        case 'cardPicked':
+          this.magic.floor('swirl', this.shown.x, this.shown.y, 2.4, 0xffc860, 0.7, { spin: 6, grow: 1 });
+          this.rise(this.shown.x, this.shown.y, 0xffc860, 26);
+          break;
+        case 'echo':
+          this.magic.face('glint', this.shown.x, 2.5, this.shown.y, 0.6, 0xd8a8ff, 0.5, { grow: 1.8, spin: 3 });
           break;
         case 'swapped': {
           const old = this.hero;
@@ -731,6 +808,10 @@ export class RaidRenderer {
     const big = Math.min(1.6, 0.7 + amount / m.maxHp * 3);
     const dx = m.x - this.shown.x, dy = m.y - this.shown.y, d = Math.hypot(dx, dy) || 1;
     const x = m.x - (dx / d) * 0.35, z = m.y - (dy / d) * 0.35, y = this.g(m.x, m.y) + Math.min(1.4, (this.monsters[id]?.model.height ?? 1.8) * 0.62);
+    if (d < 6 && this.frame !== this.slashed) {
+      this.slashed = this.frame;
+      this.magic.add({ stamp: 'slash', x, y, z, size: 2.1 * big, color: 0xffe8c8, life: 0.17, lie: 'face', turn: Math.random() * 6.28, spin: -5, strength: 0.9 });
+    }
     if (d < 6) this.sparks.burst(x, y, z, 0xffd9a0, Math.round(9 * big), { speed: 5 * big, size: 0.16, life: 0.3, fall: 9 });
     this.sparks.add({ x, y, z, color: 0xfff0d0, size: 0.9 * big, life: 0.1 });
   }
@@ -750,7 +831,7 @@ export class RaidRenderer {
     this.castDebt += dt * 70;
     const s = this.sim.loadout.bar[cast.slot];
     const school = (s?.effects.find((f) => 'school' in f && !!f.school) as { school?: School } | undefined)?.school ?? 'arcane';
-    const p = this.castGlow!.position;
+    const p = this.handAt;
     for (; this.castDebt > 1; this.castDebt--) {
       const a = Math.random() * 6.28, h = Math.random() * 2 - 1, r = 0.7;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
@@ -821,6 +902,7 @@ export class RaidRenderer {
 
   render(alpha: number, dt: number, live: LiveMove | null = null): void {
     this.time += dt;
+    this.subTick = alpha;
     this.keepPace(dt);
     this.frame++;
     const sim = this.sim;
@@ -887,6 +969,16 @@ export class RaidRenderer {
         const back = !!live && live.fwd < 0;
         actor.turnLegs?.(live && moving ? Math.atan2(-live.side * (back ? -1 : 1), Math.abs(live.fwd)) : 0);
         this.lightFigure(actor, hx, hy, 0);
+        // Every other metre, a footfall.
+        if (moving && sim.wow && h.dashTicks === 0 && jt > 0.5) {
+          this.walked += Math.hypot(hx - this.footAt.x, hy - this.footAt.y);
+          if (this.walked > 2.05) {
+            this.walked = 0;
+            sfx.step(sim.castle.layout?.look ?? 'solkloster');
+          }
+        }
+        this.footAt.x = hx;
+        this.footAt.y = hy;
         const inFight = sim.monsters.some((m) => m.aware && m.mode !== 'dead' && Math.hypot(m.x - h.x, m.y - h.y) < (sim.wow ? 30 : 7));
         if (h.whirlTicks > 0 && !(sim.wow && moving)) actor.loop('channel', 1.2);
         else if (h.cast) actor.loop('channel');
@@ -942,8 +1034,10 @@ export class RaidRenderer {
     this.vault.light.intensity = 5 + Math.sin(t * 3) * 1.2;
     this.vault.lid.rotation.x = sim.status === 'won' ? Math.max(-1.2, this.vault.lid.rotation.x - dt * 3) : 0;
 
+    if (this.lods.length > 0 && this.frame % 12 === 1) updateLods(this.lods, hx, hy);
     this.updateEffects(t);
     this.castSparks(dt);
+    this.magic.update(dt, this.camera);
     this.sparks.update(dt, this.camera, this.renderer.domElement.height);
     this.flash.intensity = t < this.flashUntil ? (this.flashUntil - t) * 40 : 0;
 
@@ -964,6 +1058,10 @@ export class RaidRenderer {
     this.ground.constant = -gh;
     this.heroLight.position.set(hx, gh + 2.8, hy + 0.6);
     this.sun.position.set(this.cameraTarget.x - 6, gh + 14, this.cameraTarget.z - 4);
+    worldTime.value = this.time;
+    heroAt.value.set(hx, gh + 1.4, hy);
+    cutAway.value += ((this.rig.inWall ? 1 : 0) - cutAway.value) * (1 - Math.exp(-dt * 14));
+    if (cutAway.value < 0.02) cutAway.value = 0;
     flicker.value = 1 + Math.sin(this.time * 9.1) * 0.025 + Math.sin(this.time * 14.7) * 0.02;
     this.sun.target.position.copy(this.cameraTarget);
 
@@ -983,6 +1081,11 @@ export class RaidRenderer {
       v.owed = 0;
     }
     if (model.actor && model.root.visible) this.lightFigure(model.actor, model.root.position.x, model.root.position.z, i + 1);
+    // The white flash of a blow must not follow it into the grave.
+    if (m.mode === 'dead' && t >= v.flashUntil) for (const mt of model.materials) {
+      mt.emissive.setHex((mt.userData.baseEmissive as number | undefined) ?? 0x000000);
+      mt.emissiveIntensity = (mt.userData.baseEmissiveIntensity as number | undefined) ?? 1;
+    }
     if (m.mode === 'dead' && model.actor) {
       // Fall, lie a moment, then sink into the floor.
       const since = v.diedAt >= 0 ? t - v.diedAt : 9;
@@ -990,8 +1093,9 @@ export class RaidRenderer {
       if (since > (this.sim.wow ? 10.5 : 2.8)) model.root.visible = false;
       v.hpBar.visible = false;
       v.zzz.visible = false;
-      if (v.telegraph) v.telegraph.visible = false;
-      if (v.warnCircle) v.warnCircle.visible = false;
+      this.magic.drop(v.telegraph);
+      this.magic.drop(v.warnCircle);
+      v.telegraph = v.warnCircle = null;
       if (v.warnStrip) v.warnStrip.visible = false;
       return;
     }
@@ -1002,8 +1106,9 @@ export class RaidRenderer {
       if (k >= 1) model.root.visible = false;
       v.hpBar.visible = false;
       v.zzz.visible = false;
-      if (v.telegraph) v.telegraph.visible = false;
-      if (v.warnCircle) v.warnCircle.visible = false;
+      this.magic.drop(v.telegraph);
+      this.magic.drop(v.warnCircle);
+      v.telegraph = v.warnCircle = null;
       if (v.warnStrip) v.warnStrip.visible = false;
       return;
     }
@@ -1074,12 +1179,8 @@ export class RaidRenderer {
 
     // HP bar above wounded monsters.
     // Bosses get the big bar in the HUD instead.
-    const near = Math.hypot(m.x - this.shown.x, m.y - this.shown.y);
-    v.hpBar.visible = this.sim.wow ? m.mode !== 'dormant' && near < (m.aware ? 45 : 26) && hasLineOfSight(this.sim.grid, this.shown.x, this.shown.y, m.x, m.y) : m.hp < m.maxHp && !m.boss;
+    v.hpBar.visible = !this.sim.wow && m.hp < m.maxHp && !m.boss;
     if (v.hpBar.visible) {
-      // Plates keep nearly the same size on the screen, and stand out when it's your target.
-      const mine = this.sim.hero.target?.kind === 'monster' && this.sim.hero.target.id === m.id;
-      if (this.sim.wow) v.hpBar.scale.setScalar(Math.max(0.8, Math.min(2.6, this.camera.position.distanceTo(v.hpBar.position) * 0.075)) * (mine ? 1.35 : m.aware ? 1.05 : 0.9));
       v.hpBar.position.set(mx, this.g(mx, my) + model.height * v.scale + 0.25, my);
       v.hpBar.quaternion.copy(this.camera.quaternion);
       v.hpFill.scale.x = Math.max(0.001, m.hp / m.maxHp);
@@ -1088,21 +1189,18 @@ export class RaidRenderer {
     v.zzz.visible = m.asleep && !m.aware;
     if (v.zzz.visible) v.zzz.position.set(mx + 0.25, this.g(mx, my) + model.height + 0.3 + Math.sin(t * 2 + i) * 0.08, my);
 
-    // Fire imps show where their fireball will land.
+    // Those who lob fire show where it will land.
     if (def.behaviour.kind === 'lobber') {
-      if (!v.telegraph) {
-        v.telegraph = new THREE.Mesh(
-          new THREE.RingGeometry(def.behaviour.blastRadius * 0.85, def.behaviour.blastRadius, 32),
-          new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
-        );
-        v.telegraph.rotation.x = -Math.PI / 2;
-        this.scene.add(v.telegraph);
-      }
       const show = m.mode === 'windup';
-      v.telegraph.visible = show;
-      if (show) {
-        v.telegraph.position.set(m.aimX, this.g(m.aimX, m.aimY) + 0.06, m.aimY);
-        (v.telegraph.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.abs(Math.sin(t * 10)) * 0.4;
+      if (show && !v.telegraph) v.telegraph = this.magic.floor('warn', m.aimX, m.aimY, def.behaviour.blastRadius, 0xff4a1a, Infinity, { pulse: 16, solid: 0.25 });
+      if (show && v.telegraph) {
+        v.telegraph.x = m.aimX;
+        v.telegraph.z = m.aimY;
+        v.telegraph.y = this.g(m.aimX, m.aimY) + 0.07;
+      }
+      if (!show && v.telegraph) {
+        this.magic.drop(v.telegraph);
+        v.telegraph = null;
       }
     }
   }
@@ -1214,113 +1312,147 @@ export class RaidRenderer {
     const alive = new Set<number>();
     for (const a of this.sim.allies) {
       alive.add(a.id);
-      let obj = this.allies.get(a.id);
-      if (!obj) {
-        obj = createAlly(a.def.look);
-        obj.position.set(a.x, this.g(a.x, a.y), a.y);
-        this.scene.add(obj);
-        this.allies.set(a.id, obj);
+      let v = this.allies.get(a.id);
+      if (!v) {
+        const helper = createHelper(a.def.look, a.def.school);
+        const root = helper?.root ?? new THREE.Group();
+        root.position.set(a.x, this.g(a.x, a.y), a.y);
+        this.scene.add(root);
+        v = { helper, root, swing: a.attackTimer };
+        this.allies.set(a.id, v);
       }
+      const obj = v.root;
       const dx = a.x - obj.position.x;
       const dz = a.y - obj.position.z;
       const k = 1 - Math.exp(-dt * 16);
       obj.position.x += dx * k;
       obj.position.z += dz * k;
-      if (Math.abs(dx) + Math.abs(dz) > 0.003) obj.rotation.y = Math.atan2(dx, dz);
-      if (this.sim.wow) obj.position.y = this.g(obj.position.x, obj.position.z);
-      if (a.def.look === 'spirit' || a.def.look === 'elemental') obj.position.y = this.g(obj.position.x, obj.position.z) + 0.15 + Math.sin(t * 3 + a.id) * 0.08;
+      const far = Math.hypot(dx, dz);
+      if (far > 0.02) obj.rotation.y = lerpAngle(obj.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-dt * 12));
+      const float = a.def.look === 'spirit' || a.def.look === 'elemental';
+      obj.position.y = this.g(obj.position.x, obj.position.z) + (float ? 0.12 + Math.sin(t * 3 + a.id) * 0.07 : 0);
+      const struck = a.attackTimer > v.swing + 2;
+      v.swing = a.attackTimer;
+      v.helper?.update(dt, far > 0.06 ? Math.min(9, a.def.speed) : 0, struck);
+      if (v.helper?.light && this.probe && (this.frame + a.id) % 9 === 0) {
+        const c = this.probe(obj.position.x, obj.position.y + 1, obj.position.z);
+        v.helper.light.ambient.value.copy(c);
+      }
     }
-    for (const [id, obj] of this.allies) {
+    for (const [id, v] of this.allies) {
       if (alive.has(id)) continue;
-      this.scene.remove(obj);
+      this.magic.face('smoke', v.root.position.x, 0.8, v.root.position.z, 1.4, 0xc8d0e0, 0.6, { grow: 2.4, solid: 0.3 });
+      this.scene.remove(v.root);
+      v.helper?.dispose();
       this.allies.delete(id);
     }
+    this.renderKnives();
   }
 
-  /** A ring under the selected target (red = enemy), and a glow while casting. */
+  /** The daggers that circle the hero: exactly where the simulation says they cut. */
+  private renderKnives(): void {
+    const h = this.sim.hero;
+    const spots = h.dead ? [] : knives(h, this.sim.tick + this.subTick);
+    while (this.blades.length < spots.length) {
+      const b = createMissile('dagger') ?? new THREE.Group();
+      this.scene.add(b);
+      this.blades.push(b);
+    }
+    this.blades.forEach((b, i) => {
+      const s = spots[i];
+      b.visible = !!s;
+      if (!s) return;
+      const x = s.x - h.x + this.shown.x, z = s.y - h.y + this.shown.y, a = Math.atan2(s.y - h.y, s.x - h.x), way = s.r > 4 ? -1 : 1;
+      b.position.set(x, this.g(x, z) + 1.05, z);
+      // Point first round the ring.
+      b.rotation.set(0, 0, 0);
+      b.lookAt(x - Math.sin(a) * way, b.position.y, z + Math.cos(a) * way);
+      b.rotateX(Math.PI / 2);
+      if (this.frame % 2 === 0) this.magic.add({ stamp: 'glow', x, y: b.position.y, z, size: 0.55, grow: 0.2, color: 0xbcd4ff, life: 0.16, lie: 'face', strength: 0.5 });
+    });
+  }
+
+  /** The sign under your target, and the circle you stand in while you cast. */
   private renderTarget(t: number): void {
     const h = this.sim.hero;
-    const spot = targetSpot(this.sim, h.target);
-    if (!this.targetRing) {
-      this.targetRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
-      this.targetRing.rotation.x = -Math.PI / 2;
-      this.scene.add(this.targetRing);
+    const ref = h.target;
+    const spot = targetSpot(this.sim, ref);
+    if (!spot && this.targetMark) {
+      this.magic.drop(this.targetMark);
+      this.targetMark = null;
     }
-    this.targetRing.visible = !!spot;
     if (spot) {
-      const r = spot.r + 0.25;
-      this.targetRing.scale.set(r, r, r);
-      this.targetRing.position.set(spot.x, this.g(spot.x, spot.y) + 0.06, spot.y);
-      this.targetRing.rotation.z = t * 0.8;
-      (this.targetRing.material as THREE.MeshBasicMaterial).opacity = h.autoAttack ? 0.85 : 0.5;
+      const seen = ref?.kind === 'monster' ? (this.monsters[ref.id] as MonsterView).model.root.position : null;
+      const x = seen?.x ?? spot.x, z = seen?.z ?? spot.y;
+      this.targetMark ??= this.magic.floor('select', x, z, 1, 0xff3a24, Infinity, { solid: 0.35 });
+      const k = this.targetMark, size = (spot.r + 0.42) * 2.5;
+      k.x = x;
+      k.z = z;
+      k.y = this.g(x, z) + 0.07;
+      // Snaps down on a new target.
+      k.size = k.size > size * 2.4 ? size * 2.2 : k.size + (size - k.size) * 0.2;
+      k.turn = t * 0.7;
+      k.strength = h.autoAttack ? 1.25 : 0.8;
     }
-    if (!this.castGlow) {
-      this.castGlow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false }));
-      this.scene.add(this.castGlow);
+    const cast = h.dead ? null : h.cast;
+    if (!cast) {
+      this.magic.drop(this.castMark);
+      this.magic.drop(this.handMark);
+      this.castMark = this.handMark = null;
+      return;
     }
-    const cast = h.cast;
-    this.castGlow.visible = !!cast && !h.dead;
-    if (cast) {
-      const s = this.sim.loadout.bar[cast.slot];
-      const school = (s?.effects.find((f) => 'school' in f && !!f.school) as { school?: School } | undefined)?.school ?? 'arcane';
-      (this.castGlow.material as THREE.MeshBasicMaterial).color.setHex(SCHOOL_COLORS[school]);
-      const k = 1 - cast.ticks / Math.max(1, cast.total);
-      const sc = 0.6 + k * 0.9 + Math.sin(t * 20) * 0.08;
-      this.castGlow.scale.set(sc, sc, sc);
-      this.castGlow.position.set(this.hero.root.position.x + h.fx * 0.45, this.hero.root.position.y + 1.2, this.hero.root.position.z + h.fy * 0.45);
-    }
+    const s = this.sim.loadout.bar[cast.slot];
+    const color = SCHOOL_COLORS[(s?.effects.find((f) => 'school' in f && !!f.school) as { school?: School } | undefined)?.school ?? 'arcane'];
+    const p = this.hero.root.position, k = 1 - cast.ticks / Math.max(1, cast.total), yaw = this.hero.root.rotation.y;
+    this.handAt.set(p.x + Math.sin(yaw) * 0.6, p.y + 1.25, p.z + Math.cos(yaw) * 0.6);
+    this.castMark ??= this.magic.floor('rune', p.x, p.z, 1.5, color, Infinity);
+    this.handMark ??= this.magic.add({ stamp: 'rays', x: 0, y: 0, z: 0, size: 1, color, life: Infinity, lie: 'face' });
+    Object.assign(this.castMark, { x: p.x, y: this.g(p.x, p.z) + 0.06, z: p.z, size: 2.6 + k * 0.7, turn: t * 0.9, strength: 0.35 + k * 0.6, color });
+    Object.assign(this.handMark, { x: this.handAt.x, y: this.handAt.y, z: this.handAt.z, size: 0.45 + k * 0.75 + Math.sin(t * 24) * 0.05, turn: t * 2.2, strength: 0.45 + k * 0.5, color });
   }
 
   private renderProjectiles(alpha: number): void {
     const alive = new Set<number>();
     for (const p of this.sim.projectiles) {
       alive.add(p.id);
+      const spell = p.kind === 'bolt';
+      const color = p.fromHero ? (SCHOOL_COLORS[(p.school ?? 'arcane') as School] ?? 0xd38aff) : p.kind === 'fireball' ? 0xff7a28 : spell ? (this.sim.castle.layout?.look === 'krypt' ? 0x6fffb8 : 0xffd070) : 0;
       let obj = this.projectiles.get(p.id);
       if (!obj) {
-        const own = p.fromHero && p.kind === 'bolt';
-        obj = own ? createSpellOrb(SCHOOL_COLORS[(p.school ?? 'arcane') as School] ?? 0xd38aff) : createProjectile(p.kind);
-        obj.userData.trail = own ? (SCHOOL_COLORS[(p.school ?? 'arcane') as School] ?? 0xd38aff) : p.kind === 'fireball' ? 0xff7a28 : p.kind === 'bolt' ? (this.sim.castle.layout?.look === 'krypt' ? 0x6fffb8 : 0xffd070) : 0;
+        obj = spell ? new THREE.Group() : (createMissile(p.kind) ?? createProjectile(p.kind));
         this.scene.add(obj);
         this.projectiles.set(p.id, obj);
+        if (spell) this.orbs.set(p.id, [this.magic.add({ stamp: 'glow', x: 0, y: 0, z: 0, size: 1.15, color, life: Infinity, lie: 'face', strength: 0.8 }), this.magic.add({ stamp: 'swirl', x: 0, y: 0, z: 0, size: 0.8, color, life: Infinity, lie: 'face', spin: 11, strength: 1.1 }), this.magic.add({ stamp: 'glow', x: 0, y: 0, z: 0, size: 0.36, color: 0xffffff, life: Infinity, lie: 'face', strength: 1.2 })]);
       }
       const prev = this.prevProjectiles.get(p.id) ?? { x: p.x, y: p.y };
       const x = prev.x + (p.x - prev.x) * alpha;
       const y = prev.y + (p.y - prev.y) * alpha;
       // Fireballs arc down onto their target; arrows fly flat at chest height.
-      const height = p.kind === 'fireball' ? 0.4 + Math.min(1.8, Math.hypot(p.tx - x, p.ty - y) * 0.4) : 0.8;
+      const height = p.kind === 'fireball' ? 0.4 + Math.min(2.6, Math.hypot(p.tx - x, p.ty - y) * 0.4) : 0.8;
       obj.position.set(x, this.g(x, y) + (this.sim.wow ? height + 0.5 : height), y);
       obj.rotation.y = Math.atan2(p.vx, p.vy);
-      const trail = obj.userData.trail as number;
-      if (trail && this.sim.wow) for (let q = 0; q < 2; q++) this.sparks.add({ x: x + (Math.random() - 0.5) * 0.15, y: obj.position.y + (Math.random() - 0.5) * 0.15, z: y + (Math.random() - 0.5) * 0.15, vx: (Math.random() - 0.5) * 0.8, vy: (Math.random() - 0.5) * 0.8, vz: (Math.random() - 0.5) * 0.8, color: trail, size: p.kind === 'fireball' ? 0.5 : 0.34, life: 0.32 });
+      if (p.kind === 'fireball') obj.children[0]?.rotateX(0.2);
+      for (const m of this.orbs.get(p.id) ?? []) Object.assign(m, { x, y: obj.position.y, z: y });
+      if (color) for (let q = 0; q < 2; q++) this.sparks.add({ x: x + (Math.random() - 0.5) * 0.15, y: obj.position.y + (Math.random() - 0.5) * 0.15, z: y + (Math.random() - 0.5) * 0.15, vx: (Math.random() - 0.5) * 0.8, vy: (Math.random() - 0.5) * 0.8, vz: (Math.random() - 0.5) * 0.8, color, size: p.kind === 'fireball' ? 0.5 : 0.34, life: 0.32 });
+      else if (this.frame % 2 === 0) this.magic.add({ stamp: 'glow', x: prev.x, y: obj.position.y, z: prev.y, to: [x, obj.position.y, y], wide: 0.07, size: 1, color: p.fromHero ? 0xffe8c0 : 0xffa080, life: 0.14, lie: 'beam', strength: 0.5 });
+      if (p.kind === 'fireball' && this.frame % 3 === 0) this.magic.add({ stamp: 'flame', x, y: obj.position.y + 0.2, z: y, size: 1.1, grow: 0.5, color: 0xff7a28, life: 0.22, lie: 'stand' });
     }
     for (const [id, obj] of this.projectiles) {
-      if (!alive.has(id)) {
-        this.scene.remove(obj);
-        this.projectiles.delete(id);
-      }
+      if (alive.has(id)) continue;
+      this.scene.remove(obj);
+      this.projectiles.delete(id);
+      for (const m of this.orbs.get(id) ?? []) this.magic.drop(m);
+      this.orbs.delete(id);
     }
-    // A pulsing circle where each fireball will land.
+    // Where each fireball will land.
     for (const p of this.sim.projectiles) {
-      if (p.kind !== 'fireball') continue;
-      let ring = this.landing.get(p.id);
-      if (!ring) {
-        ring = new THREE.Mesh(
-          new THREE.RingGeometry(p.blastRadius * 0.85, p.blastRadius, 32),
-          new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(p.tx, this.g(p.tx, p.ty) + 0.06, p.ty);
-        this.scene.add(ring);
-        this.landing.set(p.id, ring);
-      }
-      (ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.abs(Math.sin(this.time * 10)) * 0.4;
+      if (p.kind !== 'fireball' || this.landing.has(p.id)) continue;
+      this.landing.set(p.id, this.magic.floor('warn', p.tx, p.ty, p.blastRadius, 0xff4a1a, Infinity, { pulse: 18, solid: 0.25 }));
     }
-    for (const [id, ring] of this.landing) {
-      if (!alive.has(id)) {
-        this.scene.remove(ring);
-        ring.geometry.dispose();
-        this.landing.delete(id);
-      }
+    for (const [id, m] of this.landing) {
+      if (alive.has(id)) continue;
+      this.magic.drop(m);
+      this.landing.delete(id);
     }
   }
 
@@ -1329,11 +1461,6 @@ export class RaidRenderer {
     const b = this.sim.defs[m.type].behaviour;
     const p = b.kind === 'boss' && m.mode === 'windup' && m.pattern >= 0 ? b.patterns[m.pattern] : undefined;
     const mat = () => new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
-    if (!v.warnCircle) {
-      v.warnCircle = new THREE.Mesh(new THREE.CircleGeometry(1, 40), mat());
-      v.warnCircle.rotation.x = -Math.PI / 2;
-      this.scene.add(v.warnCircle);
-    }
     if (!v.warnStrip) {
       v.warnStrip = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), mat());
       v.warnStrip.rotation.x = -Math.PI / 2;
@@ -1341,11 +1468,11 @@ export class RaidRenderer {
     }
     const pulse = 0.25 + Math.abs(Math.sin(this.time * 12)) * 0.25;
     const circle = p && (p.kind === 'quake' || p.kind === 'slam');
-    v.warnCircle.visible = !!circle;
-    if (circle) {
-      v.warnCircle.position.set(m.x, this.g(m.x, m.y) + 0.07, m.y);
-      v.warnCircle.scale.setScalar(p.radius);
-      (v.warnCircle.material as THREE.MeshBasicMaterial).opacity = pulse;
+    if (circle && !v.warnCircle) v.warnCircle = this.magic.floor('warn', m.x, m.y, p.radius, 0xff2a1a, Infinity, { solid: 0.35, pulse: 14 });
+    if (circle && v.warnCircle) Object.assign(v.warnCircle, { x: m.x, z: m.y, y: this.g(m.x, m.y) + 0.08 });
+    if (!circle && v.warnCircle) {
+      this.magic.drop(v.warnCircle);
+      v.warnCircle = null;
     }
     const strip = p && p.kind === 'charge';
     v.warnStrip.visible = !!strip;
@@ -1360,14 +1487,9 @@ export class RaidRenderer {
   }
 
   private spawnDust(x: number, y: number, radius: number): void {
-    for (let i = 0; i < 8; i++) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc9b38a, transparent: true, opacity: 0.6, depthWrite: false }));
-      const a = (i / 8) * Math.PI * 2;
-      this.addEffect(puff, 0.5, (k) => {
-        puff.position.set(x + Math.cos(a) * radius * k, 0.2 + k * 0.4, y + Math.sin(a) * radius * k);
-        puff.scale.setScalar(1 + k * 2);
-        (puff.material as THREE.MeshBasicMaterial).opacity = 0.6 * (1 - k);
-      });
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + Math.random() * 0.6, r = radius * (0.45 + Math.random() * 0.35);
+      this.magic.add({ stamp: 'smoke', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.4, z: y + Math.sin(a) * r, size: 0.8, grow: 2.2, color: 0x8a7658, life: 0.6 + Math.random() * 0.3, lie: 'face', up: 0.7, turn: a, strength: 0.5, solid: 0.5 });
     }
   }
 
@@ -1395,45 +1517,33 @@ export class RaidRenderer {
     });
   }
 
-  private spawnExplosion(x: number, y: number, radius: number): void {
-    const material = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, depthWrite: false });
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), material);
-    ball.position.set(x, 0.4, y);
-    this.addEffect(ball, 0.45, (k) => {
-      ball.scale.setScalar(radius * (0.3 + k * 0.9));
-      material.opacity = 0.85 * (1 - k);
-      material.color.setHSL(0.09 - k * 0.07, 1, 0.6 - k * 0.3);
-    });
-    this.spawnRing(x, y, 0xffc070, radius, 0.4);
+  private spawnExplosion(x: number, y: number, radius: number, color = 0xff8a30): void {
+    const M = this.magic, hot = color === 0xff8a30;
+    M.face('burst', x, radius * 0.35 + 0.3, y, radius * 1.6, color, 0.26, { grow: radius * 2.7, turn: Math.random() * 6, strength: 1.5 });
+    M.floor('shock', x, y, radius * 0.4, hot ? 0xffb060 : color, 0.42, { grow: radius * 2.5 });
+    M.floor('cracks', x, y, radius * 0.8, color, 1.3, { turn: Math.random() * 6, strength: 0.6 });
+    const n = Math.min(7, 3 + Math.round(radius));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.28 + Math.random(), r = radius * 0.55 * Math.random();
+      if (hot) M.add({ stamp: 'flame', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.7, z: y + Math.sin(a) * r, size: 1.3 + radius * 0.35, grow: 0.7 + radius * 0.3, color, life: 0.35 + Math.random() * 0.3, lie: 'stand', up: 1.6, strength: 1.2 });
+      M.add({ stamp: 'smoke', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.8, z: y + Math.sin(a) * r, size: radius * 0.7, grow: radius * 1.3, color: 0x4a3c38, life: 0.8 + Math.random() * 0.5, lie: 'face', up: 1.1, solid: 0.55, strength: 0.6, turn: a });
+    }
     const gy = this.g(x, y) + 0.5;
-    this.sparks.burst(x, gy, y, 0xff8a30, 46, { speed: radius * 3.4, size: 0.5, life: 0.55, up: 2 });
-    this.sparks.burst(x, gy, y, 0x4a3c38, 12, { speed: radius * 1.2, size: 1.1, life: 1.1, fall: -0.6, smoke: true });
-    this.flash.position.set(x, this.g(x, y) + 1.5, y);
+    this.sparks.burst(x, gy, y, color, 34, { speed: radius * 3.4, size: 0.4, life: 0.55, up: 2 });
+    this.flash.color.setHex(color);
+    this.flash.position.set(x, gy + 1, y);
     this.flashUntil = this.time + 0.2;
+    this.shake = Math.max(this.shake, Math.max(0, 1 - Math.hypot(x - this.shown.x, y - this.shown.y) / 16) * 0.05);
   }
 
-  /** A red circle that fills up until something lands there. */
+  /** A circle that fills up until something lands there. */
   private spawnWarning(x: number, y: number, radius: number, delay: number): void {
-    const material = new THREE.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.35, depthWrite: false });
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 40), material);
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.set(x, 0.05, y);
-    disc.scale.setScalar(radius);
-    this.addEffect(disc, delay, (k) => {
-      material.opacity = 0.2 + 0.4 * k;
-    });
-    this.spawnRing(x, y, 0xff5a2a, radius * 1.25, delay);
+    this.magic.floor('warn', x, y, radius, 0xff5a2a, delay, { solid: 0.2, rise: 0.25, pulse: 14 });
+    this.magic.floor('shock', x, y, radius * 1.5, 0xffb060, delay, { grow: radius * 0.4, rise: 0.4 });
   }
 
   private spawnRing(x: number, y: number, color: number, radius: number, life: number): void {
-    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), material);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, 0.05, y);
-    this.addEffect(ring, life, (k) => {
-      ring.scale.setScalar(radius * (0.4 + k * 0.8));
-      material.opacity = 0.8 * (1 - k);
-    });
+    this.magic.floor('shock', x, y, radius * 0.45, color, life, { grow: radius * 2.4, strength: 0.9 });
   }
 
   private spawnDebris(x: number, y: number): void {
@@ -1468,6 +1578,21 @@ export class RaidRenderer {
         coin.rotation.y = k * 20;
       });
     }
+  }
+
+  /** A glowing stone on its way down to a marked spot. */
+  private fallingStone(x: number, y: number, delay: number): void {
+    const stone = createMissile('fireball');
+    if (!stone) return;
+    const fall = Math.min(0.55, delay * 0.8), wait = 1 - fall / delay;
+    this.addEffect(stone, delay, (k) => {
+      const f = Math.max(0, (k - wait) / (1 - wait));
+      stone.visible = f > 0;
+      stone.scale.setScalar(1.8);
+      stone.position.set(x - 3 * (1 - f), 12 * (1 - f), y - 2 * (1 - f));
+      stone.rotation.x = k * 14;
+      if (f > 0) this.magic.add({ stamp: 'flame', x: stone.position.x, y: this.g(x, y) + stone.position.y + 0.7, z: stone.position.z, size: 2.2, grow: 0.8, color: 0xff7a28, life: 0.25, lie: 'stand' });
+    });
   }
 
   private spawnGhost(): void {
@@ -1519,6 +1644,14 @@ export class RaidRenderer {
   private rectAt = -1;
 
   /** World position → screen pixels, for floating numbers and picking. */
+  /** Where the top of a monster is on the screen (for its nameplate). */
+  headOf(id: number): { x: number; y: number; behind: boolean } | null {
+    const v = this.monsters[id];
+    if (!v || !v.model.root.visible) return null;
+    const p = v.model.root.position;
+    return this.worldToScreen(p.x, v.model.height * v.scale + 0.3, p.z);
+  }
+
   worldToScreen(x: number, height: number, y: number): { x: number; y: number; behind: boolean } {
     const v = new THREE.Vector3(x, this.g(x, y) + height, y).project(this.camera);
     // Asking for the canvas's place on the page is slow: once a second is plenty.
@@ -1582,10 +1715,18 @@ export const WALL_HEIGHT = 5;
  * How far along from→to the camera can go before a wall, a pillar or the
  * ceiling is in the way (0–1). Marches through the tile grid.
  */
+const ROCKY = new Set<string>(['skog', 'grotte', 'gruve', 'isen', 'slagg']);
 function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, ceiling: ((x: number, z: number) => number) | null, ground: (x: number, y: number) => number): number {
   const { width, height, tiles } = sim.map;
   const len = from.distanceTo(to);
   const steps = Math.max(1, Math.ceil(len / 0.15));
+  const wall = (x: number, z: number) => tiles[Math.floor(z) * width + Math.floor(x)] === Tile.Wall;
+  // Sculpted rock bulges further out than built walls, at its foot most of all. Close to it you get less room, never none.
+  let margin = ROCKY.has(sim.castle.layout?.look ?? '') ? 1.3 : 0.5;
+  for (const d of [0.5, 0.9, 1.3, 1.8]) if (wall(from.x + d, from.z) || wall(from.x - d, from.z) || wall(from.x, from.z + d) || wall(from.x, from.z - d)) {
+    margin = Math.min(margin, d * 0.5);
+    break;
+  }
   for (let i = 1; i <= steps; i++) {
     const f = i / steps;
     const x = from.x + (to.x - from.x) * f;
@@ -1597,7 +1738,10 @@ function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, c
     const t = tiles[tz * width + tx];
     const solid = t === Tile.Wall || t === Tile.Pillar || (t === Tile.Secret && !secretOpenAt(sim, tz * width + tx));
     if (ceiling) {
-      if (solid || y > ceiling(x, z) - 0.4 || y < ground(x, z) + 0.25) return (i - 1) / steps;
+      // In the halls the camera looks through pillars, and keeps half a metre off the walls.
+      const m = margin * (y - ground(from.x, from.z) > 2.6 ? 0.45 : 1);
+      const tight = i > 6 && (wall(x + m, z) || wall(x - m, z) || wall(x, z + m) || wall(x, z - m));
+      if ((solid && t !== Tile.Pillar) || tight || y > ceiling(x, z) - 0.4 || y < ground(x, z) + 0.25) return (i - 1) / steps;
       continue;
     }
     if (solid && y < WALL_HEIGHT + 0.2) return (i - 1) / steps;

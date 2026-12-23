@@ -9,6 +9,8 @@ import { encodeTarget, spellBlocked, spellInRange } from './sim/combat';
 import { circleHitsWall, hasLineOfSight, hasWalkLine } from './sim/geometry';
 import { makeInput, NO_INPUT, type TickInput } from './sim/input';
 import type { MonsterState, RaidSim } from './sim/raidSim';
+import { PICK } from './sim/runLogic';
+import { favourite } from './run/cards';
 
 const DIRS = Array.from({ length: 24 }, (_, k) => ({ x: Math.cos((k * Math.PI) / 12), y: Math.sin((k * Math.PI) / 12) }));
 const has = (s: BarSpell, k: string) => s.effects.some((f) => f.k === k || (f.k === 'missile' && f.then.some((t) => t.k === k)));
@@ -23,15 +25,39 @@ export class KiteBot {
   private thinkAt = 0;
   private guard: MonsterState | null = null;
 
-  constructor(private sim: RaidSim) {}
+  /** @param index which hero it plays (companions follow the first one between fights) */
+  constructor(
+    private sim: RaidSim,
+    private index = 0,
+  ) {}
 
   input(): TickInput {
+    return this.sim.withHero(this.index, () => this.answer());
+  }
+
+  private answer(): TickInput {
+    const move = this.play();
+    // Answer the card hand on the way (one press; the ability can wait a tick).
+    const { hand, cards } = this.sim.hero.run;
+    if (!hand) return move;
+    return { ...move, skill: false, ability: PICK + favourite(hand, cards) };
+  }
+
+  private play(): TickInput {
     const sim = this.sim;
     const h = sim.hero;
     if (h.dead) return NO_INPUT;
     const awake = sim.monsters.filter((m) => m.mode !== 'dead' && m.mode !== 'dormant' && !m.reserve && m.aware);
     const potion = h.hp < h.maxHp * 0.4 && awake.length > 0;
     if (awake.length === 0) {
+      const lead = this.index > 0 ? sim.heroes[0] : undefined;
+      if (lead) {
+        // Stay close, each at its own side.
+        const a = Math.atan2(-lead.fy, -lead.fx) + (this.index % 2 ? 0.8 : -0.8), x = lead.x + Math.cos(a) * 3, y = lead.y + Math.sin(a) * 3;
+        if (Math.hypot(lead.x - h.x, lead.y - h.y) < 4.5) return NO_INPUT;
+        const step = circleHitsWall(sim.grid, x, y, HERO_RADIUS) ? this.towards(lead.x, lead.y, 9000) : this.towards(x, y, 9000);
+        return makeInput(step.x, step.y, step.x, step.y);
+      }
       if (h.hp < h.maxHp * 0.9) return NO_INPUT;
       return this.explore();
     }
@@ -48,8 +74,8 @@ export class KiteBot {
     const inReach = d(target) - sim.defs[target.type].radius <= reach && seen.includes(target);
     const warned = this.hazard();
     // A guard gives up if you leave its room: stay in there with it.
-    const guard = (this.guard = awake.find((m) => m.boss || m.elite) ?? null);
-    if (guard && !warned && h.room !== guard.homeRoom && awake.length === 1) {
+    const guard = (this.guard = awake.find((m) => m.boss) ?? null);
+    if (guard && !warned && h.room !== guard.homeRoom && awake.every((m) => m === guard || d(m) > 25)) {
       const step = this.towards(guard.spawnX, guard.spawnY, guard.id);
       return makeInput(step.x, step.y, step.x, step.y, { potion, attack: true });
     }
@@ -185,7 +211,7 @@ export class KiteBot {
     const goal = next ? { x: next.x, y: next.y, id: next.id } : { x: sim.map.vault.x, y: sim.map.vault.y, id: 9999 };
     // Pull with a spell from range.
     // (Bosses and elites keep to their room: go in first.)
-    const inside = !next || !(next.boss || next.elite) || h.room === next.homeRoom;
+    const inside = !next || !next.boss || h.room === next.homeRoom;
     const pull = inside && next && CLASSES[h.classId].ranged && Math.hypot(next.x - h.x, next.y - h.y) < 26 && hasLineOfSight(sim.grid, h.x, h.y, next.x, next.y);
     if (pull) return makeInput(0, 0, goal.x - h.x, goal.y - h.y, { attack: true, ability: h.cast ? 0 : 1, target: encodeTarget({ kind: 'monster', id: next.id }) });
     const step = this.towards(goal.x, goal.y, goal.id);

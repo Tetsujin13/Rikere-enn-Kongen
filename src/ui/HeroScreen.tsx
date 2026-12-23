@@ -2,7 +2,6 @@
 // abilities, WoW-style talent trees for the spec's class, and the hero
 // trainer (dual spec).
 
-import { WEAPON_EFFECTS } from '../core/hero/forgeQuality';
 import { useState } from 'react';
 import { CLASSES } from '../core/content';
 import { BAR_SIZE } from '../core/combat/loadout';
@@ -23,17 +22,22 @@ import {
   TALENT_RESET_COST,
   xpForLevel,
 } from '../core/hero/hero';
-import { EQUIP_SLOTS, itemSlotOf, RARITY_COLORS, RARITY_NAMES, SLOT_NAMES, type EquipSlot, type Item } from '../core/hero/items';
-import { formatMod, type StatKey } from '../core/hero/stats';
+import { EQUIP_SLOTS, itemSlotOf, SLOT_NAMES, type EquipSlot, type Item } from '../core/hero/items';
 import { cannotAdd, cannotRemove, FIRST_TALENT_LEVEL, MAX_LEVEL, pointsAvailable, pointsSpent, rowRequirement, TALENT_ROWS, treePoints, type TalentPoints } from '../core/hero/talents';
 import { CLASS_IDS, type ClassId } from '../core/types';
 import { sfx } from '../game/sound';
 import { addTalent, buyDualSpec, discardItem, equip, moveAbility, removeTalent, resetTalents, setActiveSpec, setBarSlot, slotAbility } from '../meta/heroActions';
 import type { Profile } from '../meta/store';
+import { portrait } from '../game/portraits';
+import { Icon, schoolOf } from './icon';
+import { Bar, Gold, ItemBox, ItemCard, Note, Panel, Tabs } from './parts';
 
-type Tab = 'gear' | 'spells' | 'abilities' | 'talents' | 'trainer';
+type Tab = 'gear' | 'spells' | 'talents' | 'abilities' | 'trainer';
+type Say = (m: string | null) => void;
+/** Keys as they are on the bar: 1–4 and Shift + 1–4. */
+const keyName = (i: number): string => (i < 4 ? String(i + 1) : `⇧${i - 3}`);
 
-export function HeroScreen({ profile, onClose }: { profile: Profile; onClose: () => void }) {
+export function HeroScreen({ profile }: { profile: Profile }) {
   const h = profile.hero;
   const [tab, setTab] = useState<Tab>('gear');
   const [specIndex, setSpecIndex] = useState(h.activeSpec);
@@ -42,34 +46,25 @@ export function HeroScreen({ profile, onClose }: { profile: Profile; onClose: ()
   const classId = specClass(h, spec);
   const level = heroLevel(h);
   const lo = buildLoadout(h, specIndex);
-  const say = (m: string | null) => setMessage(m);
+  const free = pointsAvailable(level) - pointsSpent(specTalents(h, spec));
+  const from = xpForLevel(level), to = xpForLevel(level + 1);
 
   return (
-    <div className="home hero-screen">
-      <header className="home-head">
-        <h1>
-          {profile.name} <small className="dim">nivå {level} {CLASSES[classId].name.toLowerCase()}</small>
-        </h1>
-        <div className="home-head-right">
-          <span className="chip wallet-chip">💰 {profile.gold}</span>
-          <button className="chip" onClick={onClose}>
-            ← Hjem
-          </button>
+    <div className="page-wide hero-page">
+      <Panel className="page-head">
+        <div className="who">
+          <b>{profile.name}</b>
+          <span>
+            {CLASSES[classId].name}, nivå {level}
+          </span>
         </div>
-      </header>
-      <div className="hero-top">
-        <div className="xp-bar wide">
-          <div className="xp-fill" style={{ width: `${level >= MAX_LEVEL ? 100 : ((h.xp - xpForLevel(level)) / (xpForLevel(level + 1) - xpForLevel(level))) * 100}%` }} />
-        </div>
-        <span className="dim small">
-          {level >= MAX_LEVEL ? 'Toppnivå' : `${h.xp - xpForLevel(level)} / ${xpForLevel(level + 1) - xpForLevel(level)} erfaring til nivå ${level + 1}`}
-        </span>
+        <Bar className="xp" value={level >= MAX_LEVEL ? 1 : h.xp - from} max={level >= MAX_LEVEL ? 1 : to - from} text={level >= MAX_LEVEL ? 'Toppnivå' : `${h.xp - from} / ${to - from} erfaring`} />
         {h.dualSpec && (
-          <div className="spec-pick">
+          <div className="seg">
             {h.specs.map((s, i) => (
-              <button key={i} className={specIndex === i ? 'selected' : ''} onClick={() => setSpecIndex(i)}>
-                Spes. {i + 1}: {CLASSES[specClass(h, s)].name}
-                {h.activeSpec === i ? ' ★' : ''}
+              <button key={i} className={specIndex === i ? 'on' : ''} onClick={() => setSpecIndex(i)}>
+                {CLASSES[specClass(h, s)].name}
+                {h.activeSpec === i ? ' (i bruk)' : ''}
               </button>
             ))}
             {h.activeSpec !== specIndex && (
@@ -79,180 +74,141 @@ export function HeroScreen({ profile, onClose }: { profile: Profile; onClose: ()
             )}
           </div>
         )}
-      </div>
-      <nav className="hero-tabs">
-        {(
-          [
-            ['gear', 'Utstyr'],
-            ['spells', 'Trolldom'],
-            ['abilities', 'Evner'],
-            ['talents', 'Talenter'],
-            ['trainer', 'Heltetreneren'],
-          ] as [Tab, string][]
-        ).map(([id, name]) => (
-          <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
-            {name}
-          </button>
-        ))}
-      </nav>
-      {message && (
-        <p className="check" onClick={() => say(null)}>
-          {message}
-        </p>
-      )}
-
-      {tab === 'gear' && <GearTab profile={profile} specIndex={specIndex} say={say} lo={lo} />}
-      {tab === 'spells' && <SpellsTab profile={profile} specIndex={specIndex} say={say} />}
-      {tab === 'abilities' && <AbilitiesTab profile={profile} specIndex={specIndex} say={say} />}
-      {tab === 'talents' && <TalentsTab profile={profile} specIndex={specIndex} classId={classId} say={say} />}
-      {tab === 'trainer' && <TrainerTab profile={profile} say={say} />}
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          list={[
+            ['gear', 'Utstyr', 'slot-chest'],
+            ['spells', 'Trolldom', '📖'],
+            ['talents', free > 0 ? `Talenter (${free})` : 'Talenter', '🌟'],
+            ['abilities', 'Evner', '💪'],
+            ['trainer', 'Heltetreneren', '🎖️'],
+          ]}
+        />
+      </Panel>
+      <Note text={message} onClose={() => setMessage(null)} />
+      {tab === 'gear' && <GearTab profile={profile} specIndex={specIndex} say={setMessage} lo={lo} />}
+      {tab === 'spells' && <SpellsTab profile={profile} specIndex={specIndex} say={setMessage} />}
+      {tab === 'abilities' && <AbilitiesTab profile={profile} specIndex={specIndex} say={setMessage} />}
+      {tab === 'talents' && <TalentsTab profile={profile} specIndex={specIndex} classId={classId} say={setMessage} />}
+      {tab === 'trainer' && <TrainerTab profile={profile} say={setMessage} />}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ gear
 
-function ItemName({ item }: { item: Item }) {
-  return <span style={{ color: RARITY_COLORS[item.rarity] }}>{item.name}</span>;
-}
+const LEFT: EquipSlot[] = ['head', 'neck', 'chest', 'arms', 'wrist', 'weapon'];
+const RIGHT: EquipSlot[] = ['waist', 'legs', 'feet', 'ring1', 'ring2', 'offhand'];
+const BELOW: EquipSlot[] = ['trinket1', 'trinket2'];
 
-function ItemDetails({ item }: { item: Item }) {
-  return (
-    <small className="item-details">
-      {RARITY_NAMES[item.rarity]} · nivå {item.level}
-      {item.classId ? ` · ${CLASSES[item.classId].name}` : ''}
-      {Object.entries(item.mods).map(([k, v]) => (
-        <span key={k}> · {formatMod(k as StatKey, v as number)}</span>
-      ))}
-      {item.teaches.length > 0 && <span className="teaches"> · lærer {item.teaches.map((id) => ABILITIES[id]?.name ?? id).join(', ')}</span>}
-      {(item.tags ?? []).includes('masterwork') && <span className="forge-fx"> · ✦ mesterverk</span>}
-      {(item.tags ?? []).includes('forged') && !(item.tags ?? []).includes('masterwork') && <span className="dim"> · smidd</span>}
-      {(item.effects ?? []).map((e) => (
-        <span key={e.id} className="forge-fx" title={WEAPON_EFFECTS[e.id]?.text}>
-          {' '}
-          · {WEAPON_EFFECTS[e.id]?.icon} {WEAPON_EFFECTS[e.id]?.name} {'★'.repeat(e.rank)}
-        </span>
-      ))}
-    </small>
-  );
-}
-
-function GearTab({ profile, specIndex, say, lo }: { profile: Profile; specIndex: number; say: (m: string | null) => void; lo: ReturnType<typeof buildLoadout> }) {
+function GearTab({ profile, specIndex, say, lo }: { profile: Profile; specIndex: number; say: Say; lo: ReturnType<typeof buildLoadout> }) {
   const h = profile.hero;
   const spec = h.specs[specIndex]!;
   const [slot, setSlot] = useState<EquipSlot | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const equipped = new Set(Object.values(spec.equipment));
-  const fitting = slot ? h.items.filter((i) => i.slot === itemSlotOf(slot)) : [];
   const st = lo.stats;
   const rows: [string, string][] = [
     ['Liv', String(st.maxHp)],
     ['Skade', `${Math.round(st.damageMult * 100)} %`],
     ['Trolldomskraft', `${Math.round(st.spellPower * 100)} %`],
     ['Angrepsfart', `${Math.round(st.attackSpeedMult * 100)} %`],
-    ['Fart', st.speed.toFixed(1)],
     ['Rustning', `${Math.round(st.armor * 100)} %`],
     ['Kritisk sjanse', `${Math.round(st.crit * 100)} %`],
     ['Kritisk skade', `${Math.round(st.critMult * 100)} %`],
-    ['Kraft', `${st.kraftMax} (+${st.kraftRegen}/s)`],
-    ['Ventetid', `${Math.round((1 - st.cooldownMult) * 100)} % kortere`],
+    ['Fart', st.speed.toFixed(1).replace('.', ',')],
+    ['Kortere ventetid', `${Math.round((1 - st.cooldownMult) * 100)} %`],
     ['Livstyveri', `${Math.round(st.lifesteal * 100)} %`],
-    ['Drikker', `${st.potions} × ${Math.round(st.potionHeal * 100)} %`],
-    ['Gullfunn', `+${Math.round((st.goldFind - 1) * 100)} %`],
-    ['Erfaring', `+${Math.round((st.xpBonus - 1) * 100)} %`],
+    ['Drikker', `${st.potions} (${Math.round(st.potionHeal * 100)} % liv)`],
+    ['Ekstra gull', `${Math.round((st.goldFind - 1) * 100)} %`],
   ];
+  const at = (s: EquipSlot) => {
+    const it = itemByUid(h, spec.equipment[s]) ?? null;
+    return (
+      <div className="doll-slot" key={s}>
+        <ItemBox item={it} empty={itemSlotOf(s)} selected={slot === s} size={62} onClick={() => setSlot(slot === s ? null : s)} />
+        <small>{SLOT_NAMES[s]}</small>
+      </div>
+    );
+  };
+  const wear = (s: EquipSlot, uid: string | null) => {
+    const why = equip(profile, specIndex, s, uid);
+    say(why);
+    if (!why) sfx.click();
+    setPicked(null);
+  };
+  /** Where a thing from the bag goes: the chosen slot, else the first of its kind that is free. */
+  const home = (it: Item): EquipSlot => {
+    const fits = EQUIP_SLOTS.filter((s) => itemSlotOf(s) === it.slot);
+    return slot && fits.includes(slot) ? slot : (fits.find((s) => !spec.equipment[s]) ?? fits[0]!);
+  };
+  const bag = h.items.filter((i) => !equipped.has(i.uid) && (!slot || i.slot === itemSlotOf(slot))).sort((a, b) => b.level - a.level);
+  const sel = h.items.find((i) => i.uid === picked) ?? null;
+  const worn = slot ? (itemByUid(h, spec.equipment[slot]) ?? null) : null;
+
   return (
-    <div className="home-grid">
-      <section className="panel">
-        <h2>Utstyr</h2>
-        <ul className="slots">
-          {EQUIP_SLOTS.map((s) => {
-            const it = itemByUid(h, spec.equipment[s]);
-            return (
-              <li key={s} className={slot === s ? 'sel' : ''} onClick={() => setSlot(slot === s ? null : s)}>
-                <span className="slot-name">{SLOT_NAMES[s]}</span>
-                {it ? <ItemName item={it} /> : <span className="dim">tomt</span>}
-                {s === 'offhand' && !CLASS_KITS[specClass(h, spec)].shield && <span className="dim small"> (ikke for {CLASSES[specClass(h, spec)].name.toLowerCase()})</span>}
-              </li>
-            );
-          })}
-        </ul>
-        <p className="dim small">Våpenet bestemmer klassen. Trykk på en plass for å bytte.</p>
-      </section>
-      <section className="panel">
-        {slot ? (
-          <>
-            <h2>{SLOT_NAMES[slot]}</h2>
-            {fitting.length === 0 && <p className="dim">Du har ingenting som passer her ennå. Raid slott og åpne kister!</p>}
-            <ul className="item-list">
-              {fitting.map((it) => (
-                <li key={it.uid} className={spec.equipment[slot] === it.uid ? 'on' : ''}>
-                  <div>
-                    <ItemName item={it} />
-                    <ItemDetails item={it} />
-                  </div>
-                  {spec.equipment[slot] === it.uid ? (
-                    slot !== 'weapon' && (
-                      <button className="link" onClick={() => say(equip(profile, specIndex, slot, null))}>
-                        Ta av
-                      </button>
-                    )
-                  ) : (
-                    <button
-                      className="go small"
-                      onClick={() => {
-                        const why = equip(profile, specIndex, slot, it.uid);
-                        say(why);
-                        if (!why) sfx.click();
-                      }}
-                    >
-                      Bruk
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
+    <div className="gear">
+      <div className="doll">
+        <div className="doll-col">{LEFT.map(at)}</div>
+        <div className="hero-gap" />
+        <div className="doll-col">{RIGHT.map(at)}</div>
+        <div className="doll-row">{BELOW.map(at)}</div>
+      </div>
+      <Panel title={slot ? `${SLOT_NAMES[slot]} i sekken` : 'Sekken'} className="bag" side={slot && <button className="link" onClick={() => setSlot(null)}>Vis alt</button>}>
+        <div className="bag-grid">
+          {bag.map((it) => (
+            <ItemBox key={it.uid} item={it} selected={picked === it.uid} compare={itemByUid(h, spec.equipment[home(it)]) ?? null} onClick={() => setPicked(picked === it.uid ? null : it.uid)} onContext={() => wear(home(it), it.uid)} />
+          ))}
+          {Array.from({ length: Math.max(0, 18 - bag.length) }, (_, i) => (
+            <span key={i} className="item-box hole" />
+          ))}
+        </div>
+        {sel ? (
+          <div className="bag-act">
+            <ItemCard item={sel} />
+            <div className="row">
+              <button className="btn go-in" onClick={() => wear(home(sel), sel.uid)}>
+                Ta på
+              </button>
+              {!sel.uid.startsWith('w-') && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    if (window.confirm(`Kaste ${sel.name}?`)) {
+                      say(discardItem(profile, sel.uid));
+                      setPicked(null);
+                    }
+                  }}
+                >
+                  Kast
+                </button>
+              )}
+            </div>
+          </div>
+        ) : worn && slot ? (
+          <div className="bag-act">
+            <ItemCard item={worn} />
+            {slot !== 'weapon' && (
+              <button className="btn dim" onClick={() => wear(slot, null)}>
+                Ta av
+              </button>
+            )}
+          </div>
         ) : (
-          <>
-            <h2>Egenskaper</h2>
-            <table className="stat-table">
-              <tbody>
-                {rows.map(([k, v]) => (
-                  <tr key={k}>
-                    <td>{k}</td>
-                    <td>{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
+          <p className="dim">Trykk på en ting for å se på den. Høyreklikk tar den rett på. Våpenet bestemmer hvilken klasse du er.</p>
         )}
-      </section>
-      <section className="panel wide">
-        <h2>Sekken ({h.items.length})</h2>
-        <ul className="item-list">
-          {h.items
-            .filter((i) => !equipped.has(i.uid))
-            .map((it) => (
-              <li key={it.uid}>
-                <div>
-                  <ItemName item={it} /> <span className="dim small">({it.slot === 'weapon' ? 'våpen' : it.slot === 'shield' ? 'skjold' : SLOT_NAMES[it.slot === 'ring' ? 'ring1' : it.slot === 'trinket' ? 'trinket1' : (it.slot as EquipSlot)].toLowerCase()})</span>
-                  <ItemDetails item={it} />
-                </div>
-                {!it.uid.startsWith('w-') && (
-                  <button
-                    className="link"
-                    onClick={() => {
-                      if (window.confirm(`Kaste ${it.name}?`)) say(discardItem(profile, it.uid));
-                    }}
-                  >
-                    kast
-                  </button>
-                )}
-              </li>
-            ))}
-        </ul>
-      </section>
+      </Panel>
+      <Panel title="Egenskaper" className="stats">
+        <dl>
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
     </div>
   );
 }
@@ -300,89 +256,82 @@ function SpellsTab({ profile, specIndex, say }: { profile: Profile; specIndex: n
   const [picked, setPicked] = useState<number | null>(null);
   const upcoming = kit.spells.filter((x) => x.level > level).slice(0, 4);
   const fromTalents = kit.spells.filter((x) => x.level === 0 && !known.includes(x));
+  const place = (id: string) => {
+    const slot = picked ?? bar.findIndex((x) => x === null);
+    if (slot < 0) {
+      say('Linja er full. Trykk på plassen du vil bytte først.');
+      return;
+    }
+    say(setBarSlot(profile, specIndex, slot, id));
+    setPicked(null);
+    sfx.click();
+  };
   return (
-    <div className="home-grid">
-      <section className="panel wide">
-        <h2>
-          Handlingslinja <small className="dim">tast 1–0 · {RESOURCE_NAMES[kit.resource]}{kit.formResources ? ' (raseri i bjørneham, energi i katteham)' : ''}</small>
-        </h2>
+    <div className="spells">
+      <Panel title="Handlingslinja" side={<span className="dim">{RESOURCE_NAMES[kit.resource]}{kit.formResources ? ', raseri i bjørneham og energi i katteham' : ''}</span>}>
         <div className="bar-editor">
           {bar.map((id, i) => {
             const sp = id ? known.find((x) => x.id === id) : undefined;
             return (
-              <button key={i} className={`bar-slot ${picked === i ? 'picked' : ''} ${sp ? '' : 'empty'}`} onClick={() => setPicked(picked === i ? null : i)} title={sp?.name ?? 'Tom plass'}>
-                <span className="key">{(i + 1) % 10}</span>
-                <span className="icon">{sp?.icon ?? '＋'}</span>
-                <span className="label">{sp?.name ?? ''}</span>
+              <button key={i} className={`slot ${picked === i ? 'queued' : ''} ${sp ? '' : 'empty'}`} onClick={() => setPicked(picked === i ? null : i)} title={sp?.name ?? 'Tom plass'}>
+                {sp && <Icon sign={sp.icon} tile={schoolOf(sp.effects)} />}
+                <span className="key">{keyName(i)}</span>
               </button>
             );
           })}
+          <p>
+            {picked === null ? (
+              'Trykk på en plass og så på en trolldom for å bytte den ut.'
+            ) : (
+              <>
+                Velg en trolldom til tasten {keyName(picked)}, eller{' '}
+                <button
+                  className="link"
+                  onClick={() => {
+                    say(setBarSlot(profile, specIndex, picked, null));
+                    setPicked(null);
+                  }}
+                >
+                  tøm plassen
+                </button>
+              </>
+            )}
+          </p>
         </div>
-        <p className="dim small">
-          {picked === null ? 'Trykk på en plass, og så på en trolldom under for å sette den der.' : `Plass ${(picked + 1) % 10}: velg en trolldom under, eller `}
-          {picked !== null && (
-            <button
-              className="link"
-              onClick={() => {
-                say(setBarSlot(profile, specIndex, picked, null));
-                setPicked(null);
-              }}
-            >
-              tøm plassen
-            </button>
-          )}
-        </p>
-      </section>
-      <section className="panel wide">
-        <h2>
-          Trolldomsboka <small className="dim">{kit.name.toLowerCase()} · nivå {level}</small>
-        </h2>
+      </Panel>
+      <Panel title="Trolldomsboka" className="book">
         <ul className="spell-list">
           {known.map((sp) => (
             <li key={sp.id} className={bar.includes(sp.id) ? 'on' : ''}>
-              <span className="spell-icon">{sp.icon}</span>
-              <div>
-                <b>{sp.name}</b>
-                {sp.level === 0 && <span className="tag">talent</span>}
-                <small className="dim">{spellMeta(sp, classId)}</small>
-                <small className="desc">{sp.description}</small>
-              </div>
-              <button
-                className="go small"
-                onClick={() => {
-                  const slot = picked ?? bar.findIndex((x) => x === null);
-                  if (slot < 0) {
-                    say('Linja er full. Trykk på en plass først.');
-                    return;
-                  }
-                  say(setBarSlot(profile, specIndex, slot, sp.id));
-                  setPicked(null);
-                  sfx.click();
-                }}
-              >
-                {picked !== null ? `Til plass ${(picked + 1) % 10}` : bar.includes(sp.id) ? 'På linja' : 'Legg til'}
+              <button onClick={() => place(sp.id)} title={picked !== null ? `Legg på tasten ${keyName(picked)}` : bar.includes(sp.id) ? 'Ligger på linja' : 'Legg på linja'}>
+                <Icon sign={sp.icon} tile={schoolOf(sp.effects)} size={54} />
+                <span>
+                  <b>
+                    {sp.name}
+                    {sp.level === 0 && <em>talent</em>}
+                    {bar.includes(sp.id) && <kbd>{keyName(bar.indexOf(sp.id))}</kbd>}
+                  </b>
+                  <small className="dim">{spellMeta(sp, classId)}</small>
+                  <small>{sp.description}</small>
+                </span>
               </button>
             </li>
           ))}
+          {upcoming.map((sp) => (
+            <li key={sp.id} className="future">
+              <div>
+                <Icon sign={sp.icon} tile={schoolOf(sp.effects)} size={54} />
+                <span>
+                  <b>{sp.name}</b>
+                  <small className="dim">Lærer du på nivå {sp.level}</small>
+                  <small>{sp.description}</small>
+                </span>
+              </div>
+            </li>
+          ))}
         </ul>
-        {upcoming.length > 0 && (
-          <>
-            <h3 className="dim small">Lærer snart</h3>
-            <ul className="spell-list future">
-              {upcoming.map((sp) => (
-                <li key={sp.id}>
-                  <span className="spell-icon">{sp.icon}</span>
-                  <div>
-                    <b>{sp.name}</b> <small className="dim">nivå {sp.level}</small>
-                    <small className="desc">{sp.description}</small>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {fromTalents.length > 0 && <p className="dim small">Fra talenter: {fromTalents.map((x) => x.name).join(', ')}.</p>}
-      </section>
+        {fromTalents.length > 0 && <p className="dim">Fra talenter: {fromTalents.map((x) => x.name).join(', ')}.</p>}
+      </Panel>
     </div>
   );
 }
@@ -405,69 +354,37 @@ function AbilitiesTab({ profile, specIndex, say }: { profile: Profile; specIndex
 
   return (
     <div className="home-grid">
-      <section className="panel wide">
-        <p className="dim small">
-          Utstyr lærer deg passive evner. Mens du har tingen på deg kan du bruke evnen, og hvert raid gir AP. Når baren er full, kan du den for alltid. Trolldom kommer fra
-          klassen og nivået ditt.
-        </p>
-      </section>
       {kinds.map((kind) => {
         const slotted = spec.abilities[kind];
         const known = ABILITY_LIST.filter((a) => a.kind === kind && (available.has(a.id) || (h.ap[a.id] ?? 0) > 0));
         return (
-          <section className="panel" key={kind}>
-            <h2>
-              {ABILITY_KIND_NAMES[kind]}{' '}
-              <small className="dim">
-                {slotted.length}/{ABILITY_SLOTS[kind]} plasser · alltid på
-              </small>
-            </h2>
-            {slotted.length > 0 && (
-              <ol className="slotted">
-                {slotted.map((id, i) => (
-                  <li key={id}>
-                    <b>{ABILITIES[id]?.name}</b>
-                    <span className="row-actions">
-                      {i > 0 && (
-                        <button className="link" onClick={() => moveAbility(profile, specIndex, kind, id, -1)}>
-                          ↑
-                        </button>
-                      )}
-                      <button className="link" onClick={() => say(slotAbility(profile, specIndex, kind, id))}>
-                        ta ut
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
+          <Panel key={kind} title={ABILITY_KIND_NAMES[kind]} side={<span className="dim">{slotted.length} av {ABILITY_SLOTS[kind]} i bruk</span>}>
+            {known.length === 0 && <p className="lead">Ingen ennå. Finn utstyr som lærer deg noe: bruk tingen i noen raid, og evnen er din for alltid.</p>}
             <ul className="ability-list">
               {known.map((a) => {
-                const usable = available.has(a.id);
-                const isSlotted = slotted.includes(a.id);
+                const usable = available.has(a.id), on = slotted.includes(a.id);
                 return (
-                  <li key={a.id} className={`${isSlotted ? 'on' : ''} ${usable ? '' : 'off'}`}>
+                  <li key={a.id} className={`${on ? 'on' : ''} ${usable ? '' : 'off'}`}>
                     <div>
                       <b>{a.name}</b>
-                      <small className="desc">{a.description}</small>
-                      <small className={h.learned.includes(a.id) ? 'ok' : 'dim'}>{status(a)}</small>
-                      {!h.learned.includes(a.id) && (
-                        <div className="ap-bar">
-                          <div className="ap-fill" style={{ width: `${Math.min(100, ((h.ap[a.id] ?? 0) / Math.max(1, a.ap)) * 100)}%` }} />
-                        </div>
-                      )}
+                      <small>{a.description}</small>
+                      {h.learned.includes(a.id) ? <small className="ok">Lært</small> : <Bar value={h.ap[a.id] ?? 0} max={a.ap} text={status(a)} />}
                     </div>
-                    {usable && !isSlotted && (
-                      <button className="go small" onClick={() => say(slotAbility(profile, specIndex, kind, a.id))}>
-                        Sett inn
+                    {on && slotted.indexOf(a.id) > 0 && (
+                      <button className="link" title="Flytt opp" onClick={() => moveAbility(profile, specIndex, kind, a.id, -1)}>
+                        Opp
+                      </button>
+                    )}
+                    {(usable || on) && (
+                      <button className={`btn small ${on ? 'dim' : ''}`} onClick={() => say(slotAbility(profile, specIndex, kind, a.id))}>
+                        {on ? 'Ta ut' : 'Bruk'}
                       </button>
                     )}
                   </li>
                 );
               })}
-              {known.length === 0 && <li className="dim small">Ingen ennå. Finn utstyr som lærer deg noe.</li>}
             </ul>
-          </section>
+          </Panel>
         );
       })}
     </div>
@@ -489,12 +406,30 @@ function TalentsTab({ profile, specIndex, classId, say }: { profile: Profile; sp
   const focusRank = focus ? (points[focus.id] ?? 0) : 0;
   const focusWhy = focus ? cannotAdd(classId, level, points, focus.id) : null;
   return (
-    <div>
-      <p className="dim small center">
-        {level < FIRST_TALENT_LEVEL ? `Talenter åpner på nivå ${FIRST_TALENT_LEVEL}.` : `${free} ledige poeng`} · {CLASSES[classId].name} · én rad åpner seg for hvert 5. poeng i
-        treet · pilene viser hva som må fylles først · høyreklikk (eller trykk lenge) for å ta ut et poeng.{' '}
+    <div className="talents">
+      <Panel className="talent-info">
+        {focus ? (
+          <>
+            <Icon sign={focus.icon} size={54} />
+            <div>
+              <b>
+                {focus.name} <span className="dim">{focusRank} av {focus.ranks}</span>
+              </b>
+              <p>{focus.description}</p>
+              {focusWhy && focusRank < focus.ranks && <p className="bad">{focusWhy}</p>}
+            </div>
+          </>
+        ) : (
+          <>
+            <Icon sign="🌟" size={54} />
+            <div>
+              <b>{level < FIRST_TALENT_LEVEL ? `Talenter åpner på nivå ${FIRST_TALENT_LEVEL}` : `${free} ledige poeng`}</b>
+              <p className="dim">Fem poeng i et tre åpner neste rad. Høyreklikk tar et poeng ut igjen.</p>
+            </div>
+          </>
+        )}
         <button
-          className="link"
+          className="btn dim"
           disabled={pointsSpent(points) === 0}
           onClick={() => {
             if (window.confirm(`Nullstille talentene for ${TALENT_RESET_COST} gull?`))
@@ -504,27 +439,10 @@ function TalentsTab({ profile, specIndex, classId, say }: { profile: Profile; sp
               );
           }}
         >
-          Nullstill ({TALENT_RESET_COST} 💰)
+          Nullstill <Gold n={TALENT_RESET_COST} />
         </button>
-      </p>
-      {trees.length === 0 && <p className="center dim">Talenttrærne for {CLASSES[classId].name.toLowerCase()} blir plantet akkurat nå. Kom tilbake snart!</p>}
-      <div className="talent-info panel">
-        {focus ? (
-          <>
-            <b>
-              {focus.icon} {focus.name}
-            </b>{' '}
-            <span className="dim">
-              {focusRank}/{focus.ranks}
-            </span>
-            <div>{focus.description}</div>
-            {focusWhy && focusRank < focus.ranks && <div className="dim small">{focusWhy}</div>}
-          </>
-        ) : (
-          <span className="dim">Pek på (eller trykk på) et talent for å se hva det gjør.</span>
-        )}
-      </div>
-      <div className="trees wow">
+      </Panel>
+      <div className="trees">
         {trees.map((tree) => (
           <TalentTree key={tree.id} tree={tree} classId={classId} level={level} points={points} profile={profile} specIndex={specIndex} say={say} onFocus={setFocus} />
         ))}
@@ -559,10 +477,12 @@ function TalentTree({
   const cy = (t: TalentDef) => ((t.row - 0.5) / TALENT_ROWS) * 100;
   return (
     <section className="panel tree">
-      <h2>
-        {tree.icon} {tree.name} <small className="dim">{spent} poeng</small>
-      </h2>
-      <p className="dim small">{tree.role}</p>
+      <header className="panel-head">
+        <Icon sign={tree.icon} size={40} />
+        <h2>{tree.name}</h2>
+        <b className="tree-points">{spent}</b>
+      </header>
+      <p className="dim">{tree.role}</p>
       <div className="talent-grid" style={{ gridTemplateColumns: `repeat(${TALENT_COLS}, 1fr)`, gridTemplateRows: `repeat(${TALENT_ROWS}, 1fr)` }}>
         <svg className="talent-arrows" viewBox="0 0 100 100" preserveAspectRatio="none">
           {tree.talents
@@ -588,7 +508,7 @@ function TalentTree({
               key={t.id}
               className={`wow-talent ${state} ${t.effect.grants ? 'grants' : ''}`}
               style={{ gridColumn: t.col, gridRow: t.row }}
-              title={`${t.name} (${rank}/${t.ranks})\n${t.description}${why && rank < t.ranks ? `\n\n${why}` : ''}`}
+              aria-label={`${t.name}, ${rank} av ${t.ranks}`}
               onMouseEnter={() => onFocus(t)}
               onFocus={() => onFocus(t)}
               onClick={() => {
@@ -602,7 +522,7 @@ function TalentTree({
                 say(cannotRemove(classId, points, t.id) ?? removeTalent(profile, specIndex, t.id));
               }}
             >
-              <span className="t-icon">{t.icon}</span>
+              <Icon sign={t.icon} tile={state === 'locked' ? 'steel' : 'plain'} size={42} />
               <span className="t-rank">
                 {rank}/{t.ranks}
               </span>
@@ -628,52 +548,47 @@ function TrainerTab({ profile, say }: { profile: Profile; say: (m: string | null
   const [line, setLine] = useState(0);
   return (
     <div className="home-grid">
-      <section className="panel wide trainer">
-        <div className="npc">🧔‍♂️</div>
-        <div>
-          <h2>Heltetreneren</h2>
-          <p className="npc-line" onClick={() => setLine((line + 1) % TRAINER_LINES.length)}>
-            «{TRAINER_LINES[line]}» <small className="dim">(trykk for mer)</small>
-          </p>
-        </div>
-      </section>
-      <section className="panel">
-        <h2>Dobbel spesialisering</h2>
-        <p className="dim small">
-          Sett opp to spesialiseringer, hver med sitt våpen, utstyr og sine evner. I raidet bytter du med X eller ⇄-knappen når ingen fiender er i nærheten. Byttet
-          tar 3 sekunder og avbrytes hvis du blir truffet.
-        </p>
+      <Panel title="Heltetreneren">
+        <button className="npc-row" onClick={() => setLine((line + 1) % TRAINER_LINES.length)}>
+          <Icon sign="🎖️" size={72} />
+          <p className="npc-line">«{TRAINER_LINES[line]}»</p>
+        </button>
+        <h3>To spesialiseringer</h3>
+        <p>Sett opp to helter i én, hver med sitt våpen, utstyr og sine talenter. Bytt med X i raidet når ingen fiender er i nærheten.</p>
         {h.dualSpec ? (
-          <p className="status live">✔ Du har dobbel spesialisering. Velg spesialisering øverst på siden.</p>
+          <p className="ok">Du har to spesialiseringer. Velg mellom dem øverst på siden.</p>
         ) : (
           <button
-            className="primary"
+            className="btn go-in"
             disabled={profile.gold < DUAL_SPEC_COST}
             onClick={() =>
               buyDualSpec(profile).then(
                 () => {
                   sfx.fanfare();
-                  say('Dobbel spesialisering kjøpt! Sett opp spes. 2 med et annet våpen.');
+                  say('Kjøpt! Sett opp den andre spesialiseringen med et annet våpen.');
                 },
                 (e: unknown) => say(e instanceof Error ? e.message : String(e)),
               )
             }
           >
-            Kjøp for {DUAL_SPEC_COST} 💰
+            Kjøp for <Gold n={DUAL_SPEC_COST} />
           </button>
         )}
-      </section>
-      <section className="panel">
-        <h2>Klasser</h2>
+      </Panel>
+      <Panel title="Klassene">
+        <p className="dim">Alle startvåpnene ligger i sekken. Ta på et annet våpen for å bytte klasse.</p>
         <ul className="class-list">
           {CLASS_IDS.map((c) => (
             <li key={c}>
-              <b>{CLASSES[c].name}</b> <span className="dim">({CLASSES[c].weapon})</span>
-              <small>{CLASSES[c].description}</small>
+              <img src={portrait('hero', c)} alt="" />
+              <span>
+                <b>{CLASSES[c].name}</b> <small className="dim">{CLASSES[c].weapon}</small>
+                <small>{CLASSES[c].description}</small>
+              </span>
             </li>
           ))}
         </ul>
-      </section>
+      </Panel>
     </div>
   );
 }

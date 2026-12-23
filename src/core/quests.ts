@@ -53,15 +53,15 @@ export interface QuestDef {
 const DAILY: QuestDef[] = [
   { id: 'd_wins', title: 'Plyndrerens frokost', goal: { kind: 'wins' }, target: 3, reward: { gold: 150, xp: 60 }, text: 'Vinn tre raid i dag.' },
   { id: 'd_stars', title: 'Stjernestøv', goal: { kind: 'stars' }, target: 6, reward: { gold: 120, xp: 60 }, text: 'Samle seks stjerner.' },
-  { id: 'd_snot', title: 'Lommetørkle-tjeneste', goal: { kind: 'kills', monster: 'snotling' }, target: 15, reward: { gold: 80, materials: { snot: 4 } }, text: 'Rydd opp 15 snørrlinger.' },
-  { id: 'd_bones', title: 'Knokkelkvote', goal: { kind: 'kills', monster: 'skeleton_archer' }, target: 6, reward: { gold: 100, materials: { bone: 4 } }, text: 'Pensjoner seks skjelettskyttere.' },
-  { id: 'd_trolls', title: 'Trollfelling', goal: { kind: 'kills', monster: 'troll' }, target: 3, reward: { gold: 120, materials: { hair: 3 } }, text: 'Felle tre troll. De er store, men treige.' },
-  { id: 'd_boss', title: 'Hodejakt', goal: { kind: 'bossKills' }, target: 2, reward: { gold: 150, xp: 80 }, text: 'Beseir to sluttbosser.' },
+  { id: 'd_snot', title: 'Lommetørkle-tjeneste', goal: { kind: 'kills', monster: 'snotling' }, target: 15, reward: { gold: 80, materials: { snot: 4 } }, text: 'Rydd opp 15 av de små, i hvilken som helst dungeon.' },
+  { id: 'd_bones', title: 'Kikkertsikte', goal: { kind: 'kills', monster: 'skeleton_archer' }, target: 6, reward: { gold: 100, materials: { bone: 4 } }, text: 'Pensjoner seks skyttere.' },
+  { id: 'd_trolls', title: 'Kjempefelling', goal: { kind: 'kills', monster: 'troll' }, target: 3, reward: { gold: 120, materials: { hair: 3 } }, text: 'Fell tre kjemper. De er store, men treige.' },
+  { id: 'd_boss', title: 'Hodejakt', goal: { kind: 'bossKills' }, target: 2, reward: { gold: 150, xp: 80 }, text: 'Beseir to bosser.' },
   { id: 'd_chests', title: 'Kistetyv', goal: { kind: 'chests' }, target: 2, reward: { gold: 120, materials: { crystal: 1 } }, text: 'Åpne to bonuskister.' },
   { id: 'd_nodeath', title: 'Uten en skramme', goal: { kind: 'noDeathWins' }, target: 2, reward: { gold: 150, xp: 70 }, text: 'Vinn to raid uten å dø.' },
   { id: 'd_mine', title: 'Gruvearbeider', goal: { kind: 'mine' }, target: 2, reward: { gold: 60, xp: 40 }, text: 'Samle fra gruva to ganger.' },
   { id: 'd_three', title: 'Perfeksjonist', goal: { kind: 'threeStars' }, target: 1, reward: { gold: 150, xp: 60 }, text: 'Få tre stjerner i ett raid.' },
-  { id: 'd_ai', title: 'Adelsbesøk', goal: { kind: 'aiWins' }, target: 2, reward: { gold: 130, xp: 60 }, text: 'Vinn mot to av dagens AI-slott.' },
+  { id: 'd_ai', title: 'Rundreise', goal: { kind: 'aiWins' }, target: 2, reward: { gold: 130, xp: 60 }, text: 'Kom deg gjennom to av de ni dungeonene.' },
   { id: 'd_gold', title: 'Lommepenger', goal: { kind: 'raidGold' }, target: 150, reward: { gold: 100, xp: 50 }, text: 'Plukk opp 150 gull i rommene.' },
 ];
 
@@ -87,12 +87,12 @@ export const STORY: QuestDef[] = [
   },
   {
     id: 's2',
-    title: 'Et ordentlig slott',
+    title: 'Et ordentlig gjemmested',
     goal: { kind: 'validate' },
     target: 1,
     reward: { gold: 250, xp: 120, materials: { scrap: 4 } },
-    text: 'Den som vil bli rik, må ha et sted å gjemme pengene. Bygg et slott og klar det selv – det kalles validering. Kongen gjorde aldri det. Han har folk til sånt.',
-    done: 'Et slott! Med feller! Kongens slott har bare en vaktmester som heter Ole.',
+    text: 'Den som vil bli rik, må ha et sted å gjemme pengene. Bygg din egen dungeon, og klar den selv. Kongen gjorde aldri det. Han har folk til sånt.',
+    done: 'En hel dungeon! Med feller! Kongen har bare en vaktmester som heter Ole.',
   },
   {
     id: 's3',
@@ -105,11 +105,11 @@ export const STORY: QuestDef[] = [
   },
   {
     id: 's4',
-    title: 'Trollhøvdingens skjegg',
+    title: 'Skjelv i kjelleren',
     goal: { kind: 'bossKills', boss: 'troll_chieftain' },
     target: 1,
     reward: { gold: 400, xp: 200, weaponTier: 2 },
-    text: 'Trollhøvdingen skylder Kongen penger. Kongen skylder meg penger. Hvis du beseirer høvdingen, kansellerer vi liksom hverandre ut. Matematikk!',
+    text: 'Rotkongen, abbed Malmklang og jotunkong Hrim skylder Kongen penger. Kongen skylder meg penger. Slår du en av dem, kansellerer vi hverandre ut. Matematikk!',
     done: 'Her, et våpen fra Kongens våpenkammer. Han merker det ikke. Han teller bare gull, ikke sverd.',
   },
   {
@@ -123,12 +123,12 @@ export const STORY: QuestDef[] = [
   },
   {
     id: 's6',
-    title: 'Snørrkongens nese',
+    title: 'De som roper på hjelp',
     goal: { kind: 'bossKills', boss: 'snot_king' },
     target: 1,
     reward: { gold: 600, xp: 250, materials: { crystal: 2 } },
-    text: 'Det finnes en annen konge – Snørrkongen. Han er ikke rikere enn Kongen, men han er klissete. Beseir ham, for moralen.',
-    done: 'Æsj. Men godt gjort. Vask hendene før du tar i gullet.',
+    text: 'Storformann Knusk, Moder Morkel og Smimester Brannkjeft gjør ingenting selv. De roper på andre. Akkurat som Kongen. Beseir en av dem, for moralen.',
+    done: 'Godt gjort. Vask hendene før du tar i gullet.',
   },
   {
     id: 's7',
@@ -136,16 +136,16 @@ export const STORY: QuestDef[] = [
     goal: { kind: 'friendRaids' },
     target: 3,
     reward: { gold: 700, xp: 300 },
-    text: 'Ingen blir rik alene. Man blir rik av andre! Raid slottene til venner eller familie tre ganger. Det er tradisjon. Kongen kaller det skatt.',
+    text: 'Ingen blir rik alene. Man blir rik av andre! Raid det familien har bygget, tre ganger. Det er tradisjon. Kongen kaller det skatt.',
     done: 'Hører jeg tenners gnissel fra vennene dine? Det er lyden av fremgang.',
   },
   {
     id: 's8',
-    title: 'Ildheksas regnskap',
+    title: 'Regnskapet som brant',
     goal: { kind: 'bossKills', boss: 'fire_witch' },
     target: 1,
     reward: { gold: 900, xp: 400, weaponTier: 3 },
-    text: 'Ildheksa fører Kongens regnskap. Det brenner hver gang revisoren kommer. Beseir henne, så ser vi hva som egentlig står i bøkene.',
+    text: 'Faraoen, Askedronningen og Tidevannsdronningen fører hver sin del av Kongens regnskap. Det brenner hver gang revisoren kommer. Beseir en av dem, så ser vi hva som står der.',
     done: 'Bøkene sier … Kongen har lånt penger av sin egen mor. Jeg visste det! Ta dette våpenet. Det var hans.',
   },
   {
@@ -280,6 +280,10 @@ export function progressFor(goal: Goal, e: QuestEvent): number {
   }
 }
 
+/** Every people has its own names; quests ask for the kind. */
+const KIND_NAMES: Partial<Record<MonsterId, string>> = { snotling: 'av de små', skeleton_archer: 'skyttere', troll: 'kjemper', shaman: 'av dem som leger', shield_guard: 'skjoldbærere', fire_imp: 'ildkastere', bomb_beetle: 'biller' };
+const BOSS_NAMES: Partial<Record<MonsterId, string>> = { troll_chieftain: 'Rotkongen, abbed Malmklang eller jotunkong Hrim', snot_king: 'Storformann Knusk, Moder Morkel eller Smimester Brannkjeft', fire_witch: 'faraoen, Askedronningen eller Tidevannsdronningen' };
+
 export function goalText(q: QuestDef): string {
   const g = q.goal;
   const t = q.target;
@@ -291,15 +295,15 @@ export function goalText(q: QuestDef): string {
     case 'threeStars':
       return t === 1 ? 'Få tre stjerner i et raid.' : `Få tre stjerner ${t} ganger.`;
     case 'kills':
-      return g.monster ? `Beseir ${t} × ${MONSTERS[g.monster].name}.` : `Beseir ${t} monstre.`;
+      return g.monster ? `Beseir ${t} ${KIND_NAMES[g.monster] ?? 'fiender'}.` : `Beseir ${t} monstre.`;
     case 'bossKills':
-      return g.boss ? `Beseir ${MONSTERS[g.boss].name}.` : `Beseir ${t} sluttbosser.`;
+      return g.boss ? `Beseir ${BOSS_NAMES[g.boss] ?? 'sjefen'}.` : `Beseir ${t} bosser.`;
     case 'chests':
       return `Åpne ${t} bonuskister.`;
     case 'friendRaids':
       return `Raid venner eller familie ${t} ganger.`;
     case 'aiWins':
-      return `Vinn mot ${t} AI-slott.`;
+      return `Vinn i ${t} dungeons.`;
     case 'noDeathWins':
       return `Vinn ${t} raid uten å dø.`;
     case 'classWins':
@@ -309,7 +313,7 @@ export function goalText(q: QuestDef): string {
     case 'forge':
       return 'Smi et våpen i Smia.';
     case 'validate':
-      return 'Valider slottet ditt.';
+      return 'Bygg en dungeon og klar den selv.';
     case 'merchant':
       return 'Finn Gubben Gnom i et raid.';
     case 'level':

@@ -5,12 +5,15 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:single": "tsc --noEmit && vite build --mode single",
+    "build:whole": "tsc --noEmit && vite build --mode whole",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build:server": "vite build --config vite.server.config.ts"
   },
   "dependencies": {
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/almendra": "^5.3.1",
     "@supabase/supabase-js": "^2.119.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -32,5 +35,5 @@
   },
   "private": true,
   "type": "module",
-  "description": "Rikere enn Kongen – bygg slott, plyndre venner og AI-slott, bli rikere enn kongen."
+  "description": "Rikere enn Kongen – ni dungeoner, ti klasser, egne dungeoner å bygge, og en konge å bli rikere enn."
 }

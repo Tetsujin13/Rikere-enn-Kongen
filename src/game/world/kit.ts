@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { painted, paintedNormal, type PaintName } from '../textures';
+import { painted, paintedGlow, paintedNormal, type PaintName } from '../textures';
 
 export interface Lamp {
   x: number;
@@ -19,7 +19,8 @@ export interface Lamp {
   range: number;
 }
 
-export type Surface = PaintName | 'glow' | 'shaft';
+/** `mix:a:b` lays b over a where `blend` says so. */
+export type Surface = PaintName | 'glow' | 'shaft' | `mix:${PaintName}:${PaintName}`;
 
 export interface AddOptions {
   at?: THREE.Matrix4;
@@ -33,6 +34,8 @@ export interface AddOptions {
   clean?: boolean;
   /** Light bounced up to high ceilings, which no lamp reaches. */
   lift?: number;
+  /** For `mix:` surfaces: how much of the second picture lies here, 0..1. */
+  blend?: (x: number, z: number) => number;
 }
 
 const up = new THREE.Vector3(0, 1, 0);
@@ -91,6 +94,36 @@ export interface BakeContext {
 
 /** One flicker for all baked light, moved along each frame by the renderer. */
 export const flicker = { value: 1 };
+/** Seconds, and how strongly the light ripples as if through water. */
+export const worldTime = { value: 0 };
+export const caustics = { value: 0 };
+/** The hero's shoulders: whatever stands between them and the camera turns to lace. */
+export const heroAt = { value: new THREE.Vector3(0, -99, 0) };
+/** 1: the camera stands inside a wall, and what is nearer than the hero is cut away. */
+export const cutAway = { value: 0 };
+export const SEE_THROUGH = `
+uniform vec3 uHeroAt;
+uniform float uCut;
+void seeThrough(vec3 p) {
+  vec3 q = p - cameraPosition;
+  vec3 d = uHeroAt - cameraPosition;
+  float t = dot(q, d) / max(0.01, dot(d, d));
+  float k = max(smoothstep(1.7, 0.7, length(q)), smoothstep(1.15, 0.7, length(q - d * t)) * step(0.0, t) * step(t, 0.8) * 0.92);
+  if (uCut > 0.0 && p.y > uHeroAt.y - 1.2) k = max(k, uCut * smoothstep(0.98, 0.86, t));
+  if (k > 0.01 && fract(52.9829 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711, 0.00584)))) < k) discard;
+}`;
+const RIPPLES = `
+uniform float uTime;
+uniform float uCaustic;
+float ripple(vec2 p) {
+  // Two sets of bent waves: where they meet, the light gathers.
+  float t = uTime * 0.55;
+  vec2 q = p + 0.35 * vec2(sin(p.y * 1.7 + t), cos(p.x * 1.5 - t * 1.1));
+  float a = abs(sin(q.x * 1.9 + sin(q.y * 1.3 + t * 0.9)) + sin(q.y * 1.7 - t * 0.7 + sin(q.x * 1.1)));
+  return pow(clamp(1.0 - a * 0.62, 0.0, 1.0), 3.0);
+}`;
+/** Lamps that are stored in the corners instead of being worked out per point. */
+export const ONLY_TWO = (): string => THREE.ShaderChunk.lights_fragment_begin.replace('for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ )', 'for ( int i = 0; i < 2; i ++ )');
 
 const bakedMaterials = new Map<string, THREE.Material>();
 
@@ -103,26 +136,43 @@ function material(s: Surface): THREE.Material {
   else if (s === 'shaft') m = new THREE.MeshBasicMaterial({ map: shaftTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
   else {
     const banner = s.endsWith('_banner');
+    const [, first, second] = s.startsWith('mix:') ? (s.split(':') as [string, PaintName, PaintName]) : [null, s as PaintName, null];
     const std = new THREE.MeshStandardMaterial({
-      map: painted(s),
+      map: painted(first),
       vertexColors: true,
-      roughness: s === 'm_metal' ? 0.42 : s.endsWith('_floor') ? 0.72 : 0.92,
+      roughness: s === 'm_metal' ? 0.42 : first === 'is_floor' || first === 'is_wall' ? 0.38 : first.endsWith('_floor') ? 0.72 : 0.92,
       metalness: s === 'm_metal' ? 0.35 : 0,
       ...(banner ? { alphaTest: 0.5, side: THREE.DoubleSide } : {}),
     });
-    const n = paintedNormal(s);
+    const n = paintedNormal(first);
     if (n) {
       std.normalMap = n;
       std.normalScale.set(0.9, 0.9);
     }
+    const hot = paintedGlow(first);
     std.onBeforeCompile = (shader) => {
       shader.uniforms.uFlicker = flicker;
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 baked;\nvarying vec3 vBaked;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBaked = baked;');
+      shader.uniforms.uTime = worldTime;
+      shader.uniforms.uCaustic = caustics;
+      shader.uniforms.uHeroAt = heroAt;
+    shader.uniforms.uCut = cutAway;
+      if (second) shader.uniforms.map2 = { value: painted(second) };
+      if (hot) shader.uniforms.uHot = { value: hot };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nattribute vec3 baked;\nvarying vec3 vBaked;\nvarying vec3 vAt;${second ? '\nattribute float blend;\nvarying float vBlend;' : ''}`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBaked = baked;\nvAt = position;${second ? '\nvBlend = blend;' : ''}`);
       // The lamps are in `baked`: only the first two moving lights (the hero's and the flash of spells) are worked out here.
-      const lights = THREE.ShaderChunk.lights_fragment_begin.replace('for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ )', 'for ( int i = 0; i < 2; i ++ )');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vBaked;\nuniform float uFlicker;')
-        .replace('#include <lights_fragment_begin>', lights)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vBaked;\nvarying vec3 vAt;\nuniform float uFlicker;${second ? '\nvarying float vBlend;\nuniform sampler2D map2;' : ''}${hot ? '\nuniform sampler2D uHot;' : ''}${RIPPLES}${SEE_THROUGH}`)
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nseeThrough(vAt);')
+        .replace('#include <map_fragment>', second ? `
+vec4 over = texture2D(map2, vMapUv);
+vec4 under = texture2D(map, vMapUv);
+// The brighter grains of the drift lie on top: a ragged edge instead of a fade.
+float lay = smoothstep(0.42, 0.62, vBlend + (dot(over.rgb, vec3(0.33)) - dot(under.rgb, vec3(0.33))) * 0.35 + (over.g - 0.5) * 0.18);
+diffuseColor *= mix(under, over, lay);` : '#include <map_fragment>')
+        .replace('#include <normal_fragment_maps>', second && n ? '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, normalize(vNormal), lay * 0.8));' : '#include <normal_fragment_maps>')
+        .replace('#include <lights_fragment_begin>', ONLY_TWO())
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
@@ -131,10 +181,12 @@ function material(s: Surface): THREE.Material {
   vec3 above = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz * 0.7 + normalize(vNormal) * 0.8);
   float relief = clamp(dot(normal, above) / max(0.25, dot(normalize(vNormal), above)), 0.45, 1.55);
   totalEmissiveRadiance += diffuseColor.rgb * vBaked * relief * uFlicker;
+  if (uCaustic > 0.0) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.7, 1.0, 1.0) * ripple(vAt.xz * 0.8 + vAt.y * 0.4) * uCaustic * 0.9;
+  ${hot ? 'float heat = texture2D(uHot, vMapUv).r; totalEmissiveRadiance += vec3(1.0, 0.36, 0.08) * heat * heat * (1.15 + 0.35 * sin(uTime * 1.3 + vAt.x * 0.4 + vAt.z * 0.3));' : ''}
 }`,
         );
     };
-    std.customProgramCacheKey = () => `world:${banner}:${!!n}`;
+    std.customProgramCacheKey = () => `world:${banner}:${!!n}:${!!second}:${!!hot}`;
     m = std;
   }
   m.userData.keep = true;
@@ -194,6 +246,11 @@ export class Kit {
     const col = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) col.set([c.r, c.g, c.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (surface.startsWith('mix:')) {
+      const b = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) b[i] = o.blend?.(pos.getX(i), pos.getZ(i)) ?? 0;
+      g.setAttribute('blend', new THREE.BufferAttribute(b, 1));
+    }
     g.userData.clean = !!o.clean;
     g.userData.lift = o.lift ?? 0;
     const lot = this.lots.get(surface) ?? [];
@@ -228,7 +285,7 @@ export class Kit {
       const basic = surface === 'glow' || surface === 'sol_glass' || surface === 'shaft';
       if (!basic) for (const g of geos) bake(g, cells, key, ctx);
       const mesh = new THREE.Mesh(mergeGeometries(geos)!, material(surface));
-      mesh.castShadow = !basic && !surface.endsWith('_floor') && !surface.endsWith('_vault') && !surface.endsWith('_wall');
+      mesh.castShadow = !basic && !surface.startsWith('mix:') && !surface.endsWith('_floor') && !surface.endsWith('_vault') && !surface.endsWith('_wall');
       mesh.receiveShadow = !basic;
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
@@ -237,6 +294,9 @@ export class Kit {
     return group;
   }
 }
+
+/** Where several lamps meet, light piles up less and less instead of burning out. */
+export const soften = (m: number): number => (m <= 0.7 ? 1 : (0.7 + (m - 0.7) / (1 + (m - 0.7) * 1.2)) / m);
 
 function bake(g: THREE.BufferGeometry, cells: Map<number, Lamp[]>, key: (x: number, z: number) => number, ctx: BakeContext): void {
   const pos = g.getAttribute('position');
@@ -276,9 +336,10 @@ function bake(g: THREE.BufferGeometry, cells: Map<number, Lamp[]>, key: (x: numb
       gr += l.color.g * k;
       b += l.color.b * k;
     }
-    out[i * 3] = r;
-    out[i * 3 + 1] = gr;
-    out[i * 3 + 2] = b;
+    const s = soften(Math.max(r, gr, b));
+    out[i * 3] = r * s;
+    out[i * 3 + 1] = gr * s;
+    out[i * 3 + 2] = b * s;
     if (!clean) {
       // Corners collect dust and shadow.
       const h = y - ctx.ground(px, pz);

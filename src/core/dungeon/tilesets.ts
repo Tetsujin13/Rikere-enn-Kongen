@@ -1,13 +1,19 @@
 // The building sets: what a dungeon is made of. How each looks is drawn by
-// src/game/tileset.ts; here is only what both the simulation and the builder need.
+// src/game/world/; here is only what both the simulation and the builder need.
 
-export const TILESET_IDS = ['solkloster', 'gruve', 'krypt'] as const;
+export const TILESET_IDS = ['solkloster', 'gruve', 'krypt', 'grotte', 'skog', 'pyramide', 'hav', 'isen', 'slagg'] as const;
 export type TilesetId = (typeof TILESET_IDS)[number];
 
 export const TILESETS: Record<TilesetId, { name: string; blurb: string }> = {
-  solkloster: { name: 'Solklosteret', blurb: 'Lys kalkstein, hvelv, glassvinduer og blå faner.' },
+  solkloster: { name: 'Solklosteret', blurb: 'Lys kalkstein, steinhvelv, glassvinduer og blå faner.' },
   gruve: { name: 'Gråhakkgruva', blurb: 'Fjellvegger, tømmer, skinner og blå krystaller.' },
   krypt: { name: 'Askekrypten', blurb: 'Mørk stein, gravnisjer og grønne flammer.' },
+  grotte: { name: 'Lysgrotta', blurb: 'Dyp grotte med lysende sopp, tjern og dryppstein.' },
+  skog: { name: 'Tåkeskogen', blurb: 'Ute under åpen himmel: gress, gamle trær og mosegrodde klipper.' },
+  pyramide: { name: 'Solkongens pyramide', blurb: 'Sandstein, malte søyler, gull og sand som siver inn.' },
+  hav: { name: 'Det druknede palasset', blurb: 'På havets bunn: mosaikk, koraller og lys ovenfra.' },
+  isen: { name: 'Frostborgen', blurb: 'Is og snø under nordlyset.' },
+  slagg: { name: 'Slaggsmia', blurb: 'Basalt, jern og elver av lava.' },
 };
 
 /** Ready room sizes. Every room can be stretched afterwards. */
@@ -38,16 +44,25 @@ export const PIECES = {
 export type PieceId = keyof typeof PIECES;
 export const PIECE_IDS = Object.keys(PIECES) as PieceId[];
 
-/** Decoration the builder can place. `solid` things block the way. */
+/** Decoration the builder can place; each set has its own version. `solid` things block the way. */
 export const DECOR = {
+  tre: { name: 'Tre', solid: true },
+  busk: { name: 'Busk', solid: false },
+  stein: { name: 'Stein', solid: true },
+  ruin: { name: 'Ruin', solid: true },
+  statue: { name: 'Statue', solid: true },
+  merke: { name: 'Kjennemerke', solid: true },
+  merke2: { name: 'Kjennemerke 2', solid: true },
+  fakkel: { name: 'Bål', solid: true },
+  lykt: { name: 'Lys', solid: true },
+  krystall: { name: 'Krystall', solid: true },
   kasser: { name: 'Kasser', solid: true },
   toenner: { name: 'Tønner', solid: true },
-  fakkel: { name: 'Bål', solid: true },
-  statue: { name: 'Statue', solid: true },
+  krukke: { name: 'Krukker', solid: true },
+  vaapen: { name: 'Våpenstativ', solid: true },
   benk: { name: 'Benk', solid: true },
   bord: { name: 'Bord', solid: true },
-  krystall: { name: 'Krystall', solid: true },
-  kiste: { name: 'Gravkiste', solid: true },
+  kiste: { name: 'Grav', solid: true },
   bein: { name: 'Knokler', solid: false },
   teppe: { name: 'Teppe', solid: false },
 } as const satisfies Record<string, { name: string; solid: boolean }>;

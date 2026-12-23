@@ -1,28 +1,43 @@
 # Rikere enn Kongen
 
-Build a castle full of monsters and traps, raid your family's and friends' castles
-and AI castles, and get richer than the king. Browser game in TypeScript + Three.js.
-The design document lives in Claude Docs ("Rikere enn Kongen – designdokument og
-teknisk spesifikasjon").
+A dungeon game for the browser, for family and friends: ten classes, nine places to
+raid, cards that change your hero during a run, dungeons you build for one another,
+and a king to become richer than. TypeScript, Three.js, React, Supabase.
 
 ## Run it
 
 ```bash
 npm install
-npm run dev          # local dev server, open the printed URL (also from a tablet on the same Wi-Fi with --host)
-npm test             # unit tests (determinism, collisions, rules, bot completes the castle)
-npm run build        # production build to dist/
-npm run build:single # everything in one file: dist-single/index.html
+npm run dev          # local dev server (add --host to reach it from a tablet)
+npm test             # determinism, combat, dungeons, run cards, server
+npm run build        # dist/, for a web host
+npm run build:single # dist-single/: index.html and the figures beside it as scripts
+npm run build:whole  # dist-whole/index.html: everything in one file, opens from disk
 ```
 
-Add `?bot` to the URL to let the autopilot play the raid.
+For trying things out: `?raid=<place>&cls=<class>` goes straight in with a level 30
+practice hero, and `&bot` lets the autopilot play. `npx vite-node scripts/playtest.ts`
+and `scripts/balance.ts` run the autopilot through all places and classes.
 
 ## Controls
 
-- **PC:** WASD/arrows to move, mouse to aim, left click (or J) to attack, E or right click for the
-  class skill, Space/Shift to dash, Q to drink a potion.
-- **Tablet:** joystick on the left, *Slag*, *Evne*, *Dash* and *Drikk* on the right. Attacks and
-  skills aim automatically.
+W/S walk, A/D turn, Q/E sidestep, right mouse steers, both buttons run. Tab picks the
+next enemy (Shift+Tab the one before), right click attacks. 1–4 and Shift+1–4 cast,
+V dashes, Space jumps, R drinks. Tablet: stick on the left, buttons on the right.
+
+## Art
+
+Everything you see is made by code in `scripts/forge/`: shapes described as signed
+distances (C + Python) become meshes, painted textures, icons and frames.
+
+```bash
+python3 scripts/forge/props.py skog   # one set of scenery → public/figures/kit_skog.fig
+python3 scripts/forge/icons.py        # all icons → src/assets/icons
+python3 scripts/forge/ui.py           # frames, buttons, globes → src/assets/ui
+```
+
+The pictures in `src/assets/faces` and `src/assets/places` are photographs taken in the
+game itself.
 
 ## Structure
 
@@ -51,7 +66,7 @@ src/core/          pure TypeScript game logic, no rendering (shared with the ser
 src/game/          Three.js renderer, controls, HUD, sound (browser only)
 src/app/           raid runner (fixed-step loop around sim + renderer)
 src/meta/          local save (several player profiles per device), daily AI castles (web worker)
-src/ui/            React screens: profiles, home, castle editor, result, friends
+src/ui/            React screens: the camp and its pages, dungeon builder, result
 src/net/           online client (Supabase): accounts, friends, raid tickets, raid log
 src/server/        server-side raid start/finish (replays inputs), bundled for edge functions
 supabase/          SQL migrations + RLS, edge functions, RLS tests (see docs/SUPABASE.md)

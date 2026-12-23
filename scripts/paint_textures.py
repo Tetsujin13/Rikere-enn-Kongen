@@ -19,6 +19,7 @@ def mix(a, b, t):
     t = np.asarray(t, np.float32)
     return a + (b - a) * (t[..., None] if t.ndim == 2 else t)
 def blur(a, s):
+    a = np.asarray(a, np.float32)
     p = int(s * 3) + 2
     q = cv2.copyMakeBorder(a, p, p, p, p, cv2.BORDER_WRAP)
     return cv2.GaussianBlur(q, (0, 0), s)[p:-p, p:-p]
@@ -92,6 +93,7 @@ def lit(h, scale=1.0):
 
 def paint(h, base, shadow, light, k=dict()):
     """Height + local colour → painted surface."""
+    h = np.asarray(h, np.float32); base = np.asarray(base, np.float32)
     ao = np.clip((blur(h, 14) - h) * 2.2, 0, 1) * k.get('ao', 1)
     ao2 = np.clip((blur(h, 5) - h) * 3, 0, 1) * k.get('ao', 1)
     L = lit(blur(h, 1.6), k.get('light', 1))
@@ -106,7 +108,7 @@ def paint(h, base, shadow, light, k=dict()):
 
 def brush(c, sp=7, sr=16, keep=.35):
     """Noise into strokes: a mean-shift pass and a directional smear."""
-    im = (np.clip(c, 0, 1) * 255).astype(np.uint8); p = 32
+    im = np.ascontiguousarray((np.clip(c, 0, 1) * 255).astype(np.uint8)); c = np.asarray(c, np.float32); p = 32
     q = cv2.copyMakeBorder(im, p, p, p, p, cv2.BORDER_WRAP)
     m = cv2.pyrMeanShiftFiltering(q, sp, sr, maxLevel=1)[p:-p, p:-p].astype(np.float32) / 255
     # Smear along slowly turning directions.
@@ -126,6 +128,7 @@ def palette(idm, seed, cols, weights=None):
     b = C[pick] * (1 + (r.random((idm.max() + 1, 1)) - .5) * .22); return b[idm].astype(np.float32)
 
 def save(name, c, h=None, q=86, size=None):
+    if h is not None: h = np.asarray(h, np.float32)
     im = (np.clip(c, 0, 1) * 255 + .5).astype(np.uint8)[..., ::-1]
     if size: im = cv2.resize(im, size, interpolation=cv2.INTER_AREA)
     cv2.imwrite(f'{OUT}/{name}.webp', im, [cv2.IMWRITE_WEBP_QUALITY, q])
