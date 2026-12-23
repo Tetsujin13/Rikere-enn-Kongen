@@ -154,7 +154,7 @@ export const folkFigure = (id: FolkId): string => `folk_${id}`;
 /** Who they are is settled by chance, once: nobody shares a face. */
 const FOLK_LOOK: Record<FolkId, Look> = {
   smed: randomLook(11, { race: 'dverg', sex: 'm', beard: 7, hair: 1, extra: 0, mark: 0 }),
-  kjopmann: randomLook(27, { race: 'goblin', sex: 'm', beard: 0, extra: 7, hair: 3, mark: 0 }),
+  kjopmann: randomLook(27, { race: 'goblin', sex: 'm', beard: 0, extra: 7, hair: 3, mark: 0, hairColor: 1 }),
   gruvesjef: randomLook(35, { race: 'dverg', sex: 'm', beard: 5, extra: 0, hair: 2, mark: 0 }),
   byggmester: randomLook(52, { race: 'ork', sex: 'k', hair: 11, extra: 1, mark: 0 }),
   vaapenmester: randomLook(64, { race: 'menneske', sex: 'm', hair: 2, beard: 4, scar: 1, extra: 0, mark: 0, hairColor: 13 }),

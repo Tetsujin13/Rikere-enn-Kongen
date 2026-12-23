@@ -60,7 +60,7 @@ export class PartyViews {
   ) {
     sim.heroes.forEach((h, i) => {
       if (i === sim.localHero) return;
-      const model = createHero(h.classId);
+      const model = createHero(h.classId, 'caster', h.loadouts[h.spec]?.look);
       model.root.position.set(h.x, 0, h.y);
       scene.add(model.root);
       const plate = nameSprite(names[i] ?? `Helt ${i + 1}`, CLASS_COLORS[h.classId] ?? '#ffffff');
@@ -131,7 +131,7 @@ export class PartyViews {
       if (h.form !== v.form) {
         v.form = h.form;
         const old = v.model;
-        v.model = createHero(h.classId, h.form);
+        v.model = createHero(h.classId, h.form, h.loadouts[h.spec]?.look);
         v.glow = applyWeaponGlow(v.model, h.loadouts[h.spec]?.weaponGlow);
         v.model.root.rotation.copy(old.root.rotation);
         this.scene.remove(old.root);

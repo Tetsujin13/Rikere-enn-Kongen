@@ -1,6 +1,7 @@
 // Changing the hero: equipment, ability slots, talents, specs. Spending gold
 // (dual spec, talent reset) goes through the wallet rules / the server.
 
+import type { Look } from '../core/hero/look';
 import { ABILITIES, ABILITY_SLOTS, type AbilityKind } from '../core/hero/abilities';
 import { BAR_SIZE } from '../core/combat/loadout';
 import {
@@ -176,6 +177,10 @@ export async function buyDualSpec(profile: Profile): Promise<void> {
     const tidy = tidyAbilities(withSpec, second);
     return { ...withSpec, specs: [first, tidy] };
   });
+}
+
+export function setLook(profile: Profile, look: Look): void {
+  updateHero(profile, (hero) => ({ ...hero, look }));
 }
 
 export function setActiveSpec(profile: Profile, index: number): void {

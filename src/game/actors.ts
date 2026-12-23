@@ -1,6 +1,7 @@
 // What the game asks of anyone who moves: heroes, monsters and town folk all
 // answer to the same few calls, whatever moves them inside.
 
+import type { Look } from '../core/hero/look';
 import type * as THREE from 'three';
 import type { MobId } from '../core/mobs';
 import type { ClassId } from '../core/types';
@@ -57,5 +58,5 @@ export interface Actor {
   dispose(): void;
 }
 
-export const createHeroActor = (classId: ClassId): Actor | null => createCastHero(classId);
+export const createHeroActor = (classId: ClassId, look?: Look): Actor | null => (look ? createCastHero(classId, look) : createCastHero(classId));
 export const createMonsterActor = (skin?: MobId): Actor | null => (skin ? createMob(skin) : null);

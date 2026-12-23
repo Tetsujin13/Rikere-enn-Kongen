@@ -20,7 +20,8 @@ export interface CampHeroes {
   names: string[];
 }
 /** What has to change before the camp is set up again. */
-export const campKey = (h: CampHeroes): string => [h.mine, ...h.party].map((l) => `${l[0]?.classId}:${l[0]?.weaponGlow ? JSON.stringify(l[0].weaponGlow) : ''}`).join('|') + h.names.join('|');
+/** (The castle changes the hero's looks without being built anew: `looks` false.) */
+export const campKey = (h: CampHeroes, looks = true): string => [h.mine, ...h.party].map((l) => `${l[0]?.classId}:${looks && l[0]?.look ? Object.values(l[0].look).join() : ''}:${l[0]?.weaponGlow ? JSON.stringify(l[0].weaponGlow) : ''}`).join('|') + h.names.join('|');
 
 export class CampRunner {
   private stopped = false;

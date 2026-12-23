@@ -27,6 +27,7 @@ import { Magic, type Mark } from './magic';
 import { knives } from '../core/sim/runLogic';
 import type { Actor } from './actors';
 import { groundOf } from '../core/dungeon/height';
+import type { Look } from '../core/hero/look';
 import { toEdge } from '../core/dungeon/relief';
 import { Debris } from './debris';
 import { hide, type Handle } from './world/scenery';
@@ -255,7 +256,7 @@ export class RaidRenderer {
     this.dust.points.visible = !sim.wow;
     this.post = new PostFX(gl, this.scene, this.camera);
 
-    this.hero = createHero(sim.hero.classId);
+    this.hero = createHero(sim.hero.classId, 'caster', sim.loadout.look);
     this.heroGlow = applyWeaponGlow(this.hero, sim.loadout.weaponGlow);
     this.scene.add(this.hero.root);
     this.party = new PartyViews(this.scene, sim, names);
@@ -785,7 +786,7 @@ export class RaidRenderer {
           break;
         case 'swapped': {
           const old = this.hero;
-          this.hero = createHero(e.classId);
+          this.hero = createHero(e.classId, 'caster', this.sim.loadout.look);
           this.heroGlow = applyWeaponGlow(this.hero, this.sim.loadout.weaponGlow);
           this.hero.root.position.copy(old.root.position);
           this.hero.root.rotation.copy(old.root.rotation);
@@ -929,12 +930,34 @@ export class RaidRenderer {
     return base - live.side * turn * (live.fwd < 0 ? -1 : 1);
   }
 
+  /** The character maker: the hero, looking like this from now on. */
+  wear(look: Look): void {
+    const old = this.hero, h = this.sim.hero;
+    this.hero = createHero(h.classId, h.form, look);
+    this.heroGlow = applyWeaponGlow(this.hero, this.sim.loadout.weaponGlow);
+    this.hero.root.position.copy(old.root.position);
+    this.hero.root.rotation.copy(old.root.rotation);
+    this.scene.remove(old.root);
+    this.scene.add(this.hero.root);
+    old.actor?.dispose();
+    for (const m of old.materials) m.dispose();
+  }
+  /** How tall the hero stands, to the top of the head. */
+  get heroTall(): number {
+    return this.hero.actor?.height ?? 1.85;
+  }
+
   addGuest(id: string, actor: Actor, x: number, y: number, yaw: number): void {
     actor.root.position.set(x, this.g(x, y), y);
     actor.root.rotation.y = yaw;
     actor.loop('idle');
     this.scene.add(actor.root);
     this.guests.set(id, { actor, x, y, yaw, look: null });
+  }
+
+  /** Hammer on iron, pick on stone. */
+  strikeSparks(x: number, up: number, y: number): void {
+    this.sparks.burst(x, this.g(x, y) + up, y, 0xffb040, 16, { speed: 3.2, up: 2.4, size: 0.12, life: 0.4, fall: 11 });
   }
 
   guest(id: string): Guest | undefined {
@@ -1111,7 +1134,7 @@ export class RaidRenderer {
     if (h.form !== this.heroForm) {
       this.heroForm = h.form;
       const old = this.hero;
-      this.hero = createHero(h.classId, h.form);
+      this.hero = createHero(h.classId, h.form, sim.loadout.look);
       this.heroGlow = applyWeaponGlow(this.hero, sim.loadout.weaponGlow);
       this.hero.root.rotation.copy(old.root.rotation);
       this.scene.remove(old.root);

@@ -2,6 +2,7 @@
 // talents and gear: final numbers only. JSON-safe (the server stores it and
 // replays with it).
 
+import type { Look } from '../hero/look';
 import type { HeroStats, StatMods } from '../hero/stats';
 import type { ClassId } from '../types';
 import type { AutoAttack, Cost, Form, Fx, Gain, Proc, Resource } from './types';
@@ -25,6 +26,8 @@ export interface BarSpell {
 }
 
 export interface CombatLoadout {
+  /** Only for the eye. */
+  look?: Look;
   classId: ClassId;
   level: number;
   stats: HeroStats;

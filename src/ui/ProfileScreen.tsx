@@ -9,7 +9,7 @@ import { store } from '../meta/store';
 import { Icon } from './icon';
 import { Crowns } from './parts';
 
-export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCancel: boolean }) {
+export function ProfileScreen({ onDone, canCancel }: { onDone: (fresh?: boolean) => void; canCancel: boolean }) {
   const save = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.snapshot,
@@ -61,7 +61,7 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
                 Ny spiller
               </button>
               {canCancel && (
-                <button className="btn dim" onClick={onDone}>
+                <button className="btn dim" onClick={() => onDone()}>
                   Tilbake
                 </button>
               )}
@@ -75,7 +75,7 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
               const n = name.trim();
               if (!n) return;
               store.createProfile(n, type, cls);
-              onDone();
+              onDone(true);
             }}
           >
             <h2>Hvem er du?</h2>

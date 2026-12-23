@@ -94,7 +94,7 @@ export function HomeScreen({
       page = <RaidPage profile={profile} onRaid={onRaid} onTab={onTab} />;
       break;
     case 'hero':
-      page = <HeroScreen key={part} profile={profile} />;
+      page = <HeroScreen key={part} profile={profile} {...(part ? { start: part } : {})} />;
       break;
     case 'town':
       page = <TownScreen key={part} profile={profile} start={part} />;

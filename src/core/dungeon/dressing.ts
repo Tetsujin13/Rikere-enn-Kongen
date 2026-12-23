@@ -61,7 +61,7 @@ export function partsOf(set: TilesetId, piece: DecorId, seed: number): Part[] {
     case 'toenner': return [at(f('toenne'), -0.45, 0, 0, 0, 0.95), at(f('toenne'), 0.5, 0, 0.18, 1, 0.88), at(f('toenne'), 0.05, 0, -0.75, 2, 1)];
     case 'teppe': return [];
     case 'bod': return [at(f('kasse'), -1.1, 0, -0.5, 0.2, 0.7), at(f('toenne'), 1.2, 0, -0.5, 0.2, 0.75)];
-    case 'esse': return [at(['slagg', 'ovn', 1], 0, 0, 0, 0, 0.95), at(['slagg', 'ambolt', 1], 2.3, 0, 1.1, -0.4, 1), at(f('toenne'), -1.9, 0, 0.7, 0.4, 0.8)];
+    case 'esse': return [at(['slagg', 'ovn', 1], 0, 0, 0, 0, 0.95), at(['slagg', 'ambolt', 1], 2.7, 0, 2.7, 0.1, 0.78), at(f('toenne'), -1.9, 0, 0.7, 0.4, 0.8)];
   }
   const list = DRESS[set][piece] ?? COMMON[piece] ?? (piece === 'fakkel' ? [f('fyrfat', 1.05)] : null);
   if (!list) return [];

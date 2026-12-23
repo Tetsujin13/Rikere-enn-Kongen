@@ -11,7 +11,7 @@ const at = (piece: DecorId, x: number, y: number, rotation: Rotation = 0): Dunge
 const room = (id: string, x: number, y: number, w: number, h: number, ceiling: number, open: boolean, form: DungeonRoom['form'] = 'rekt', kind: DungeonRoom['kind'] = 'kammer'): DungeonRoom => ({ id, kind, x, y, w, h, ceiling, pillars: false, form, ...(open ? { open } : {}) });
 
 /** Where the hero stands when you open a page: room for the camera to the south. */
-export const HUB_STAGE = { x: 75.5, y: 84.5 };
+export const HUB_STAGE = { x: 80.5, y: 85.5 };
 
 export type HubPage = 'raid' | 'hero' | 'town' | 'build' | 'quests' | 'friends';
 export interface HubPlace {
@@ -30,9 +30,9 @@ export interface HubPlace {
 }
 export const HUB_PLACES: readonly HubPlace[] = [
   { id: 'port', name: 'Porten', does: 'Dra på raid', x: 75, y: 107, yaw: Math.PI, page: 'raid', lines: ['Hulene venter.'] },
-  { id: 'smed', name: 'Smeden', does: 'Smi våpen og rustning', x: 108, y: 72, yaw: 0.2, page: 'town', tab: 'smithy', lines: ['Jeg er Smeden. Jeg smir ting.', 'Har du skrap? Jeg har ild.', 'Ikke rør den. Den er varm.'] },
+  { id: 'smed', name: 'Smeden', does: 'Smi våpen og rustning', x: 108.72, y: 69.42, yaw: 0, page: 'town', tab: 'smithy', lines: ['Jeg er Smeden. Jeg smir ting.', 'Har du skrap? Jeg har ild.', 'Ikke rør den. Den er varm.'] },
   { id: 'kjopmann', name: 'Kjøpmannen', does: 'Kjøp og selg', x: 119, y: 74, yaw: -0.3, page: 'town', tab: 'shop', lines: ['Sjeldne varer til sjeldne priser!', 'Ingen pruting. Jeg teller penger.', 'Den der? Helt ekte. Nesten.'] },
-  { id: 'gruvesjef', name: 'Gruvesjefen', does: 'Hent gull fra gruva', x: 28, y: 73, yaw: 0.7, page: 'town', tab: 'mine', lines: ['Gullet graver seg ikke opp selv. Jo, det gjør det faktisk.', 'Pass hodet. Mitt er vant til det.'] },
+  { id: 'gruvesjef', name: 'Gruvesjefen', does: 'Hent gull fra gruva', x: 25.5, y: 73.6, yaw: -1.25, page: 'town', tab: 'mine', lines: ['Gullet graver seg ikke opp selv. Jo, det gjør det faktisk.', 'Pass hodet. Mitt er vant til det.'] },
   { id: 'byggmester', name: 'Byggmesteren', does: 'Bygg din egen dungeon', x: 40, y: 72, yaw: 0, page: 'build', lines: ['En felle til? Det er alltid plass til en felle til.', 'Jeg har tegnet den i tre utgaver.'] },
   { id: 'vaapenmester', name: 'Våpenmesteren', does: 'Utstyr, talenter og evner', x: 63, y: 71, yaw: 0.6, page: 'hero', lines: ['Rull først. Slå etterpå.', 'Hold pusten til du trenger den.'] },
   { id: 'skriver', name: 'Skriveren', does: 'Oppdrag', x: 88, y: 71, yaw: -0.6, page: 'quests', lines: ['Jeg har skrevet ned alt du har lovet.', 'Tre oppdrag til, så får du belønning.'] },
