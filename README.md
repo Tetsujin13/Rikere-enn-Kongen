@@ -141,3 +141,14 @@ Rule: `core/` never imports from `game/`, the DOM or Three.js.
   (rivalry with whoever has more crowns, gossip), the hero trainer, the smith, the shopkeeper,
   Gubben Gnom and taunting bosses. Online, the server pays each quest reward once
   (`quest_claims`), only for quests that are active, and the story in order.
+- **Faces and heights (branch `m34-faces-and-heights`):** characters are made by the player
+  (ten races, faces, hair, beards, marks). Rooms have real outlines and heights; what you see is
+  what you bump into. Space jumps, things can be stood on, barrels and crates break. Cards in a
+  raid belong to the class you play.
+
+## Where the bodies come from
+
+The human bodies under the clothes, and the head all faces are bent from, are measured from
+[MakeHuman](http://www.makehumancommunity.org/)'s base mesh and targets, which are released under
+CC0. The rest of the figures, clothes, rooms and pictures are made by the scripts in
+`scripts/forge` and the code in `src/game`.
