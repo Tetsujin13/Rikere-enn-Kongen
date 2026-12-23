@@ -188,20 +188,27 @@ void bake(const Prim *P, int n, const f *A, int N, const f *pts, const f *nor, f
     memcpy(o + 8, g, 12); o[11] = h.group;
   }
 }
+// Shadow from everything round about, for a piece that was meshed on its own.
+void shadow(const Prim *P, int n, const f *A, int N, const f *pts, const f *nor, f *out) {
+  #pragma omp parallel for schedule(dynamic, 512)
+  for (int i = 0; i < N; i++) { int l[1024]; const f *p = pts + i * 3, *g = nor + i * 3; int m = near(P, n, p[0], p[1], p[2], .16f, l); f a = 0, wt = 0; static const f T1[5] = { .006f, .012f, .022f, .036f, .06f };
+    for (int s = 0; s < 5; s++) { f t = T1[s], d = m ? dist(P, l, m, A, p[0] + g[0] * t, p[1] + g[1] * t, p[2] + g[2] * t) : t, k = 1.f / (s + 1.4f); a += k * cl(d / t, 0, 1); wt += k; }
+    out[i] = a / wt; }
+}
 // Distance from each point to every shape, and where along the shape's axis it is.
 void reach(const Prim *P, int n, const f *A, int N, const f *pts, f *d, f *t) {
   #pragma omp parallel for
   for (int i = 0; i < N; i++) for (int j = 0; j < n; j++) { f y; d[(long)i * n + j] = shape(P + j, A, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], &y); t[(long)i * n + j] = P[j].y1 > P[j].y0 ? cl((y - P[j].y0) / (P[j].y1 - P[j].y0), 0, 1) : .5f; }
 }
 // Texture space → surface: which point and normal belongs to each texel.
-void raster(int nt, const int *tri, const f *uv, const f *pos, const f *nor, int S, f *P, f *N, unsigned char *mask) {
+void raster(int nt, const int *tri, const f *uv, const f *pos, const f *nor, int S, f *P, f *N, unsigned char *mask, int *who) {
   for (int t = 0; t < nt; t++) { const int *v = tri + t * 3; f x[3], y[3]; for (int i = 0; i < 3; i++) { x[i] = uv[v[i] * 2] * S - .5f; y[i] = uv[v[i] * 2 + 1] * S - .5f; }
     f ar = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]); if (fabsf(ar) < 1e-9f) continue;
     int x0 = floorf(mn(x[0], mn(x[1], x[2]))) - 1, x1 = ceilf(mx(x[0], mx(x[1], x[2]))) + 1, y0 = floorf(mn(y[0], mn(y[1], y[2]))) - 1, y1 = ceilf(mx(y[0], mx(y[1], y[2]))) + 1;
     for (int j = mx(0, y0); j <= mn(S - 1, y1); j++) for (int i = mx(0, x0); i <= mn(S - 1, x1); i++) {
       f a = ((x[1] - i) * (y[2] - j) - (x[2] - i) * (y[1] - j)) / ar, b = ((x[2] - i) * (y[0] - j) - (x[0] - i) * (y[2] - j)) / ar, c = 1 - a - b, m = mn(a, mn(b, c)); long q = (long)j * S + i;
       f lim = -1.2f / sqrtf(fabsf(ar)); if (m < lim) continue; int in = m >= -1e-4f; if (!in && mask[q]) continue; if (in && mask[q] == 2) continue;
-      a = cl(a, 0, 1); b = cl(b, 0, 1); c = cl(c, 0, 1); f s = 1 / (a + b + c); a *= s; b *= s; c *= s; mask[q] = in ? 2 : 1;
+      a = cl(a, 0, 1); b = cl(b, 0, 1); c = cl(c, 0, 1); f s = 1 / (a + b + c); a *= s; b *= s; c *= s; mask[q] = in ? 2 : 1; who[q] = t;
       for (int k = 0; k < 3; k++) { P[q * 3 + k] = a * pos[v[0] * 3 + k] + b * pos[v[1] * 3 + k] + c * pos[v[2] * 3 + k]; N[q * 3 + k] = a * nor[v[0] * 3 + k] + b * nor[v[1] * 3 + k] + c * nor[v[2] * 3 + k]; }
     } }
 }

@@ -68,6 +68,31 @@ export function candles(k: Kit, set: TilesetId, s: Spot, seed: number): void {
   }
   k.lamp(s.x, s.y + 0.8, s.z, LIGHT[set].lamp, 0.5, 8);
 }
+/** A market stall: posts, a striped awning, and something on the counter. */
+function stall(k: Kit, sc: Scenery, s: Spot, seed: number, at: (p: Prop, dx: number, dy: number, dz: number, yaw: number, size: number) => void): void {
+  void sc;
+  const [a, b] = [[0xb8402c, 0xf0e2c0], [0x2f6a9c, 0xf0e2c0], [0x4a7c3a, 0xf0d890], [0x8a3a78, 0xf0e2c0]][Math.floor(hash(seed, 3) * 4)]!;
+  for (const x of [-1.7, 1.7]) for (const [z, h] of [[-0.9, 2.9], [1.1, 2.35]] as const) k.add('planks', chunk(0.14, h, 0.14, 0.03), { at: local(s, x, 0, z), per: 1.4, turn: true });
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const g = new THREE.PlaneGeometry(4 / n + 0.005, 2.6, 1, 6).rotateX(-Math.PI / 2), p = g.getAttribute('position');
+    for (let j = 0; j < p.count; j++) { const t = p.getZ(j) / 2.6 + 0.5; p.setY(j, 2.95 - t * 0.62 - Math.sin(t * Math.PI) * 0.12); }
+    g.computeVertexNormals();
+    const x = (i + 0.5) * (4 / n) - 2;
+    k.add('m_cloth', g, { at: local(s, x, 0, 0.1), tint: i % 2 ? b! : a!, per: 2 });
+    // The scalloped edge.
+    k.add('m_cloth', new THREE.CircleGeometry(2 / n, 8, Math.PI, Math.PI), { at: local(s, x, 2.33, 1.41), tint: i % 2 ? b! : a!, per: 2 });
+  }
+  k.add('planks', chunk(3.5, 0.1, 0.9, 0.03), { at: local(s, 0, 0.92, 0.75), per: 1.8 });
+  k.add('planks', chunk(3.3, 0.86, 0.08, 0.02), { at: local(s, 0, 0.05, 1.12), per: 1.8, tint: 0xd8c0a0 });
+  const goods: Prop[] = [['felles', 'krukke', 0.42], ['smaa', 'mynter', 1], ['smaa', 'bok', 1.2], ['felles', 'kasse', 0.32], ['krypt', 'urne', 0.4], ['smaa', 'halm', 1], ['smaa', 'tau', 1]];
+  for (let i = 0; i < 6; i++) at(goods[Math.floor(hash(seed, i, 8) * goods.length)]!, -1.4 + i * 0.56, 1.02, 0.7 + (hash(seed, i, 9) - 0.5) * 0.3, hash(seed, i) * 6, 1);
+  at(['felles', 'kasse', 1], -1.1, 0, -0.5, 0.2, 0.7);
+  at(['felles', 'toenne', 1], 1.2, 0, -0.5, 0.2, 0.75);
+  const l = world(s, 0, 2, 0.9);
+  k.lamp(l.x, l.y, l.z, 0xffc070, 0.5, 8);
+}
+
 /** What the builder has set out, in the version that belongs to the place. */
 export function decorate(k: Kit, sc: Scenery, set: TilesetId, piece: DecorId, s: Spot, seed: number): void {
   const flame = LIGHT[set].flame;
@@ -90,6 +115,16 @@ export function decorate(k: Kit, sc: Scenery, set: TilesetId, piece: DecorId, s:
   if (piece === 'teppe') {
     const cloth = ({ solkloster: 'sol', gruve: 'gruve', krypt: 'krypt', grotte: 'grotte', skog: 'skog', pyramide: 'pyr', hav: 'hav', isen: 'is', slagg: 'lava' } as const)[set];
     k.add(`${cloth}_carpet` as Surface, new THREE.PlaneGeometry(3, 5, 2, 4).rotateX(-Math.PI / 2), { at: local(s, 0, 0.03, 0), per: 'keep', clean: true });
+    return;
+  }
+  if (piece === 'bod') return stall(k, sc, s, seed, at);
+  if (piece === 'esse') {
+    // The smith's hearth, his anvil, and water to cool things in.
+    at(['slagg', 'ovn', 1], 0, 0, 0, 0, 0.95);
+    at(['slagg', 'ambolt', 1], 2.3, 0, 1.1, -0.4, 1);
+    at(['felles', 'toenne', 1], -1.9, 0, 0.7, 0.4, 0.8);
+    const l = world(s, 0, 1.6, 1.4);
+    k.lamp(l.x, l.y, l.z, 0xff8a40, 1.6, 13);
     return;
   }
   const list = DRESS[set][piece] ?? COMMON[piece] ?? (piece === 'fakkel' ? [['felles', 'fyrfat', 1.05] as Prop] : null);

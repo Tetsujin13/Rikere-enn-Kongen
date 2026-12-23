@@ -1,7 +1,7 @@
 // Home: your hero in camp, with the pages round them. A bar at the bottom
 // takes you between them, like the one you fight with.
 
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { heroLevel, specTalents } from '../core/hero/hero';
 import { pointsAvailable, pointsSpent } from '../core/hero/talents';
 import type { Dungeon } from '../core/dungeon/dungeon';
@@ -22,9 +22,10 @@ import type { RaidPlan } from './App';
 import { Icon } from './icon';
 import { Crowns, Gold } from './parts';
 
-export type HomeTab = 'raid' | 'hero' | 'town' | 'build' | 'quests' | 'friends';
+export type HomeTab = 'castle' | 'raid' | 'hero' | 'town' | 'build' | 'quests' | 'friends';
 
 const TABS: { id: HomeTab; icon: string; name: string }[] = [
+  { id: 'castle', icon: '🏰', name: 'Borgen' },
   { id: 'raid', icon: 'raid', name: 'Raid' },
   { id: 'hero', icon: 'helt', name: 'Helten' },
   { id: 'town', icon: 'by', name: 'Byen' },
@@ -50,6 +51,7 @@ function useBadges(profile: Profile): Partial<Record<HomeTab, string>> {
 export function HomeScreen({
   profile,
   tab,
+  part,
   onTab,
   onBuild,
   onRaid,
@@ -58,6 +60,8 @@ export function HomeScreen({
 }: {
   profile: Profile;
   tab: HomeTab;
+  /** The part of the page to open at. */
+  part?: string | undefined;
   onTab: (t: HomeTab) => void;
   onBuild: (d: Dungeon | null) => void;
   onRaid: (p: RaidPlan) => void;
@@ -72,17 +76,28 @@ export function HomeScreen({
   const [muted, setMuted] = useState(sfx.muted);
   const [quality, setQuality] = useState(graphics.quality);
   const badges = useBadges(profile);
+  // Esc closes the page and lets you walk on.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && tab !== 'castle') onTab('castle');
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [tab, onTab]);
 
   let page: ReactNode;
   switch (tab) {
+    case 'castle':
+      page = null;
+      break;
     case 'raid':
       page = <RaidPage profile={profile} onRaid={onRaid} onTab={onTab} />;
       break;
     case 'hero':
-      page = <HeroScreen profile={profile} />;
+      page = <HeroScreen key={part} profile={profile} />;
       break;
     case 'town':
-      page = <TownScreen profile={profile} />;
+      page = <TownScreen key={part} profile={profile} start={part} />;
       break;
     case 'build':
       page = <WorkshopPage profile={profile} onRaid={onRaid} onBuild={onBuild} />;
@@ -96,7 +111,7 @@ export function HomeScreen({
   }
 
   return (
-    <div className={`shell ${ready ? 'ready' : ''}`}>
+    <div className={`shell ${ready ? 'ready' : ''} ${tab === 'castle' ? 'outdoors' : ''}`}>
       <header className="shell-top">
         <button className="me-plate" onClick={onProfiles} title="Bytt spiller">
           <img src={portrait('hero', profile.classId)} alt="" />
@@ -132,7 +147,10 @@ export function HomeScreen({
         </div>
       </header>
 
-      <main className={`shell-main tab-${tab}`}>{page}</main>
+      <main className={`shell-main tab-${tab}`}>
+        {page}
+        {tab === 'castle' && ready && <p className="stroll-help">W A S D: gå · mellomrom: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk</p>}
+      </main>
 
       <nav className="shell-nav">
         {TABS.map((t) => (

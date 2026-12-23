@@ -54,7 +54,7 @@ export const STAT_NAMES: Record<StatKey, string> = {
   lifesteal: 'Livstyveri',
   potions: 'Drikker',
   potionHeal: 'Drikkestyrke',
-  dashCooldown: 'Dash-ventetid',
+  dashCooldown: 'Rulling',
   goldFind: 'Gullfunn',
   xpBonus: 'Erfaring',
   apBonus: 'Læring (AP)',
@@ -74,7 +74,8 @@ export function formatMod(key: StatKey, value: number): string {
   const sign = value >= 0 ? '+' : '−';
   const abs = Math.abs(value);
   if (PERCENT_STATS.has(key)) return `${sign}${Math.round(abs * 1000) / 10} % ${STAT_NAMES[key].toLowerCase()}`;
-  if (key === 'dashCooldown') return `${sign}${abs} s ${STAT_NAMES[key].toLowerCase()}`;
+  // Kept as seconds in old saves; it means a cheaper roll now.
+  if (key === 'dashCooldown') return `Rulling koster ${Math.round((Math.abs(value) / DASH.cooldown) * 100)} % ${value < 0 ? 'mindre' : 'mer'}`;
   return `${sign}${Math.round(abs * 10) / 10} ${STAT_NAMES[key].toLowerCase()}`;
 }
 

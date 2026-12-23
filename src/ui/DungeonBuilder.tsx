@@ -28,7 +28,7 @@ type Tab = 'rooms' | 'mobs' | 'traps' | 'decor';
 const TRAP_LIST: TrapId[] = ['spikes', 'bear_trap', 'arrow_trap', 'flamethrower', 'slime', 'powder_barrel', 'hamster_wheel', 'trapdoor', 'barricade', 'bonus_chest'];
 /** Signs in the icon sheet. */
 const TRAP_SIGN: Record<string, string> = { spikes: '🪡', bear_trap: '🪤', arrow_trap: '➶', flamethrower: '🔥', slime: '🟢', powder_barrel: '💣', hamster_wheel: '☸', trapdoor: '⬚', barricade: '🧱', bonus_chest: '🎁' };
-const DECOR_SIGN: Record<DecorId, string> = { kasser: '📦', toenner: '🛢', fakkel: 'ild', lykt: '🕯', tre: '🌲', busk: '🌿', stein: '🪨', ruin: '🏛', merke: '🗼', merke2: '🔣', krukke: '🏺', vaapen: '⚔', statue: '🗿', benk: '🪑', bord: '🍽', krystall: '💎', kiste: '⚰', bein: '🦴', teppe: '🟥' };
+const DECOR_SIGN: Record<DecorId, string> = { kasser: '📦', toenner: '🛢', fakkel: 'ild', lykt: '🕯', tre: '🌲', busk: '🌿', stein: '🪨', ruin: '🏛', merke: '🗼', merke2: '🔣', krukke: '🏺', vaapen: '⚔', statue: '🗿', benk: '🪑', bord: '🍽', krystall: '💎', kiste: '⚰', bein: '🦴', teppe: '🟥', bod: '🎒', esse: '⚒️' };
 const GROUP_COLORS = ['#ff8a5c', '#5cc8ff', '#c58aff', '#ffd45c', '#7be08a', '#ff7ab8', '#8fa8ff', '#e0b080'];
 const FLOOR: Record<TilesetId, PaintName> = { solkloster: 'sol_floor', gruve: 'gruve_floor', krypt: 'krypt_floor', grotte: 'grotte_floor', skog: 'skog_grass', pyramide: 'pyr_floor', hav: 'hav_floor', isen: 'is_floor', slagg: 'lava_floor' };
 const STAIR: Record<TilesetId, PaintName> = { solkloster: 'sol_stone', gruve: 'planks', krypt: 'krypt_stone', grotte: 'grotte_wall', skog: 'skog_rock', pyramide: 'pyr_stone', hav: 'hav_stone', isen: 'is_stone', slagg: 'lava_stone' };

@@ -2,7 +2,7 @@
 // World mapping: tile x → three x, tile y → three z, height → three y.
 
 import * as THREE from 'three';
-import { ELITE, HERO_RADIUS, MONSTERS, TRAPS } from '../core/content';
+import { ELITE, HERO_RADIUS, MONSTERS, STAMINA, TRAPS } from '../core/content';
 import { SCHOOL_COLORS, type School } from '../core/combat/types';
 import { spellBlocked, spellInRange, targetableTrap, targetSpot } from '../core/sim/combat';
 import { hasLineOfSight, moveBody } from '../core/sim/geometry';
@@ -20,6 +20,7 @@ import type { LevelMood } from './world/tileset';
 import { cutAway, flicker, heroAt, worldTime } from './world/kit';
 import { updateLods, type Lod } from './world/scenery';
 import { sfx } from './sound';
+import { spellMove } from './cast/spellMoves';
 import { Sparks, Swoosh } from './fx';
 import { createHelper, createMissile, type Helper } from './helpers';
 import { Magic, type Mark } from './magic';
@@ -76,6 +77,15 @@ interface Effect {
   born: number;
   life: number;
   update: (k: number) => void;
+}
+
+/** Someone who stands about and looks at whoever comes up to them. */
+export interface Guest {
+  actor: Actor;
+  x: number;
+  y: number;
+  yaw: number;
+  look: number | null;
 }
 
 export class RaidRenderer {
@@ -151,6 +161,11 @@ export class RaidRenderer {
   private paceSteps = 0;
   private sparks = new Sparks();
   private swoosh = new Swoosh();
+  /** People who only stand about (your own castle). */
+  private guests = new Map<string, Guest>();
+  /** A blow already on its way: no second one before this. */
+  private swungUntil = -1;
+  private biteAt = 0;
   private probe: ((x: number, y: number, z: number) => THREE.Color) | null = null;
   private shake = 0;
   private frame = 0;
@@ -447,21 +462,40 @@ export class RaidRenderer {
         case 'heroHit': {
           this.heroFlashUntil = t + 0.18;
           const a = this.hero.actor;
-          if (a && !a.busy() && !this.sim.hero.cast && e.amount >= this.sim.hero.maxHp * 0.08) a.once('hit', { speed: 1.8 });
+          if (a?.flinch) a.flinch(Math.random() * 2 - 1, Math.min(1.6, 0.35 + (e.amount / this.sim.hero.maxHp) * 7));
+          else if (a && !a.busy() && !this.sim.hero.cast && e.amount >= this.sim.hero.maxHp * 0.08) a.once('hit', { speed: 1.8 });
           break;
         }
         case 'swing':
           this.faceTargetUntil = Math.max(this.faceTargetUntil, t + 0.35);
           // An ability already plays its own swing.
-          if (!this.sim.wow || !this.hero.actor?.busy()) {
+          if (this.hero.actor?.swing) {
+            // Usually it is already on its way down (see prepareSwing).
+            if (t > this.swungUntil && !this.hero.actor.busy()) {
+              this.hero.actor.swing(0.1);
+              this.swoosh.start(0.32);
+            }
+            this.swungUntil = -1;
+          } else if (!this.sim.wow || !this.hero.actor?.busy()) {
             this.hero.actor?.once('attack', { speed: 1.5 });
             this.swoosh.start(0.32);
           }
           break;
         case 'castDone':
           this.faceTargetUntil = t + 0.45;
-          this.hero.actor?.once('cast', { speed: 1.6 });
+          if (this.hero.actor?.act) this.hero.actor.act(spellMove(e.id, this.hero.actor.style).go, { hitIn: 0.07 });
+          else this.hero.actor?.once('cast', { speed: 1.6 });
           break;
+        case 'avoided':
+        case 'blocked': {
+          // Slips aside, or gets the weapon in the way.
+          const who = e.who === 'hero' ? this.hero.actor : this.monsters[e.id]?.model.actor;
+          const kind = e.type === 'blocked' ? 'parry' : e.kind;
+          if (kind === 'miss' || !who?.flinch) break;
+          if (kind === 'dodge') who.flinch(Math.random() < 0.5 ? -2.4 : 2.4, 1);
+          else if (!who.busy()) who.once('block');
+          break;
+        }
         case 'won':
           this.hero.actor?.once('cheer', { hold: true });
           break;
@@ -470,7 +504,16 @@ export class RaidRenderer {
           v.flashUntil = t + 0.12;
           this.hitSparks(e.id, e.amount);
           const a = v.model.actor;
-          if (a && !a.busy() && this.sim.monsters[e.id]?.mode !== 'dead' && !this.sim.monsters[e.id]?.boss) a.once('hit', { speed: 1.8 });
+          const boss = this.sim.monsters[e.id]?.boss, big = e.amount > this.sim.auto.damage * 1.7;
+          if (a?.flinch) a.flinch(Math.random() * 2 - 1, boss ? 0.35 : big ? 1.5 : 0.9);
+          else if (a && !a.busy() && this.sim.monsters[e.id]?.mode !== 'dead' && !boss) a.once('hit', { speed: 1.8 });
+          // A heavy blow at arm's length bites: both stop for a blink.
+          if (big && !this.sim.auto.ranged && t > this.biteAt && Math.hypot(v.model.root.position.x - this.shown.x, v.model.root.position.z - this.shown.y) < 6) {
+            this.biteAt = t + 0.35;
+            this.hero.actor?.hold?.(0.055);
+            a?.hold?.(0.09);
+            this.shake = Math.max(this.shake, 0.05);
+          }
           break;
         }
         case 'monsterWindup': {
@@ -480,7 +523,8 @@ export class RaidRenderer {
           const def = m ? this.sim.defs[m.type] : null;
           const windup = def && 'windup' in def.behaviour ? def.behaviour.windup : 0.4;
           // The swing lands as the wind-up ends: the clip's hit is about halfway through.
-          v.model.actor?.once(v.model.actor.style === 'caster' ? 'cast' : v.model.actor.style === 'ranged' ? 'shoot' : 'attack', { duration: windup / 0.5 });
+          if (v.model.actor?.swing && v.model.actor.style !== 'caster' && v.model.actor.style !== 'ranged') v.model.actor.swing(windup);
+          else v.model.actor?.once(v.model.actor.style === 'caster' ? 'cast' : v.model.actor.style === 'ranged' ? 'shoot' : 'attack', { duration: windup / 0.5 });
           break;
         }
         case 'monsterAggro': {
@@ -505,7 +549,10 @@ export class RaidRenderer {
             this.shotAt = t;
             const a = this.hero.actor;
             this.faceTargetUntil = Math.max(this.faceTargetUntil, t + 0.35);
-            if (a && (!this.sim.wow || !a.busy())) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'attack', { speed: 1.6 });
+            if (a?.swing) {
+              if (t > this.swungUntil && !a.busy()) a.swing(0.08);
+              this.swungUntil = -1;
+            } else if (a && (!this.sim.wow || !a.busy())) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'attack', { speed: 1.6 });
           }
           if (e.from === 'monster' && this.sim.monsters[e.id]?.boss) this.monsters[e.id]?.model.actor?.once('cast', { speed: 1.4 });
           if (e.from === 'trap') (this.traps[e.id] as TrapView).firedAt = t;
@@ -523,8 +570,13 @@ export class RaidRenderer {
           this.spawnExplosion(e.x, e.y, e.radius);
           break;
         case 'dash':
-          this.spawnGhost();
-          this.hero.actor?.once('dodge', { speed: 1.7 });
+          if (this.hero.actor?.roll) {
+            this.hero.actor.roll(0, 0.62);
+            this.spawnDust(this.shown.x, this.shown.y, 0.9);
+          } else {
+            this.spawnGhost();
+            this.hero.actor?.once('dodge', { speed: 1.7 });
+          }
           break;
         case 'potion':
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff5a8a, 1.0, 0.6);
@@ -615,7 +667,7 @@ export class RaidRenderer {
           const actor = this.hero.actor;
           const early = this.anticipated.slot === e.slot && t < this.anticipated.until;
           this.anticipated.slot = -1;
-          if (actor && !this.sim.hero.cast && !early) this.playAbility(actor);
+          if (actor && !this.sim.hero.cast && !early) this.playAbility(actor, a?.id);
           this.faceTargetUntil = t + 0.45;
           if (a?.effects.some((f) => f.k === 'charge')) this.spawnGhost();
           if (a?.effects.some((f) => f.k === 'buff' || f.k === 'absorb')) this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff8a3a, 1.1, 0.5);
@@ -737,7 +789,7 @@ export class RaidRenderer {
         vx = h.charge.stepX / TICK_SECONDS;
         vy = h.charge.stepY / TICK_SECONDS;
       } else if (h.rootTicks === 0 && h.swapTicks === 0) {
-        const v = sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1);
+        const v = sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1) * this.sprintNow(live);
         vx = live.x * v;
         vy = live.y * v;
         // The steps taken since the last tick; the next tick will take exactly the same ones.
@@ -771,6 +823,13 @@ export class RaidRenderer {
     this.shown.y = y;
   }
 
+  /** Sprinting right now? The same test the simulation makes. */
+  private sprintNow(live: LiveMove | null): number {
+    const h = this.sim.hero;
+    const on = this.sim.wow && (live ? live.sprint && live.fwd > 0 && !h.winded && h.stamina > 0 && h.sprintLock === 0 && !h.cast && h.dashTicks === 0 : h.sprinting);
+    return on ? STAMINA.sprintSpeed : 1;
+  }
+
   /** Which way the body turns: along the run (sideways steps turn the hips), or at the target while acting. */
   private heroYaw(live: LiveMove | null, moving: boolean, acting: boolean): number {
     const h = this.sim.hero;
@@ -787,6 +846,30 @@ export class RaidRenderer {
     if (!moving || live.side === 0 || this.hero.actor?.turnLegs) return base;
     const turn = live.fwd === 0 ? 1.25 : 0.7;
     return base - live.side * turn * (live.fwd < 0 ? -1 : 1);
+  }
+
+  addGuest(id: string, actor: Actor, x: number, y: number, yaw: number): void {
+    actor.root.position.set(x, this.g(x, y), y);
+    actor.root.rotation.y = yaw;
+    actor.loop('idle');
+    this.scene.add(actor.root);
+    this.guests.set(id, { actor, x, y, yaw, look: null });
+  }
+
+  guest(id: string): Guest | undefined {
+    return this.guests.get(id);
+  }
+
+  private renderGuests(dt: number): void {
+    let i = 0;
+    for (const g of this.guests.values()) {
+      const r = g.actor.root, d = Math.hypot(r.position.x - this.camera.position.x, r.position.z - this.camera.position.z);
+      r.visible = d < 90;
+      if (!r.visible) continue;
+      r.rotation.y = lerpAngle(r.rotation.y, g.look ?? g.yaw, 1 - Math.exp(-dt * 5));
+      this.lightFigure(g.actor, g.x, g.y, ++i);
+      g.actor.update(dt);
+    }
   }
 
   /** Lamp light and floor glow on a figure, refreshed a few times a second. */
@@ -859,11 +942,31 @@ export class RaidRenderer {
     if (!s || !actor || h.dead || h.cast || s.cast > 0 || (!s.offGcd && h.gcd > 0) || spellBlocked(sim, slot)) return;
     if (s.range !== 'self' && (!h.target || !spellInRange(sim, slot, h.target))) return;
     this.anticipated = { slot, until: this.time + 0.25 };
-    this.playAbility(actor);
+    this.playAbility(actor, s.id);
   }
 
-  private playAbility(actor: NonNullable<HeroModel['actor']>): void {
+  /** The next blow of the weapon starts before it lands, so that it lands when the enemy feels it. */
+  private prepareSwing(alpha: number): void {
+    const sim = this.sim, h = sim.hero, a = this.hero.actor;
+    if (!a?.swing || !h.autoAttack || !h.target || h.cast || h.charge || h.dashTicks > 0 || h.sprinting || h.dead || this.time < this.swungUntil || a.busy()) return;
+    const auto = sim.auto, timer = auto.dual && !auto.ranged ? Math.min(h.swingTimer, h.offTimer > 0 ? h.offTimer : 99) : h.swingTimer;
+    const left = (timer - alpha) * TICK_SECONDS;
+    if (left > (auto.ranged ? 0.42 : 0.34) || left < 0.02) return;
+    const spot = targetSpot(sim, h.target);
+    if (!spot || Math.hypot(spot.x - h.x, spot.y - h.y) - spot.r > (auto.ranged ? auto.range : sim.distances.melee) + 0.4) return;
+    a.swing(left);
+    this.faceTargetUntil = Math.max(this.faceTargetUntil, this.time + left + 0.3);
+    this.swungUntil = this.time + left + 0.12;
+    if (!auto.ranged) this.swoosh.start(left + 0.22);
+  }
+
+  private playAbility(actor: NonNullable<HeroModel['actor']>, id?: string): void {
     this.faceTargetUntil = this.time + 0.45;
+    if (actor.act) {
+      if (actor.style !== 'caster' && actor.style !== 'ranged') this.swoosh.start(0.42);
+      actor.act(spellMove(id, actor.style).go, { hitIn: 0.17 });
+      return;
+    }
     if (actor.style !== 'caster' && actor.style !== 'ranged') this.swoosh.start(0.4);
     actor.once(actor.style === 'caster' ? 'cast' : actor.style === 'ranged' ? 'shoot' : 'special', { speed: 1.5 });
   }
@@ -980,12 +1083,16 @@ export class RaidRenderer {
         this.footAt.x = hx;
         this.footAt.y = hy;
         const inFight = sim.monsters.some((m) => m.aware && m.mode !== 'dead' && Math.hypot(m.x - h.x, m.y - h.y) < (sim.wow ? 30 : 7));
+        // On the run the legs run, whatever the arms are up to.
+        if (moving && sim.wow && actor.act && h.whirlTicks === 0 && !h.cast) actor.loop('combat');
         if (h.whirlTicks > 0 && !(sim.wow && moving)) actor.loop('channel', 1.2);
+        else if (h.cast && actor.act) actor.act(spellMove(sim.loadout.bar[h.cast.slot]?.id, actor.style).hold ?? 'gather', { loop: true });
         else if (h.cast) actor.loop('channel');
-        else if (moving && sim.wow) actor.runAt(sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1) * (live && live.fwd < 0 ? -0.64 : 1));
+        else if (moving && sim.wow) actor.runAt(sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1) * this.sprintNow(live) * (live && live.fwd < 0 ? -0.64 : 1));
         else if (moving) actor.loop('run', 1.15);
         else actor.loop(inFight ? 'combat' : 'idle');
       }
+      this.prepareSwing(alpha);
       actor.update(dt);
       this.trailBlade(actor, dt);
     } else {
@@ -1022,6 +1129,7 @@ export class RaidRenderer {
 
     this.heroGlow?.(t);
     this.party.render(alpha, dt, t, this.camera);
+    if (this.guests.size > 0) this.renderGuests(dt);
     sim.monsters.forEach((m, i) => this.renderMonster(m, this.monsters[i] as MonsterView, i, alpha, dt));
     sim.traps.forEach((tr, i) => this.renderTrap(tr, this.traps[i] as TrapView, dt));
     this.renderProjectiles(alpha);

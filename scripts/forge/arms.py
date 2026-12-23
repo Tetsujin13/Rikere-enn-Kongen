@@ -17,7 +17,7 @@ class Hold:
     def crystal(h, y, r, l, c, name='cry', tilt=0, off=(0, 0, 0)):
         h.g(name).lathe([(.0008, 0), (r * .72, .0), (r, l * .45), (r * .62, l * .78), (.0008, l)], T(np.array([0, y, 0]) + off, rot(tilt, .4)), (tone(c, .8), tone(c, 1.25)), sides=6, facet=.09, glow=.9)
 def greataxe(h, metal, trim, wood, k=1.0, glow=None, double=True):
-    h.pole(-.42, .86, .022, wood); x = h.x
+    h.pole(-.42, .79, .022, wood); x = h.x
     for q in ((1, -1) if double else (1,)):
         f = 1 if q > 0 else .82; pts = [(.012, -.085), (.07, -.075), (.15, -.12), (.225, -.225)] + [(.2 + .11 * math.cos(a), .23 * math.sin(a) * 1.02) for a in np.linspace(-1.35, 1.35, 9)] + [(.225, .225), (.15, .11), (.07, .075), (.012, .085)]; at = T((0, .66, 0), rot(0, PI / 2 * q, 0) @ np.eye(3), k * f)
         g = h.g('axe%d' % q); g.plate(pts, .021, at, (tone(metal, .85), tone(metal, 1.1)), edge=.05, metal=1, relief=DENT); g.cut(g.cyl, (at @ v3(.115, .02, -.05).tolist().__add__([1]))[:3] if False else (at @ np.array([.118, 0, -.05, 1]))[:3], (at @ np.array([.118, 0, .05, 1]))[:3], .021 * k, c=tone(metal, .4), k=.002, carvepaint=True)
@@ -78,8 +78,12 @@ def bow(s, wood, trim, k=1.0, glow=None, string=0xf0ead8, wing=False):
         for q in (-1, 1): h.g('limb', .01).tube([(p[0] * 1, q * p[1], 0) for p in P], [.022, .02, .0185, .016, .013, .011, .005], (wood, tone(wood, 1.2)), relief=WOOD, flat=1.2, n=4); [h.g('bt').torus((p[0], q * p[1], 0), .021, .007, trim, R=rot(0, 0, q * a), metal=1) for p, a in ((P[1], 0), (P[2], .3), (P[3], .5))]
         for q in (-1, 1):
             if wing: [h.g('bw%d%d' % (q, i)).plate([(0, 0), (.05 + .02 * i, .03), (.085 + .03 * i, .1), (.02, .07)], .006, T((.0 - .02 * i, q * (.16 + .1 * i), 0), rot(0, 0, 0) @ np.diag([1, q, 1.])), trim, metal=1, edge=.02) for i in range(3)]
-            h.g('string').cone((-.066, q * .672, 0), (-.13 + .035, 0, 0), .0028, .0028, string if glow is None else glow, glow=.8 if glow is not None else 0)
+            h.g('string').cone((-.066, q * .672, 0), (-.105 / k, 0, 0), .0028, .0028, string if glow is None else glow, glow=.8 if glow is not None else 0, w=[(0, 'hand_l'), (1, 'nock')])
         h.g('bg', .002); [x.torus((.004, y, 0), .023, .006, 0x3a2418, relief=LEATHER_R) for y in np.arange(-.06, .065, .012)]
+def arrow(s, k=1.0, fletch=0x9ccb58, metal=0xc8ccd8):
+    """The arrow on the string; the game hides it when it is not needed."""
+    x = s.x; o = s.j('arrow'); W = 'arrow'; x.group('sarrow', 0); x.cone(o, o + v3(.72, 0, 0), .0052, .005, 0xa88454, w=W); x.group('shead', 0); x.cone(o + v3(.71, 0, 0), o + v3(.8, 0, 0), .017, .001, metal, metal=1, flat=.4, w=W)
+    for q in range(3): x.group('sfl%d' % q, 0); x.plate([(0, .02), (.022, .035), (.022, .1), (0, .125)], .002, T(o, frame((1, 0, 0)) @ rot(0, q * 2.09, 0)), fletch, w=W)
 def quiver(s, c, trim, fletch=0xd8d0b0, side=-1):
     x = s.x; x.group('quiver', .004); a, b = v3(side * -.02, s.s1[1] - .02, -.19 * s.bulk - .01), v3(side * .15, s.nk[1] + .035, -.205 * s.bulk - .01); x.cyl(a, b, .046, .062, (tone(c, .8), c), w='spine_03', relief=LEATHER_R, rnd=.01); d = (b - a) / np.linalg.norm(b - a); x.group('qt'); [x.torus(a + d * t * np.linalg.norm(b - a), r, .008, trim, R=frame(d), metal=1, w='spine_03') for t, r in ((.12, .05), (.93, .062))]
     for i in range(6): p = b + v3(math.cos(i * 1.1) * .032, 0, math.sin(i * 1.1) * .032); e = p + d * (.12 + .02 * (i % 3)); x.group('arr'); x.cone(p - d * .05, e, .005, .005, 0x9a7448, w='spine_03'); [x.group('fl%d' % (i % 3)) or x.plate([(0, -.07), (.021, -.055), (.021, -.01), (0, .004)], .002, T(e, frame(d) @ rot(0, q * 2.09, 0)), fletch if i % 2 else trim, w='spine_03') for q in range(3)]

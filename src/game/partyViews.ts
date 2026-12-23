@@ -2,6 +2,8 @@
 // health bars. The local hero is drawn by RaidRenderer itself.
 
 import * as THREE from 'three';
+import { STAMINA } from '../core/content';
+import { spellMove } from './cast/spellMoves';
 import type { HeroState, RaidSim, SimEvent } from '../core/sim/raidSim';
 import { CLASS_COLORS } from './classColors';
 import { createHero, type HeroModel } from './models';
@@ -88,26 +90,37 @@ export class PartyViews {
     const a = v.model.actor;
     switch (e.type) {
       case 'swing':
-        a?.once('attack', { speed: 1.5 });
+        if (a?.swing) a.swing(0.12);
+        else a?.once('attack', { speed: 1.5 });
         break;
       case 'shot':
-        if (e.from === 'hero') a?.once(a.style === 'caster' ? 'cast' : 'shoot', { speed: 1.6 });
+        if (e.from !== 'hero') break;
+        if (a?.swing) a.swing(0.08);
+        else a?.once(a?.style === 'caster' ? 'cast' : 'shoot', { speed: 1.6 });
         break;
       case 'castDone':
       case 'ability':
-        if (a && !(this.sim.heroes[v.index] as HeroState).cast) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'special', { speed: 1.5 });
+        if (a?.act && !(this.sim.heroes[v.index] as HeroState).cast) a.act(spellMove(this.spellAt(v.index, e.slot), a.style).go, { hitIn: 0.12 });
+        else if (a && !(this.sim.heroes[v.index] as HeroState).cast) a.once(a.style === 'caster' ? 'cast' : a.style === 'ranged' ? 'shoot' : 'special', { speed: 1.5 });
         break;
       case 'heroHit':
         v.flashUntil = t + 0.18;
-        if (a && !a.busy()) a.once('hit', { speed: 1.8 });
+        if (a?.flinch) a.flinch(Math.random() * 2 - 1, 1);
+        else if (a && !a.busy()) a.once('hit', { speed: 1.8 });
         break;
       case 'dash':
-        a?.once('dodge', { speed: 1.7 });
+        if (a?.roll) a.roll(0, 0.62);
+        else a?.once('dodge', { speed: 1.7 });
         break;
       case 'won':
         a?.once('cheer', { hold: true });
         break;
     }
+  }
+
+  private spellAt(hero: number, slot: number): string | undefined {
+    const h = this.sim.heroes[hero] as HeroState;
+    return h.loadouts[h.spec]?.bar[slot]?.id;
   }
 
   render(alpha: number, dt: number, t: number, camera: THREE.Camera): void {
@@ -129,10 +142,11 @@ export class PartyViews {
       v.glow?.(t);
       m.root.position.set(x, 0, y);
       const moving = Math.abs(h.x - v.prev.x) + Math.abs(h.y - v.prev.y) > 0.01;
-      m.root.rotation.y = lerpAngle(m.root.rotation.y, Math.atan2(h.fx, h.fy), Math.min(1, dt * 18));
+      m.root.rotation.y = lerpAngle(m.root.rotation.y, h.dashTicks > 0 ? Math.atan2(h.dashX, h.dashY) : Math.atan2(h.fx, h.fy), Math.min(1, dt * 18));
       const a = m.actor;
       if (a) {
         a.update(dt);
+        if (!moving) a.setMoving(false);
         if (h.dead) {
           if (!v.down) {
             v.down = true;
@@ -145,7 +159,9 @@ export class PartyViews {
           }
           const inFight = sim.monsters.some((mo) => mo.aware && mo.mode !== 'dead' && Math.hypot(mo.x - h.x, mo.y - h.y) < 7);
           if (h.whirlTicks > 0) a.loop('channel', 1.2);
+          else if (h.cast && a.act) a.act(spellMove(this.spellAt(v.index, h.cast.slot), a.style).hold ?? 'gather', { loop: true });
           else if (h.cast) a.loop('channel');
+          else if (moving && sim.wow) a.runAt(sim.heroSpeed() * (h.sprinting ? STAMINA.sprintSpeed : 1));
           else if (moving) a.loop('run', 1.15);
           else a.loop(inFight ? 'combat' : 'idle');
         }

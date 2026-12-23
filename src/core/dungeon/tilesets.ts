@@ -65,6 +65,8 @@ export const DECOR = {
   kiste: { name: 'Grav', solid: true },
   bein: { name: 'Knokler', solid: false },
   teppe: { name: 'Teppe', solid: false },
+  bod: { name: 'Markedsbod', solid: true },
+  esse: { name: 'Esse og ambolt', solid: true },
 } as const satisfies Record<string, { name: string; solid: boolean }>;
 export type DecorId = keyof typeof DECOR;
 export const DECOR_IDS = Object.keys(DECOR) as DecorId[];

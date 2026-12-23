@@ -6,9 +6,11 @@
 //  - Hold both mouse buttons to run forward. Num Lock (or Å) runs on its own.
 //  - Left click selects a target, right click on an enemy attacks it; Tab picks
 //    the next enemy in front of you, Esc clears the target.
-//  - 1–4 and Shift+1–4 cast, F attacks, V dashes, Space jumps, R drinks, X swaps spec.
+//  - Space rolls the way you hold (A left, D right, S back, else ahead); holding Shift sprints.
+//  - 1–4 and Shift+1–4 cast, F attacks, V jumps, R drinks, X swaps spec.
 // Tablet: joystick on the left (the hero turns to where it walks), drag with
-// the other thumb to turn the camera; Mål / Angrip / Dash / Drikk and the bar.
+// the other thumb to turn the camera; Mål / Angrip / Rull / Drikk and the bar;
+// the stick pushed all the way out for a moment sprints.
 
 import { MONSTERS } from '../core/content';
 import { encodeTarget, nearestEnemy, targetableTrap } from '../core/sim/combat';
@@ -50,6 +52,8 @@ export interface LiveMove {
   fwd: number;
   side: number;
   turning: boolean;
+  /** Wants to sprint. */
+  sprint: boolean;
   /** Steps taken since the last simulation tick, in seconds of running (so nothing is lost between ticks). */
   aheadX: number;
   aheadY: number;
@@ -68,12 +72,15 @@ export class Controls {
   /** Presses are latched until the next tick consumes them, so quick taps are never lost. */
   private attackLatched = false;
   private dashLatched = false;
+  /** Which way the roll goes: steps ahead and to the right. */
+  private rollWay = { fwd: 1, side: 0 };
+  private stickOut = 0;
   private skillLatched = false;
   private abilityLatched = 0;
   /** An ability key held down keeps asking for it, like WoW's press-and-hold casting. */
   private abilityHeld = 0;
   private heldKey = '';
-  private live: LiveMove = { x: 0, y: 0, heading: 0, fwd: 0, side: 0, turning: false, aheadX: 0, aheadY: 0 };
+  private live: LiveMove = { x: 0, y: 0, heading: 0, fwd: 0, side: 0, turning: false, sprint: false, aheadX: 0, aheadY: 0 };
   private swapLatched = false;
   private potionLatched = false;
   private tabLatched = false;
@@ -148,6 +155,8 @@ export class Controls {
       live.y = sy;
       live.fwd = on ? 1 : 0;
       live.side = 0;
+      this.stickOut = Math.hypot(this.stick.x, this.stick.y) > 0.97 ? this.stickOut + dt : 0;
+      live.sprint = this.stickOut > 0.5;
       cam?.follow(this.heading, on, dt);
     } else {
       // W/S along the heading, A/D turn (strafe with the right mouse), Q/E strafe.
@@ -182,6 +191,7 @@ export class Controls {
       live.y = (-cs * fwd - sn * side) * pace;
       live.fwd = fwd;
       live.side = side;
+      live.sprint = fwd > 0 && (k('ShiftLeft') || k('ShiftRight'));
       cam?.follow(this.heading, fwd !== 0 || side !== 0 || left || right, dt);
     }
     live.heading = this.heading;
@@ -244,6 +254,21 @@ export class Controls {
       const near = nearestEnemy(sim, sim.wow ? 30 : 10);
       if (near) target = encodeTarget(near);
     }
+    if (dash) {
+      // This step is the roll itself.
+      const { fwd, side } = this.rollWay, sn = Math.sin(this.heading), cs = Math.cos(this.heading);
+      if (this.stick.active && Math.hypot(live.x, live.y) > 0.2) {
+        mx = live.x;
+        my = live.y;
+      } else {
+        mx = -sn * fwd + cs * side;
+        my = -cs * fwd - sn * side;
+      }
+      const l = Math.hypot(mx, my) || 1;
+      mx /= l;
+      my /= l;
+      live.aheadX = live.aheadY = 0;
+    }
     this.attackLatched = false;
     this.dashLatched = false;
     this.skillLatched = false;
@@ -256,7 +281,16 @@ export class Controls {
     // The hero looks where it's heading (not at the mouse).
     const ax = -Math.sin(this.heading);
     const ay = -Math.cos(this.heading);
-    return makeInput(mx, my, ax, ay, { attack, skill, dash, potion, ability, swap, target });
+    return makeInput(mx, my, ax, ay, { attack, skill, dash, sprint: live.sprint, potion, ability, swap, target });
+  }
+
+  /** The way you hold is the way you roll; A and D count even when they only turn you. */
+  private roll(): void {
+    const k = (c: string) => this.keys.has(c);
+    const fwd = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
+    const side = (k('KeyD') || k('KeyE') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('KeyQ') || k('ArrowLeft') ? 1 : 0);
+    this.rollWay = fwd === 0 && side === 0 ? { fwd: 1, side: 0 } : { fwd, side };
+    this.dashLatched = true;
   }
 
   /**
@@ -339,9 +373,9 @@ export class Controls {
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    if (down && e.code === 'KeyV' && !e.repeat) this.dashLatched = true;
+    if (down && e.code === 'KeyV' && !e.repeat) this.aim.jump?.();
     if (down && e.code === 'Space') {
-      if (!e.repeat) this.aim.jump?.();
+      if (!e.repeat) this.roll();
       e.preventDefault();
     }
     if (down && !e.repeat && (e.code === 'NumLock' || e.code === 'BracketLeft')) this.autorun = !this.autorun;
@@ -400,7 +434,7 @@ export class Controls {
         const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-slot],[data-swap],[data-press]');
         if (!el) return;
         ev.preventDefault();
-        if (el.dataset.press === 'dash') this.dashLatched = true;
+        if (el.dataset.press === 'dash') this.roll();
         else if (el.dataset.press === 'potion') this.potionLatched = true;
         else if (el.dataset.swap !== undefined) this.swapLatched = true;
         else {
@@ -467,7 +501,7 @@ export class Controls {
     }
     this.listen(dashBtn, 'pointerdown', (e) => {
       e.preventDefault();
-      this.dashLatched = true;
+      this.roll();
     });
     this.listen(potionBtn, 'pointerdown', (e) => {
       e.preventDefault();

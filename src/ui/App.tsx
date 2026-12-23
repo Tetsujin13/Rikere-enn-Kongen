@@ -12,6 +12,8 @@ import { CLASS_IDS, type Castle, type ClassId } from '../core/types';
 import { SAMPLES } from '../core/dungeon/samples';
 import { RaidRunner, type RaidNet, type RaidResult } from '../app/raidRunner';
 import { CampRunner, campKey } from '../app/campRunner';
+import { HubRunner } from '../app/hubRunner';
+import type { HubPlace } from '../core/dungeon/hub';
 import { LeaderSync, MemberSync } from '../core/net/lockstep';
 import { group } from '../meta/group';
 import type { Difficulty } from '../core/dungeons';
@@ -104,7 +106,10 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   );
   const profile = save.profiles.find((p) => p.id === save.activeId) ?? null;
   const [screen, setScreen] = useState<Screen>(profile ? { kind: 'home' } : { kind: 'profiles' });
-  const [tab, setTab] = useState<HomeTab>('raid');
+  const [tab, setTab] = useState<HomeTab>('castle');
+  /** Which part of a page the one you spoke to opens. */
+  const [part, setPart] = useState<string | undefined>(undefined);
+  const hub = useRef<HubRunner | null>(null);
   const runner = useRef<RaidRunner | null>(null);
   const camp = useRef<CampRunner | null>(null);
   const [campReady, setCampReady] = useState(false);
@@ -130,7 +135,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     (l) => group.subscribe(l),
     () => group.snapshot,
   );
-  const wantCamp = screen.kind === 'profiles' || screen.kind === 'home' || screen.kind === 'result';
+  const wantCamp = screen.kind === 'profiles' || screen.kind === 'result', wantHub = screen.kind === 'home' && !!profile;
   const companions = profile ? group.companionHeroes(profile) : [];
   const heroes = profile ? { mine: raidLoadouts(profile.hero), party: companions.map((c) => c.loadouts), names: [profile.name, ...companions.map((c) => c.name.replace(' (bot)', ''))] } : { mine: raidLoadouts(newHero('warrior')), party: [], names: [''] };
   const heroKey = campKey(heroes);
@@ -145,6 +150,25 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     // The heroes are read when their key changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantCamp, heroKey, gl]);
+
+  // Your own castle: you walk about in it, and it stands behind the pages.
+  const strolling = tab === 'castle';
+  useEffect(() => {
+    if (!wantHub) return;
+    setCampReady(false);
+    const use = (p: HubPlace) => {
+      setPart(p.tab);
+      setTab(p.page);
+    };
+    const c = new HubRunner(gl, canvas, heroes, strolling, use, () => setCampReady(true));
+    hub.current = c;
+    return () => {
+      c.stop();
+      hub.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantHub, heroKey, gl, canvas]);
+  useEffect(() => hub.current?.setWalking(strolling), [strolling]);
 
   const startRaid = useCallback(
     async (plan: RaidPlan, forceLocal = false) => {
@@ -338,6 +362,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
     const onResize = () => {
       runner.current?.resize();
       camp.current?.resize();
+      hub.current?.resize();
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -355,7 +380,11 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
         <HomeScreen
           profile={profile}
           tab={tab}
-          onTab={setTab}
+          part={part}
+          onTab={(t) => {
+            setPart(undefined);
+            setTab(t);
+          }}
           ready={campReady}
           onBuild={(d) => setScreen({ kind: 'builder', dungeon: d })}
           onRaid={(p) => void startRaid(p)}

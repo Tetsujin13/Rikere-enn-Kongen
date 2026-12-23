@@ -200,6 +200,11 @@ class Sfx {
       [587, 740, 880, 1175].forEach((f, i) => this.ring(f, this.glass, 0.9, 0.13, i * 0.07));
     }
   }
+  /** Hammer on anvil, `near` 0–1. */
+  clang(near: number): void {
+    this.ring(520 + Math.random() * 60, this.steel, 0.5, 0.1 * near * near);
+  }
+
   coin(): void {
     if (!this.may('coin', 0.05)) return;
     this.ring(near(1500), [1, 1.5, 2.67], 0.28, 0.12);

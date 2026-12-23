@@ -4,7 +4,8 @@
 
 import { useState } from 'react';
 import { CLASSES } from '../core/content';
-import { RARITY_COLORS, type Item } from '../core/hero/items';
+import { ARMOUR_BASES, RARITY_COLORS, RARITY_NAMES, type Item } from '../core/hero/items';
+import { CRAFT_GRADES, craftCost, craftProblem, GRADES, meltYield, type CraftGrade } from '../core/hero/armoury';
 import { STAT_NAMES, type StatKey } from '../core/hero/stats';
 import { masterworkChance, nodeEffects, WEAPON_EFFECTS } from '../core/hero/forgeQuality';
 import { ForgeCeremony } from './ForgeCeremony';
@@ -29,14 +30,14 @@ import {
 import { toClassId } from '../core/types';
 import { sfx } from '../game/sound';
 import type { Profile } from '../meta/store';
-import { buyFromMerchant, buyFromShop, forge, merchantOffers, sell, todaysShop, upgradeSmithy } from '../meta/town';
+import { buyFromMerchant, buyFromShop, craft, forge, melt, merchantOffers, sell, todaysShop, upgradeSmithy } from '../meta/town';
 
 type Tab = 'smithy' | 'shop' | 'mine' | 'materials';
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function TownScreen({ profile }: { profile: Profile }) {
-  const [tab, setTab] = useState<Tab>('smithy');
+export function TownScreen({ profile, start }: { profile: Profile; start?: string | undefined }) {
+  const [tab, setTab] = useState<Tab>((start as Tab | undefined) ?? 'smithy');
   const [message, setMessage] = useState<string | null>(null);
   return (
     <div className="page-wide">
@@ -62,6 +63,164 @@ const SMITH_LINES = [
 ];
 
 function SmithyTab({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
+  const [what, setWhat] = useState<'weapon' | 'armour' | 'melt'>('weapon');
+  return (
+    <>
+      <div className="seg wrap smithy-seg">
+        {([['weapon', 'Våpen og skjold'], ['armour', 'Rustning og smykker'], ['melt', 'Smelteovnen']] as const).map(([id, name]) => (
+          <button key={id} className={what === id ? 'on' : ''} onClick={() => setWhat(id)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      {what === 'weapon' ? <WeaponSmithy profile={profile} say={say} /> : what === 'armour' ? <Armoury profile={profile} say={say} /> : <Melting profile={profile} say={say} />}
+    </>
+  );
+}
+
+// --------------------------------------------------------------- armour
+
+function Armoury({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
+  const [base, setBase] = useState('helm');
+  const [grade, setGrade] = useState<CraftGrade>('uncommon');
+  const [focus, setFocus] = useState<StatKey | null>(null);
+  const [ceremony, setCeremony] = useState<Item | null>(null);
+  const level = heroLevel(profile.hero), b = ARMOUR_BASES.find((x) => x.id === base)!;
+  const st = { gold: profile.gold, smithyLevel: profile.smithyLevel, materials: profile.materials, level };
+  const why = craftProblem(base, grade, st), cost = craftCost(base, grade, level);
+  const stats = Object.keys(b.stats) as StatKey[];
+  const wearing = profile.hero.items.filter((i) => i.slot === b.slot && Object.values(profile.hero.specs[profile.hero.activeSpec]!.equipment).includes(i.uid));
+  return (
+    <div className="smithy">
+      <Panel title="Hva skal smeden lage?">
+        <div className="craft-grid">
+          {ARMOUR_BASES.map((x) => (
+            <button key={x.id} className={`craft-pick ${x.id === base ? 'on' : ''}`} onClick={() => { setBase(x.id); setFocus(null); }}>
+              <Icon sign={`slot-${x.slot}`} size={46} />
+              <b>{x.name}</b>
+              <small>{Object.keys(x.stats).slice(0, 2).map((k) => STAT_NAMES[k as StatKey].toLowerCase()).join(', ')}</small>
+            </button>
+          ))}
+        </div>
+      </Panel>
+      <section className="panel forge-details">
+        <header className="panel-head">
+          <Icon sign={`slot-${b.slot}`} size={54} />
+          <h2>{b.name}</h2>
+        </header>
+        <div className="grade-row">
+          {CRAFT_GRADES.map((g) => (
+            <button key={g} className={`grade q-${g} ${g === grade ? 'on' : ''}`} style={{ color: RARITY_COLORS[g] }} onClick={() => setGrade(g)}>
+              {RARITY_NAMES[g]}
+              <small>{level < GRADES[g].hero ? `helt ${GRADES[g].hero}` : profile.smithyLevel < GRADES[g].smithy ? `smie ${GRADES[g].smithy}` : 'kan lages'}</small>
+            </button>
+          ))}
+        </div>
+        <p className="small">Be smeden legge mest vekt på:</p>
+        <div className="seg wrap">
+          <button className={focus === null ? 'on' : ''} onClick={() => setFocus(null)}>
+            Litt av alt
+          </button>
+          {stats.map((k) => (
+            <button key={k} className={focus === k ? 'on' : ''} onClick={() => setFocus(k)}>
+              {STAT_NAMES[k]}
+            </button>
+          ))}
+        </div>
+        <ul className="needs">
+          {Object.entries(cost.materials).map(([m, k]) => (
+            <li key={m} className={(profile.materials[m] ?? 0) >= k ? 'ok' : 'bad'}>
+              <Icon sign={MATERIAL_SIGN[m] ?? '🧺'} size={38} />
+              <span>
+                {MATERIALS[m]?.name}
+                <small>
+                  {profile.materials[m] ?? 0} av {k}
+                </small>
+              </span>
+            </li>
+          ))}
+          <li className={profile.gold >= cost.gold ? 'ok' : 'bad'}>
+            <Icon sign="🪙" size={38} />
+            <span>
+              Gull
+              <small>
+                {profile.gold} av {cost.gold}
+              </small>
+            </span>
+          </li>
+        </ul>
+        <button className="btn go-in" disabled={!!why} onClick={() => craft(profile, base, grade, focus).then(setCeremony, (e: unknown) => say(err(e)))}>
+          Smi
+        </button>
+        {why && <p className="dim">{why}</p>}
+        <p className="small forge-fx">Ting fra smia er 15 % sterkere enn det du finner, og {Math.round(masterworkChance(profile.smithyLevel) * 100)} % av dem blir mesterverk: ett hakk bedre.</p>
+        {wearing.length > 0 && (
+          <p className="small">
+            På deg nå: {wearing.map((i) => <ItemName key={i.uid} item={i} />)}
+          </p>
+        )}
+      </section>
+      {ceremony && <ForgeCeremony item={ceremony} before={null} onClose={() => setCeremony(null)} />}
+    </div>
+  );
+}
+
+function Melting({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
+  const [over, setOver] = useState<Item | null>(null);
+  const loose = profile.hero.items.filter((i) => !i.uid.startsWith('w-') && !profile.hero.specs.some((s) => Object.values(s.equipment).includes(i.uid)));
+  const list = (m: Record<string, number>) => Object.entries(m).map(([k, n]) => `${n} × ${MATERIALS[k]?.name}`).join(', ');
+  const do1 = (it: Item) =>
+    melt(profile, it.uid).then(
+      (got) => {
+        sfx.coin();
+        setOver(null);
+        say(`${it.name} ble til ${list(got)}.`);
+      },
+      (e: unknown) => say(err(e)),
+    );
+  const poor = loose.filter((i) => i.rarity === 'common' || i.rarity === 'uncommon');
+  return (
+    <Panel
+      title="Smelteovnen"
+      side={
+        poor.length > 1 && (
+          <button
+            className="btn small"
+            onClick={async () => {
+              if (!window.confirm(`Smelte alle ${poor.length} vanlige og uvanlige ting du ikke bruker?`)) return;
+              const all: Record<string, number> = {};
+              for (const i of poor) for (const [k, n] of Object.entries(await melt(profile, i.uid).catch(() => ({})))) all[k] = (all[k] ?? 0) + n;
+              sfx.coin();
+              say(`Du fikk ${list(all)}.`);
+            }}
+          >
+            Smelt alt det enkle ({poor.length})
+          </button>
+        )
+      }
+    >
+      <p className="lead">Ting du ikke trenger, blir til materialer du kan smi med. Jo sjeldnere ting, jo bedre materialer. Det du har på deg, vises ikke.</p>
+      <div className="bag-grid">
+        {loose.map((it) => (
+          <ItemBox key={it.uid} item={it} selected={over?.uid === it.uid} onClick={() => setOver(it)} />
+        ))}
+      </div>
+      {loose.length === 0 && <p className="dim">Sekken er tom. Ut og finn noe!</p>}
+      {over && (
+        <div className="melt-row">
+          <span>
+            <ItemName item={over} /> blir til <b>{list(meltYield(over))}</b>
+          </span>
+          <button className="btn" onClick={() => void do1(over)}>
+            Smelt
+          </button>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function WeaponSmithy({ profile, say }: { profile: Profile; say: (m: string | null) => void }) {
   const [treeId, setTreeId] = useState<string>(CLASS_FORGE_TREE[profile.classId] ?? 'sword');
   const [line, setLine] = useState(0);
   const [focus, setFocus] = useState<WeaponNode | null>(null);

@@ -9,7 +9,7 @@ import type { TilesetId } from '../../core/dungeon/tilesets';
 import type { CastleLayout } from '../../core/types';
 import { candles, chandelier, decorate, sconce } from './props';
 import { caustics, chunk, hash, Kit, lathe, put, soften, wobble, worldTime, type Surface } from './kit';
-import { EDGES, LIGHT, LITTER, LOOKS, type Look, type Prop } from './looks';
+import { EDGES, LIGHT, LITTER, LOOKS, YARD, type Look, type Prop } from './looks';
 import { airOf, cliffs, coves, forest, hinterland, poolSurface, skyBall } from './nature';
 import { grass, Scenery, type LightAt } from './scenery';
 
@@ -40,7 +40,8 @@ interface Run {
 
 export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group {
   const set = layout.look ?? 'solkloster';
-  const look = LOOKS[set];
+  const yard = layout.areas.some((a) => a.open);
+  const look: Look = yard ? { ...LOOKS[set], ...YARD } : LOOKS[set];
   const k = new Kit(), sc = new Scenery();
   const W = map.width, H = map.height;
   const own = areaGrid(layout, W, H);
@@ -88,7 +89,7 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
   const roofs: Roof[] = areas.map((a, i) => {
     const along = a.h >= a.w ? 'z' : 'x';
     const short = Math.min(a.w, a.h), c = a.ceiling ?? 5;
-    if (look.style === 'open') return { kind: 'open', along, spring: c, inset: 0 };
+    if (look.style === 'open' || a.open) return { kind: 'open', along, spring: c, inset: 0 };
     if (look.style === 'cave') return { kind: 'cave', along, spring: c, inset: 0 };
     if (a.rise || covered[i]! < 0.999) return { kind: 'flat', along, spring: c, inset: 0 };
     const rows = (layout.pillars ?? []).filter((p) => at(p.x, p.y) === i).map((p) => (along === 'z' ? p.x - a.x : p.y - a.y));
@@ -102,7 +103,7 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     if (i < 0) return 0;
     const a = areas[i]!, r = roofs[i]!;
     const base = areaHeight(a, x, z), c = a.ceiling ?? 5;
-    if (r.kind === 'open' || (look.dome && r.kind !== 'flat')) return base + 60;
+    if (r.kind === 'open' || (look.dome && !yard && r.kind !== 'flat')) return base + 60;
     if (r.kind === 'flat') return base + c;
     if (r.kind === 'cave') return base + c - 0.9;
     const across = r.along === 'z' ? x - a.x : z - a.y, wide = r.along === 'z' ? a.w : a.h;
@@ -141,6 +142,7 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
   const runs = findRuns(wide, W, H, areas);
   const natural = look.style !== 'masonry';
   coveEdges(k, sc, set, look, own, cove, areas, W, H, group0);
+  const south = Math.max(...areas.map((a) => a.y + a.h));
   const openings: Run[] = [];
   for (const r of runs) {
     const a = areas[r.area]!;
@@ -150,7 +152,9 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
     if (r.other < 0) {
       if (look.style !== 'open') wall(k, look, r, len, foot, (t) => foot(t) + c + 0.1, natural ? 1.1 : 0);
       if (natural) cliffs(sc, set, r, len, foot, look.style === 'open' ? 4.6 + hash(Math.round(r.x0), Math.round(r.z0)) * 2.4 : c);
-      dressWall(k, sc, set, look, r, len, foot, c, a, roofs[r.area]!);
+      // (The wall with the gate in it keeps clear of banners.)
+      if (!(yard && a.open && r.nz < 0 && r.z0 === south)) dressWall(k, sc, set, look, r, len, foot, c, a, roofs[r.area]!);
+      if (a.open) battlements(k, look, r, len, foot(0.5) + c);
       continue;
     }
     const b = areas[r.other]!;
@@ -171,9 +175,16 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
   for (const r of openings) doorway(k, sc, set, look, r, areas);
 
   // ------------------------------------------------------------------ roofs
-  areas.forEach((a, i) => roof(k, sc, set, look, a, i, roofs[i]!, wide, layout));
+  areas.forEach((a, i) => roof(k, sc, set, yard ? LOOKS[set] : look, a, i, roofs[i]!, wide, layout));
   const land = look.style === 'open' ? hinterland(k, look, set, wide, W, H, areas) : null;
   if (land) forest(sc, set, land, W, H);
+
+  if (yard) {
+    keep(k, look, areas);
+    // The way out: the southernmost end of the gatehouse.
+    const g = areas.reduce((a, b) => (b.y + b.h > a.y + a.h ? b : a));
+    gate(k, look, g.x + g.w / 2, g.y + g.h);
+  }
 
   // ------------------------------------------------------------------ pillars
   for (const p of layout.pillars ?? []) {
@@ -188,7 +199,7 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
   areas.forEach((a, i) => {
     const r = roofs[i]!;
     const long = Math.max(a.w, a.h), short = Math.min(a.w, a.h), base = a.floor ?? 0, c = a.ceiling ?? 5;
-    if (a.rise || short < 12 || covered[i]! < 0.999) return;
+    if (a.rise || a.open || short < 12 || covered[i]! < 0.999) return;
     const n = Math.max(1, Math.round(long / 17));
     if ((set === 'solkloster' || set === 'krypt') && c >= 9) {
       for (let j = 0; j < n; j++) {
@@ -305,6 +316,101 @@ export function buildTileset(map: CastleMap, layout: CastleLayout): THREE.Group 
   // The brightest lamps also light the people walking past (see TorchLights).
   group.userData.torches = k.lamps.filter((l) => l.power >= 0.8).map((l) => ({ pos: new THREE.Vector3(l.x, l.y, l.z), flame: null, color: l.color }));
   return group;
+}
+
+/** Merlons along the top of an outer wall, with a walk behind them. */
+function battlements(k: Kit, look: Look, r: Run, len: number, top: number): void {
+  const dx = (r.x1 - r.x0) / len, dz = (r.z1 - r.z0) / len, yaw = Math.atan2(r.nx, r.nz);
+  const n = Math.max(1, Math.round(len / 2.1));
+  // The coping, as deep as the wall.
+  k.add(look.stone, chunk(len + 0.9, 0.42, 1.5, 0.08), { at: put(r.x0 + dx * (len / 2) - r.nx * 0.55, top - 0.05, r.z0 + dz * (len / 2) - r.nz * 0.55, yaw), per: 4 });
+  for (let i = 0; i < n; i++) {
+    const d = ((i + 0.5) * len) / n;
+    k.add(look.wall, chunk(1.15, 1.15, 0.62, 0.07), { at: put(r.x0 + dx * d - r.nx * 0.3, top + 0.34, r.z0 + dz * d - r.nz * 0.3, yaw), per: 4 });
+    k.add(look.stone, chunk(1.27, 0.2, 0.74, 0.06), { at: put(r.x0 + dx * d - r.nx * 0.3, top + 1.46, r.z0 + dz * d - r.nz * 0.3, yaw), per: 4 });
+  }
+}
+
+/** The castle gate, standing open on the evening: arch, doors thrown back, the portcullis drawn up. */
+function gate(k: Kit, look: Look, x: number, z: number): void {
+  const w = 4.6, h = 5.6, at = (dx: number, dy: number, dz: number, yaw = 0) => put(x, 0, z, Math.PI).multiply(put(dx, dy, dz, yaw));
+  k.add('glow', new THREE.ShapeGeometry(pointed(w, h), 14), { at: at(0, 0.02, 0.05), tint: 0xffc878 });
+  // Hills and road against the light.
+  const hill = (pts: [number, number][], tint: number, d: number) => k.add('glow', new THREE.ShapeGeometry(new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b)))), { at: at(0, 0.02, d), tint });
+  hill([[-2.2, 0], [2.2, 0], [2.2, 1.9], [1.2, 2.5], [0.3, 1.9], [-0.9, 2.7], [-2.2, 2.1]], 0x9a7458, 0.07);
+  hill([[-2.2, 0], [2.2, 0], [2.2, 1.0], [0.8, 1.45], [-0.8, 1.0], [-2.2, 1.6]], 0x5a5a3c, 0.09);
+  hill([[-1.1, 0], [1.1, 0], [0.3, 0.9], [0.45, 1.25], [0.25, 1.25], [0.02, 0.9]], 0xd8b070, 0.11);
+  k.add(look.stone, frame(w, h, 0.62, 0.75, pointed), { at: at(0, 0, 0.1), per: 4 });
+  for (let i = -3; i <= 3; i++) {
+    const top = h - Math.abs(i) * 0.42 - 0.35;
+    k.add('m_metal', new THREE.CylinderGeometry(0.055, 0.055, 1.3, 6), { at: at(i * 0.62, top - 0.75, 0.3), tint: 0x6a6470, per: 1 });
+    k.add('m_metal', new THREE.ConeGeometry(0.08, 0.26, 6).rotateX(Math.PI), { at: at(i * 0.62, top - 1.52, 0.3), tint: 0x8a8490, per: 1 });
+  }
+  k.add('m_metal', chunk(4.2, 0.1, 0.1, 0.02), { at: at(0, h - 1.75, 0.3), tint: 0x6a6470, per: 1 });
+  for (const e of [-1, 1]) {
+    const leaf = (dx: number, dy: number, dz: number) => at(e * (w / 2 + 0.28), 0, 0.5, e * -1.25).multiply(put(dx * -e, dy, dz));
+    k.add('planks', chunk(2.2, 3.9, 0.16, 0.04), { at: leaf(1.1, 0.02, 0), per: 1.6, turn: true });
+    for (const y of [0.6, 1.9, 3.2]) k.add('m_metal', chunk(2.0, 0.2, 0.22, 0.03), { at: leaf(1.05, y, 0), tint: 0x5a5560, per: 1 });
+  }
+  k.lamp(x, 2.6, z - 2.2, 0xffc070, 1.9, 16);
+}
+
+/** Towers at the corners of the yards and a keep behind them: something to look up at. */
+function keep(k: Kit, look: Look, areas: readonly Area[]): void {
+  const SLATE = 0x4a6c9c, TILE = 0xb0583a;
+  const inside = (x: number, z: number, m: number) => areas.some((a) => x > a.x - m && x < a.x + a.w + m && z > a.y - m && z < a.y + a.h + m);
+  const tower = (x: number, z: number, r: number, h: number, roof: number, flag: number) => {
+    if (inside(x, z, r + 0.2)) return;
+    k.add(look.wall, new THREE.CylinderGeometry(r, r * 1.06, h, 18, 6, true).translate(0, h / 2, 0), { at: put(x, 0, z), per: 5 });
+    for (const y of [h * 0.55, h - 1.5]) k.add(look.stone, new THREE.CylinderGeometry(r + 0.22, r + 0.22, 0.45, 18), { at: put(x, y, z), per: 4 });
+    k.add(look.stone, new THREE.CylinderGeometry(r + 0.75, r + 0.1, 1.1, 18), { at: put(x, h + 0.1, z), per: 4 });
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; k.add(look.wall, chunk(r * 0.36, 1.1, 0.5, 0.06), { at: put(x + Math.sin(a) * (r + 0.45), h + 0.6, z + Math.cos(a) * (r + 0.45), a), per: 4 }); }
+    k.add('planks', new THREE.ConeGeometry(r + 0.55, r * 2.3, 18, 4, true).translate(0, r * 1.15, 0), { at: put(x, h + 0.9, z), per: 1.6, tint: roof });
+    const top = h + 0.9 + r * 2.3;
+    // Evening light on the upper half (nothing down in the yard reaches it).
+    k.lamp(x + (x < 75 ? 6 : -6), h + 1, z + (z < 80 ? 6 : -6), 0xffdcb0, 11, 17);
+    k.add('m_metal', new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), { at: put(x, top + 1, z), tint: 0xd8a24a, per: 1 });
+    k.add('m_cloth', wave(2.2, 1), { at: put(x + 1.1, top + 1.55, z), tint: flag, per: 'keep' });
+    // Arrow slits that glow.
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + 0.4; k.add('glow', new THREE.PlaneGeometry(0.34, 1.25), { at: put(x + Math.sin(a) * (r + 0.05), h * 0.78, z + Math.cos(a) * (r + 0.05), a), tint: 0xb8803a }); }
+  };
+  for (const a of areas) {
+    if (!a.open || a.w < 14 || a.h < 14) continue;
+    const g = 3.1;
+    for (const [x, z] of [[a.x - g, a.y - g], [a.x + a.w + g, a.y - g], [a.x - g, a.y + a.h + g], [a.x + a.w + g, a.y + a.h + g]] as const) tower(x, z, 2.8, 13.5, SLATE, 0x2f5fae);
+  }
+  // The keep over the great hall.
+  const hall = areas.find((a) => !a.open && a.w > 20);
+  if (!hall) return;
+  const cx = hall.x + hall.w / 2, z = hall.y + hall.h * 0.45;
+  const w = hall.w + 3, d = hall.h - 3;
+  k.add(look.wall, new THREE.BoxGeometry(w, 7, d, 8, 2, 6).translate(0, 3.5, 0), { at: put(cx, (hall.ceiling ?? 8) + 1.2, z), per: 5 });
+  k.add(look.stone, chunk(w + 1, 0.7, d + 1, 0.1), { at: put(cx, (hall.ceiling ?? 8) + 8.1, z), per: 4 });
+  const roof = new THREE.Shape([new THREE.Vector2(-w / 2 - 0.8, 0), new THREE.Vector2(w / 2 + 0.8, 0), new THREE.Vector2(0, 11)]);
+  k.add('planks', new THREE.ExtrudeGeometry(roof, { depth: d + 1.2, bevelEnabled: false }).translate(0, 0, -d / 2 - 0.6), { at: put(cx, (hall.ceiling ?? 8) + 8.7, z), per: 1.8, tint: TILE });
+  for (let i = 0; i < 4; i++) {
+    const x = cx + (i - 1.5) * 7;
+    k.add('glow', new THREE.ShapeGeometry(pointed(1.7, 3.6), 8), { at: put(x, (hall.ceiling ?? 8) + 2.8, z + d / 2 + 0.06), tint: 0xc89048 });
+    k.add(look.stone, frame(1.7, 3.6, 0.3, 0.3, pointed), { at: put(x, (hall.ceiling ?? 8) + 2.8, z + d / 2 + 0.02), per: 4 });
+  }
+  for (const e of [-0.5, 0, 0.5]) k.lamp(cx + e * w, (hall.ceiling ?? 8) + 6, z + d / 2 + 8, 0xffdcb0, 12, 20);
+  for (const e of [-1, 1]) {
+    k.lamp(cx + e * (w / 2 - 2), 22, z + d / 2 + 7, 0xffdcb0, 12, 18);
+    const x = cx + e * (w / 2 + 1.4), zz = z + d / 2 - 1.2, r = 3.3, h = 25;
+    k.add(look.wall, new THREE.CylinderGeometry(r, r, h - 9, 18, 5, true).translate(0, (h - 9) / 2, 0), { at: put(x, 9, zz), per: 5 });
+    k.add(look.stone, new THREE.CylinderGeometry(r + 0.8, r + 0.1, 1.2, 18), { at: put(x, h, zz), per: 4 });
+    k.add('planks', new THREE.ConeGeometry(r + 0.7, 9, 18, 4, true).translate(0, 4.5, 0), { at: put(x, h + 0.7, zz), per: 1.6, tint: SLATE });
+    k.add('m_metal', new THREE.CylinderGeometry(0.07, 0.07, 3, 6), { at: put(x, h + 11, zz), tint: 0xd8a24a, per: 1 });
+    k.add('m_cloth', wave(3, 1.4), { at: put(x + 1.5, h + 11.7, zz), tint: 0xb03a2c, per: 'keep' });
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283; k.add('glow', new THREE.PlaneGeometry(0.5, 1.7), { at: put(x + Math.sin(a) * (r + 0.05), h - 4, zz + Math.cos(a) * (r + 0.05), a), tint: 0xc89048 }); }
+  }
+}
+/** A pennant, caught in the wind. */
+function wave(w: number, h: number): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(w, h, 8, 2), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) { const t = p.getX(i) / w + 0.5; p.setZ(i, Math.sin(t * 7) * 0.16 * t); p.setY(i, p.getY(i) * (1 - t * 0.75)); }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Vault profile: 1 at the crown, 0 at the spring. Round for the cloister, pointed for the crypt. */

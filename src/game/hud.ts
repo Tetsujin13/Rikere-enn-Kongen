@@ -10,7 +10,7 @@ import { iconEl, schoolOf, setIcon } from '../ui/icon';
 import { mobDef, monsterName, type MobId } from '../core/mobs';
 import { RESOURCE_COLORS, RESOURCE_NAMES, SCHOOL_COLORS, type School } from '../core/combat/types';
 import { SPELLS } from '../core/classes';
-import { CLASSES, ELITE, MONSTERS, TRAPS } from '../core/content';
+import { CLASSES, ELITE, MONSTERS, STAMINA, TRAPS } from '../core/content';
 import { cardOf, runXpFor, spellRanks } from '../core/run/cards';
 import { activeResource, manaMax, SWAP, spellBlocked, spellInRange, swapBlocked } from '../core/sim/combat';
 import { TICK_RATE } from '../core/rules';
@@ -69,7 +69,7 @@ export class Hud {
   private speech = $('.speech');
   private tip = $('.spell-tip');
   private help = $('.hud-help');
-  private el = Object.fromEntries(['.orb.life', '.orb.power', '.me .uf-hp i', '.me .uf-pow i', '.me .uf-hp span', '.foe .uf-hp i', '.foe .uf-hp span', '.foe .uf-name', '.foe .uf-face', '.foe .uf-cast', '.foe .uf-cast i', '.foe .uf-cast span', '.foe .uf-marks', '.foe .tot', '.boss-bar .boss-name', '.boss-bar i', '.cast-fill', '.cast-name', '.swap-fill', '.run-xp i', '.run-xp span', '.map-clock', '.goal-foes', '.goal-boss', '.goal-gold', '.goal-time'].map((s) => [s, $(s)])) as Record<string, HTMLElement>;
+  private el = Object.fromEntries(['.orb.life', '.orb.power', '.me .uf-hp i', '.me .uf-pow i', '.me .uf-stam', '.me .uf-stam i', '.breath', '.breath i', '.me .uf-hp span', '.foe .uf-hp i', '.foe .uf-hp span', '.foe .uf-name', '.foe .uf-face', '.foe .uf-cast', '.foe .uf-cast i', '.foe .uf-cast span', '.foe .uf-marks', '.foe .tot', '.boss-bar .boss-name', '.boss-bar i', '.cast-fill', '.cast-name', '.swap-fill', '.run-xp i', '.run-xp span', '.map-clock', '.goal-foes', '.goal-boss', '.goal-gold', '.goal-time'].map((s) => [s, $(s)])) as Record<string, HTMLElement>;
   private slots: { el: HTMLElement; cd: HTMLElement; text: HTMLElement; slot: number; was: number }[] = [];
   private extra: { dash: HTMLElement; potion: HTMLElement; swap: HTMLElement | null } = { dash: this.root, potion: this.root, swap: null };
   private partyRows: { fill: HTMLElement; row: HTMLElement; index: number }[] = [];
@@ -86,6 +86,7 @@ export class Hud {
   private alpha = 0;
   private life = 1;
   private power = 1;
+  private breath = 1;
   private saidAt = new Map<string, number>();
   private plates: Plates;
   private map: Minimap;
@@ -167,9 +168,9 @@ export class Hud {
     }
     const gap = document.createElement('span');
     gap.className = 'bar-gap';
-    const dash = place('small', 'dash', 'steel', 'V');
+    const dash = place('small', 'dash', 'steel', '␣');
     dash.dataset.press = 'dash';
-    dash.title = 'Dash';
+    dash.title = 'Rull unna (mellomrom): A venstre, D høyre, S bakover, ellers fram';
     const potion = place('small', 'potion', 'plain', 'R');
     potion.dataset.press = 'potion';
     potion.title = 'Drikk';
@@ -308,7 +309,7 @@ export class Hud {
           this.colour(e.id, e.school);
           break;
         case 'runLevel':
-          this.float(h.x, h.y - 0.4, `Nivå ${e.level}!`, 'level');
+          this.float(h.x, h.y - 0.4, `Glød ${e.level + 1}!`, 'level');
           break;
         case 'cardPicked': {
           const c = cardOf(e.id, { ...h.run.cards, [e.id]: (h.run.cards[e.id] ?? 1) - 1 }, sim.loadout.bar);
@@ -446,6 +447,11 @@ export class Hud {
     pow.title = RESOURCE_NAMES[r];
     el['.me .uf-hp i']!.style.width = `${this.life * 100}%`;
     el['.me .uf-hp span']!.textContent = `${Math.ceil(h.hp)} / ${h.maxHp}`;
+    // Breath: in the frame, and close to the hero while it is being used.
+    this.breath += (h.stamina / h.maxStamina - this.breath) * 0.35;
+    for (const s of ['.me .uf-stam i', '.breath i']) el[s]!.style.width = `${this.breath * 100}%`;
+    for (const s of ['.me .uf-stam', '.breath']) el[s]!.classList.toggle('winded', h.winded || h.stamina < sim.rollCost());
+    el['.breath']!.classList.toggle('gone', h.stamina >= h.maxStamina || h.dead);
     el['.me .uf-pow i']!.style.width = `${this.power * 100}%`;
     el['.me .uf-pow i']!.style.background = RESOURCE_COLORS[r];
     this.root.classList.toggle('hurt', h.hp < h.maxHp * 0.3 && !h.dead);
@@ -455,7 +461,7 @@ export class Hud {
     // The run: level, cards and the hand on the table.
     const run = h.run;
     el['.run-xp i']!.style.width = `${Math.min(100, (run.xp / runXpFor(run.level)) * 100)}%`;
-    el['.run-xp span']!.textContent = String(run.level);
+    el['.run-xp span']!.textContent = String(run.level + 1);
     this.updateCards();
     this.hand.show(run.hand, run.cards, lo.bar, run.level, run.redraws, run.waiting);
 
@@ -499,7 +505,8 @@ export class Hud {
       (el_.querySelector('.cd') as HTMLElement).style.setProperty('--left', `${(Math.min(1, leftTicks / Math.max(1, total)) * 360).toFixed(1)}deg`);
       el_.querySelector('.cd-text')!.textContent = leftTicks > TICK_RATE ? String(Math.ceil(leftTicks / TICK_RATE)) : '';
     };
-    sweep(this.extra.dash, h.dashCooldown, lo.stats.dashCooldown * TICK_RATE);
+    sweep(this.extra.dash, h.dashCooldown, STAMINA.rollEvery * TICK_RATE);
+    this.extra.dash.classList.toggle('blocked', h.stamina < sim.rollCost());
     sweep(this.extra.potion, h.potionCooldown, 10 * TICK_RATE);
     this.extra.potion.querySelector('.count')!.textContent = String(h.potions);
     this.extra.potion.classList.toggle('blocked', h.potions === 0);

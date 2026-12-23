@@ -10,7 +10,10 @@ export interface TickInput {
   aimY: number;
   attack: boolean;
   skill: boolean;
+  /** The dodge roll, in the direction of the movement. */
   dash: boolean;
+  /** Held down: run faster, on Stamina. */
+  sprint: boolean;
   potion: boolean;
   /** Action bar slot pressed, 1–10 (0 = none). `skill` is the same as slot 1. 11–15 answer the card hand (see runLogic.ts). */
   ability: number;
@@ -23,7 +26,7 @@ export interface TickInput {
   target: number;
 }
 
-export const NO_INPUT: TickInput = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, attack: false, skill: false, dash: false, potion: false, ability: 0, swap: false, target: 0 };
+export const NO_INPUT: TickInput = { moveX: 0, moveY: 0, aimX: 0, aimY: 0, attack: false, skill: false, dash: false, sprint: false, potion: false, ability: 0, swap: false, target: 0 };
 
 const clampAxis = (v: number) => Math.max(-127, Math.min(127, Math.round(v * 127))) || 0; // no -0: replays must match bit for bit
 
@@ -31,6 +34,7 @@ export interface InputFlags {
   attack?: boolean;
   skill?: boolean;
   dash?: boolean;
+  sprint?: boolean;
   potion?: boolean;
   ability?: number;
   swap?: boolean;
@@ -57,6 +61,7 @@ export function makeInput(moveX: number, moveY: number, aimX: number, aimY: numb
     target: Math.max(0, Math.min(255, Math.floor(flags.target ?? 0))),
     swap: flags.swap ?? false,
     dash: flags.dash ?? false,
+    sprint: flags.sprint ?? false,
     potion: flags.potion ?? false,
   };
 }
@@ -68,6 +73,7 @@ const FLAG_SKILL = 2;
 const FLAG_DASH = 4;
 const FLAG_POTION = 8;
 const FLAG_SWAP = 16;
+const FLAG_SPRINT = 32;
 const RECORD = 8;
 
 /** Packs inputs into 8 bytes per record, base64. Repeated ticks are run-length coded. */
@@ -78,7 +84,7 @@ export function encodeInputs(inputs: readonly TickInput[]): string {
     const a = inputs[i] as TickInput;
     let run = 1;
     while (run < 255 && i + run < inputs.length && sameInput(a, inputs[i + run] as TickInput)) run++;
-    const flags = (a.attack ? FLAG_ATTACK : 0) | (a.skill ? FLAG_SKILL : 0) | (a.dash ? FLAG_DASH : 0) | (a.potion ? FLAG_POTION : 0) | (a.swap ? FLAG_SWAP : 0);
+    const flags = (a.attack ? FLAG_ATTACK : 0) | (a.skill ? FLAG_SKILL : 0) | (a.dash ? FLAG_DASH : 0) | (a.potion ? FLAG_POTION : 0) | (a.swap ? FLAG_SWAP : 0) | (a.sprint ? FLAG_SPRINT : 0);
     bytes.push(run, a.moveX & 0xff, a.moveY & 0xff, a.aimX & 0xff, a.aimY & 0xff, flags, a.ability & 0xff, a.target & 0xff);
     i += run;
   }
@@ -103,6 +109,7 @@ export function decodeInputs(data: string): TickInput[] {
       attack: (flags & FLAG_ATTACK) !== 0,
       skill: (flags & FLAG_SKILL) !== 0,
       dash: (flags & FLAG_DASH) !== 0,
+      sprint: (flags & FLAG_SPRINT) !== 0,
       potion: (flags & FLAG_POTION) !== 0,
       swap: (flags & FLAG_SWAP) !== 0,
       ability: Math.min(15, bin.charCodeAt(i + 6)),
@@ -114,5 +121,5 @@ export function decodeInputs(data: string): TickInput[] {
 }
 
 function sameInput(a: TickInput, b: TickInput): boolean {
-  return a.moveX === b.moveX && a.moveY === b.moveY && a.aimX === b.aimX && a.aimY === b.aimY && a.attack === b.attack && a.skill === b.skill && a.dash === b.dash && a.potion === b.potion && a.ability === b.ability && a.swap === b.swap && a.target === b.target;
+  return a.moveX === b.moveX && a.moveY === b.moveY && a.aimX === b.aimX && a.aimY === b.aimY && a.attack === b.attack && a.skill === b.skill && a.dash === b.dash && a.sprint === b.sprint && a.potion === b.potion && a.ability === b.ability && a.swap === b.swap && a.target === b.target;
 }

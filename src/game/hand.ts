@@ -65,7 +65,7 @@ export class Hand {
     this.picked = -1;
     const title = document.createElement('div');
     title.className = 'hand-title';
-    title.innerHTML = `<b>Nivå ${level}</b><span>Velg ett kort${waiting > 1 ? ` · ${waiting} valg igjen` : ''}</span>`;
+    title.innerHTML = `<b>Glød ${level + 1}</b><span>Velg ett kort – det varer til hulen er ferdig${waiting > 1 ? ` · ${waiting} valg igjen` : ''}</span>`;
     const row = document.createElement('div');
     row.className = 'hand-row';
     hand.forEach((id, i) => {

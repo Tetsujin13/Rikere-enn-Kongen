@@ -37,7 +37,7 @@ const list: Ability[] = [
   // ------------------------------------------------------------ Evner
   { id: 'gold_nose', name: 'Gullnese', kind: 'trait', mods: { goldFind: 0.15 }, ap: 60, description: 'Finner 15 % mer gull i rommene.' },
   { id: 'extra_potion', name: 'Ekstra flaske', kind: 'trait', mods: { potions: 1 }, ap: 70, description: 'En drikk til i sekken.' },
-  { id: 'light_feet', name: 'Lett på foten', kind: 'trait', mods: { dashCooldown: -1, speed: 0.05 }, ap: 50, description: 'Kortere ventetid på dash og litt raskere gange.' },
+  { id: 'light_feet', name: 'Lett på foten', kind: 'trait', mods: { dashCooldown: -1, speed: 0.05 }, ap: 50, description: 'Rulling koster mindre Stamina, og du går litt raskere.' },
   { id: 'fast_learner', name: 'Lærenem', kind: 'trait', mods: { xpBonus: 0.15 }, ap: 50, description: '15 % mer erfaring.' },
   { id: 'eager_student', name: 'Skoleflink', kind: 'trait', mods: { apBonus: 0.25 }, ap: 50, description: 'Lærer evner 25 % fortere.' },
   { id: 'potion_master', name: 'Bryggemester', kind: 'trait', mods: { potionHeal: 0.15 }, ap: 60, description: 'Drikkene gir 15 % mer liv.' },
