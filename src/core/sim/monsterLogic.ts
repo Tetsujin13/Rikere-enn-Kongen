@@ -54,7 +54,7 @@ function stepMonster(sim: RaidSim, m: MonsterState, events: SimEvent[]): void {
   if (!m.aware) {
     // The final boss waits for the hero to come well inside its room (see RaidSim.checkEnd).
     if (m.boss && sim.map.bossRoom >= 0) return;
-    const range = m.asleep ? RULES.sleepingAggroRange : def.aggroRange;
+    const range = m.asleep ? RULES.sleepingAggroRange : (m.aggro ?? def.aggroRange);
     // Bosses notice anyone who walks into their room.
     // (In the big WoW halls the boss shares its room with others: it waits until you come close.)
     const intruder = m.boss && !sim.wow && sim.heroInRoom(m.homeRoom);

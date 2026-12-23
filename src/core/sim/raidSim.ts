@@ -6,6 +6,7 @@
 import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } from '../castleMap';
 import { ELITE, HERO_RADIUS, MONSTERS, TRAPS } from '../content';
 import { defaultLoadout, type Loadout } from '../hero/hero';
+import { MOB_IDS, mobDef } from '../mobs';
 import { createRng, hashString, type Rng } from '../rng';
 import { BLOCK_REDUCTION, heroDefense, isBehind, rollAttack } from '../combat/table';
 import { computeStars, MAX_LEVEL, RULES, TICK_RATE, ticks, timeLimitSeconds, type StarResult } from '../rules';
@@ -246,7 +247,12 @@ export class RaidSim {
         targetHero: 0,
       };
     };
-    this.monsters = this.map.monsters.map((m, i) => newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room));
+    this.monsters = this.map.monsters.map((m, i) => ({
+      ...newMonster(i, m.placementId, m.type, m.pos.x, m.pos.y, m.elite, m.room),
+      ...(m.skin ? { skin: m.skin } : {}),
+      ...(m.aggro !== undefined ? { aggro: m.aggro } : {}),
+      ...(m.group ? { group: m.group } : {}),
+    }));
     // Bosses that summon get a hidden reserve of minions, so the monster list never grows.
     for (const boss of [...this.monsters]) {
       const b = this.defs[boss.type].behaviour;
@@ -258,6 +264,11 @@ export class RaidSim {
           m.mode = 'dead';
           m.hp = 0;
           m.reserve = true;
+          // A boss calls its own people.
+          if (boss.skin) {
+            const own = MOB_IDS.find((k) => mobDef(k).type === p.monster && mobDef(k).faction === mobDef(boss.skin!).faction);
+            if (own) m.skin = own;
+          }
           this.monsters.push(m);
         }
       }
@@ -843,7 +854,7 @@ export class RaidSim {
   }
 
   /** A monster's normal swing at the hero, through the attack table. True if it landed. */
-  monsterSwing(m: MonsterState, events: SimEvent[]): boolean {
+  monsterSwing(m: MonsterState, events: SimEvent[], factor = 1): boolean {
     const h = this.hero;
     const outcome = rollAttack(this.rng, {
       attackerLevel: this.monsterLevel,
@@ -858,7 +869,7 @@ export class RaidSim {
       events.push({ type: 'avoided', who: 'hero', id: m.id, kind: outcome });
       return false;
     }
-    let dmg = this.monsterDamage(m);
+    let dmg = this.monsterDamage(m) * factor;
     if (outcome === 'block') {
       dmg *= 1 - BLOCK_REDUCTION;
       events.push({ type: 'blocked', who: 'hero', id: m.id });
@@ -923,6 +934,13 @@ export class RaidSim {
     const call = this.defs[m.type].callRange;
     for (const other of this.monsters) {
       if (other.aware || other.asleep || other.mode === 'dead' || other.mode === 'dormant') continue;
+      // Built groups wake together, wherever they stand, and never wake another group.
+      if (m.group !== undefined || other.group !== undefined) {
+        if (m.group === other.group) this.alert(other, events);
+        continue;
+      }
+      // Placed one by one: each looks after itself.
+      if (m.aggro !== undefined) continue;
       const dx = other.x - m.x;
       const dy = other.y - m.y;
       if (dx * dx + dy * dy <= call * call && hasLineOfSight(this.grid, m.x, m.y, other.x, other.y)) this.alert(other, events);

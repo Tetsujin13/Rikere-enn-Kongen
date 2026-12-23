@@ -15,7 +15,10 @@ import { CameraRig } from './cameraRig';
 import { disposeTree } from './dispose';
 import { Dust, PostFX } from './post';
 import { buildEnvironment, skyDome, type Environment } from './environment';
-import { buildLevel, levelCeiling, levelLights, levelSecretDoors, TorchLights } from './level';
+import { buildLevel, levelCeiling, levelMood, levelSecretDoors, TorchLights } from './level';
+import type { LevelMood } from './world/tileset';
+import { flicker } from './world/kit';
+import { groundOf } from '../core/dungeon/height';
 import { floorAt, Tile } from '../core/castleMap';
 import type { SecretDoorView } from './stairs';
 import { PartyViews } from './partyViews';
@@ -130,6 +133,8 @@ export class RaidRenderer {
   private pace = 1 / 60;
   private pacedAt = 0;
   private paceSteps = 0;
+  /** Height of the floor at a spot. */
+  private g: (x: number, y: number) => number = () => 0;
   /** Ceiling heights in a big hall (null: 5 m everywhere). */
   private ceiling: ((x: number, z: number) => number) | null = null;
 
@@ -172,8 +177,11 @@ export class RaidRenderer {
     this.flash = new THREE.PointLight(0xffa040, 0, 8, 1.5);
     this.scene.add(this.flash);
 
+    const started = performance.now();
     const level = buildLevel(sim.map, sim.castle.layout);
-    const hall = levelLights(level);
+    if (typeof location !== 'undefined' && location.hash.includes('debug')) console.info(`level ${Math.round(performance.now() - started)} ms`);
+    const hall = levelMood(level);
+    this.g = groundOf(sim.castle.layout, sim.map.width, sim.map.height) ?? (() => 0);
     this.ceiling = levelCeiling(level);
     this.scene.add(level);
     this.secretViews = levelSecretDoors(level);
@@ -184,12 +192,12 @@ export class RaidRenderer {
       this.sky = skyDome();
       this.scene.add(this.environment.group, this.sky);
     }
-    this.torchLights = hall ? new TorchLights(this.scene, hall.count, hall.intensity, hall.range) : new TorchLights(this.scene, 10, 8, 10);
-    if (hall) this.lightHall();
-    this.torchLights.setLevel(level);
-    // Torchlight's trick: a warm light that walks with the hero.
+    // A soft light that walks with the hero. (It and the flash come before the torches: painted walls listen only to these two.)
     this.heroLight = new THREE.PointLight(0xffd3a0, 5, 11, 1.3);
     this.scene.add(this.heroLight);
+    this.torchLights = hall ? new TorchLights(this.scene, 6, 22, 15) : new TorchLights(this.scene, 10, 8, 10);
+    if (hall) this.lightDungeon(hall);
+    this.torchLights.setLevel(level);
     this.scene.add(this.dust.points);
     this.post = new PostFX(gl, this.scene, this.camera);
 
@@ -201,7 +209,7 @@ export class RaidRenderer {
     for (const m of sim.monsters) this.monsters.push(this.createMonsterView(m));
     for (const t of sim.traps) {
       const model = createTrap(t.type);
-      model.root.position.set(t.tx + 0.5, 0, t.ty + 0.5);
+      model.root.position.set(t.tx + 0.5, this.g(t.tx + 0.5, t.ty + 0.5), t.ty + 0.5);
       model.root.rotation.y = Math.atan2(t.dirX, t.dirY);
       if (t.type === 'hamster_wheel' && model.part2) model.part2.rotation.set(0, Math.PI / 2, 0);
       this.scene.add(model.root);
@@ -214,7 +222,7 @@ export class RaidRenderer {
       this.merchant.position.set(sim.merchant.x, 0, sim.merchant.y);
       this.scene.add(this.merchant);
     }
-    this.vault.root.position.set(sim.map.vault.x, 0, sim.map.vault.y);
+    this.vault.root.position.set(sim.map.vault.x, this.g(sim.map.vault.x, sim.map.vault.y), sim.map.vault.y);
     this.scene.add(this.vault.root);
 
     // The boss room's portcullis: iron bars that drop when the fight starts.
@@ -242,8 +250,8 @@ export class RaidRenderer {
     this.beforeStep();
     this.cameraTarget.set(sim.hero.x, 0, sim.hero.y);
     this.rig = new CameraRig(this.camera, gl.domElement);
-    this.rig.collider = (from, to) => cameraClearance(sim, from, to, this.ceiling);
-    this.rig.update(sim.hero.x, sim.hero.y, 0, true);
+    this.rig.collider = (from, to) => cameraClearance(sim, from, to, this.ceiling, this.g);
+    this.rig.update(sim.hero.x, sim.hero.y, 0, true, this.g(sim.hero.x, sim.hero.y));
     const fog = this.scene.fog as THREE.Fog;
     this.mood = { fog: fog.color.getHex(), near: fog.near, far: fog.far, bg: (this.scene.background as THREE.Color).getHex(), hemi: this.hemi.intensity, sun: this.sun.intensity };
     this.floor = floorAt(sim.map, sim.hero.x).floor;
@@ -251,15 +259,15 @@ export class RaidRenderer {
     this.resize();
   }
 
-  /** A big indoor hall: warm haze instead of open sky, and shadows for the whole fight. */
-  private lightHall(): void {
-    this.scene.background = new THREE.Color(0x120c09);
-    this.scene.fog = new THREE.Fog(0x3a281c, 35, 150);
-    this.hemi.color.setHex(0xc4b4b4);
-    // Light thrown back up from the floor: without it the vault is a black hole.
-    this.hemi.groundColor.setHex(0x8a6448);
-    this.hemi.intensity = 1.75;
-    this.sun.intensity = 0.9;
+  /** A painted dungeon: haze, sky-fill and shadows in the colours of its set. */
+  private lightDungeon(m: LevelMood): void {
+    this.scene.background = new THREE.Color(m.fog).multiplyScalar(0.55);
+    this.scene.fog = new THREE.Fog(m.fog, m.near, m.far);
+    this.hemi.color.setHex(m.sky);
+    this.hemi.groundColor.setHex(m.bounce);
+    this.hemi.intensity = m.hemi;
+    this.sun.color.setHex(m.sun);
+    this.sun.intensity = m.sunPower;
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -24;
     sc.right = sc.top = 24;
@@ -302,7 +310,7 @@ export class RaidRenderer {
     this.floor = floor;
     this.prevHero.x = h.x;
     this.prevHero.y = h.y;
-    this.rig.update(h.x, h.y, 0, true);
+    this.rig.update(h.x, h.y, 0, true, this.g(h.x, h.y));
     this.applyMood(floor);
     const parent = this.renderer.domElement.parentElement;
     if (!parent) return;
@@ -345,7 +353,7 @@ export class RaidRenderer {
 
   private createMonsterView(m: MonsterState): MonsterView {
     const model = createMonster(m.type);
-    model.root.position.set(m.x, 0, m.y);
+    model.root.position.set(m.x, this.g(m.x, m.y), m.y);
     model.root.rotation.y = Math.atan2(m.fx, m.fy);
     // The skeleton kit is drawn for a 1.2 m world: in the WoW-size rooms they stand as tall as people.
     const big = !this.sim.wow || m.type === 'troll' || m.type === 'troll_chieftain' ? 1 : m.type === 'snotling' || m.type === 'fire_imp' ? 1.9 : 1.5;
@@ -485,7 +493,7 @@ export class RaidRenderer {
           v.diedAt = -1;
           if (v.model.actor) v.model.actor.once('hit', { speed: 3 });
           v.model.root.visible = true;
-          v.model.root.position.y = 0;
+          v.model.root.position.y = this.g(v.model.root.position.x, v.model.root.position.z);
           v.model.root.scale.setScalar(v.scale);
           if (m) {
             this.prevMonsters[e.id * 2] = m.x;
@@ -759,7 +767,7 @@ export class RaidRenderer {
     const hy = this.shown.y;
     // Space: a little hop, just for show.
     const jt = t - this.jumpAt;
-    hm.root.position.set(hx, jt < 0.5 ? Math.sin((jt / 0.5) * Math.PI) * (sim.wow ? 0.9 : 0.55) : 0, hy);
+    hm.root.position.set(hx, jt < 0.5 ? Math.sin((jt / 0.5) * Math.PI) * (sim.wow ? 0.9 : 0.55) + this.g(hx, hy) : this.g(hx, hy), hy);
     const free = !h.dead && h.rootTicks === 0 && h.swapTicks === 0;
     const moving = live ? free && (live.fwd !== 0 || live.side !== 0) : Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
     const actor = hm.actor;
@@ -835,13 +843,16 @@ export class RaidRenderer {
     this.flash.intensity = t < this.flashUntil ? (this.flashUntil - t) * 40 : 0;
 
     // Camera follows smoothly; the sun follows so shadows stay sharp near the hero.
-    this.rig.update(hx, hy, dt);
+    this.rig.update(hx, hy, dt, false, this.g(hx, hy));
     this.cameraTarget.copy(this.rig.target);
     this.torchLights.update(this.cameraTarget, t);
     this.dust.update(this.cameraTarget, t);
     this.environment?.update(t);
-    this.heroLight.position.set(hx, 2.8, hy + 0.6);
-    this.sun.position.set(this.cameraTarget.x - 6, 14, this.cameraTarget.z - 4);
+    const gh = this.g(hx, hy);
+    this.ground.constant = -gh;
+    this.heroLight.position.set(hx, gh + 2.8, hy + 0.6);
+    this.sun.position.set(this.cameraTarget.x - 6, gh + 14, this.cameraTarget.z - 4);
+    flicker.value = 1 + Math.sin(this.time * 9.1) * 0.025 + Math.sin(this.time * 14.7) * 0.02;
     this.sun.target.position.copy(this.cameraTarget);
 
     this.sky?.position.copy(this.camera.position);
@@ -856,7 +867,7 @@ export class RaidRenderer {
     if (m.mode === 'dead' && model.actor) {
       // Fall, lie a moment, then sink into the floor.
       const since = v.diedAt >= 0 ? t - v.diedAt : 9;
-      model.root.position.y = -Math.max(0, since - 1.6) * 0.9;
+      model.root.position.y = this.g(model.root.position.x, model.root.position.z) - Math.max(0, since - 1.6) * 0.9;
       if (since > 2.8) model.root.visible = false;
       v.hpBar.visible = false;
       v.zzz.visible = false;
@@ -868,7 +879,7 @@ export class RaidRenderer {
     if (m.mode === 'dead') {
       const k = v.diedAt >= 0 ? Math.min(1, (t - v.diedAt) / 0.35) : 1;
       model.root.scale.setScalar(Math.max(0.001, (1 - k) * v.scale));
-      model.root.position.y = k * 0.3;
+      model.root.position.y = this.g(model.root.position.x, model.root.position.z) + k * 0.3;
       if (k >= 1) model.root.visible = false;
       v.hpBar.visible = false;
       v.zzz.visible = false;
@@ -881,7 +892,7 @@ export class RaidRenderer {
     const py = this.prevMonsters[i * 2 + 1] as number;
     const mx = px + (m.x - px) * alpha;
     const my = py + (m.y - py) * alpha;
-    model.root.position.set(mx, 0, my);
+    model.root.position.set(mx, this.g(mx, my), my);
     if (m.aware) model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(m.fx, m.fy), Math.min(1, dt * 12));
 
     const charging = m.mode === 'windup' || m.mode === 'fuse';
@@ -946,13 +957,13 @@ export class RaidRenderer {
     // Bosses get the big bar in the HUD instead.
     v.hpBar.visible = m.hp < m.maxHp && !m.boss;
     if (v.hpBar.visible) {
-      v.hpBar.position.set(mx, model.height * v.scale + 0.25, my);
+      v.hpBar.position.set(mx, this.g(mx, my) + model.height * v.scale + 0.25, my);
       v.hpBar.quaternion.copy(this.camera.quaternion);
       v.hpFill.scale.x = Math.max(0.001, m.hp / m.maxHp);
     }
 
     v.zzz.visible = m.asleep && !m.aware;
-    if (v.zzz.visible) v.zzz.position.set(mx + 0.25, model.height + 0.3 + Math.sin(t * 2 + i) * 0.08, my);
+    if (v.zzz.visible) v.zzz.position.set(mx + 0.25, this.g(mx, my) + model.height + 0.3 + Math.sin(t * 2 + i) * 0.08, my);
 
     // Fire imps show where their fireball will land.
     if (def.behaviour.kind === 'lobber') {
@@ -967,7 +978,7 @@ export class RaidRenderer {
       const show = m.mode === 'windup';
       v.telegraph.visible = show;
       if (show) {
-        v.telegraph.position.set(m.aimX, 0.03, m.aimY);
+        v.telegraph.position.set(m.aimX, this.g(m.aimX, m.aimY) + 0.06, m.aimY);
         (v.telegraph.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.abs(Math.sin(t * 10)) * 0.4;
       }
     }
@@ -1073,7 +1084,7 @@ export class RaidRenderer {
       let obj = this.allies.get(a.id);
       if (!obj) {
         obj = createAlly(a.def.look);
-        obj.position.set(a.x, 0, a.y);
+        obj.position.set(a.x, this.g(a.x, a.y), a.y);
         this.scene.add(obj);
         this.allies.set(a.id, obj);
       }
@@ -1083,7 +1094,8 @@ export class RaidRenderer {
       obj.position.x += dx * k;
       obj.position.z += dz * k;
       if (Math.abs(dx) + Math.abs(dz) > 0.003) obj.rotation.y = Math.atan2(dx, dz);
-      if (a.def.look === 'spirit' || a.def.look === 'elemental') obj.position.y = 0.15 + Math.sin(t * 3 + a.id) * 0.08;
+      if (this.sim.wow) obj.position.y = this.g(obj.position.x, obj.position.z);
+      if (a.def.look === 'spirit' || a.def.look === 'elemental') obj.position.y = this.g(obj.position.x, obj.position.z) + 0.15 + Math.sin(t * 3 + a.id) * 0.08;
     }
     for (const [id, obj] of this.allies) {
       if (alive.has(id)) continue;
@@ -1105,7 +1117,7 @@ export class RaidRenderer {
     if (spot) {
       const r = spot.r + 0.25;
       this.targetRing.scale.set(r, r, r);
-      this.targetRing.position.set(spot.x, 0.04, spot.y);
+      this.targetRing.position.set(spot.x, this.g(spot.x, spot.y) + 0.06, spot.y);
       this.targetRing.rotation.z = t * 0.8;
       (this.targetRing.material as THREE.MeshBasicMaterial).opacity = h.autoAttack ? 0.85 : 0.5;
     }
@@ -1122,7 +1134,7 @@ export class RaidRenderer {
       const k = 1 - cast.ticks / Math.max(1, cast.total);
       const sc = 0.6 + k * 0.9 + Math.sin(t * 20) * 0.08;
       this.castGlow.scale.set(sc, sc, sc);
-      this.castGlow.position.set(this.hero.root.position.x + h.fx * 0.45, 1.0, this.hero.root.position.z + h.fy * 0.45);
+      this.castGlow.position.set(this.hero.root.position.x + h.fx * 0.45, this.hero.root.position.y + 1.2, this.hero.root.position.z + h.fy * 0.45);
     }
   }
 
@@ -1141,7 +1153,7 @@ export class RaidRenderer {
       const y = prev.y + (p.y - prev.y) * alpha;
       // Fireballs arc down onto their target; arrows fly flat at chest height.
       const height = p.kind === 'fireball' ? 0.4 + Math.min(1.8, Math.hypot(p.tx - x, p.ty - y) * 0.4) : 0.8;
-      obj.position.set(x, height, y);
+      obj.position.set(x, this.g(x, y) + (this.sim.wow ? height + 0.5 : height), y);
       obj.rotation.y = Math.atan2(p.vx, p.vy);
     }
     for (const [id, obj] of this.projectiles) {
@@ -1160,7 +1172,7 @@ export class RaidRenderer {
           new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }),
         );
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(p.tx, 0.03, p.ty);
+        ring.position.set(p.tx, this.g(p.tx, p.ty) + 0.06, p.ty);
         this.scene.add(ring);
         this.landing.set(p.id, ring);
       }
@@ -1194,7 +1206,7 @@ export class RaidRenderer {
     const circle = p && (p.kind === 'quake' || p.kind === 'slam');
     v.warnCircle.visible = !!circle;
     if (circle) {
-      v.warnCircle.position.set(m.x, 0.04, m.y);
+      v.warnCircle.position.set(m.x, this.g(m.x, m.y) + 0.07, m.y);
       v.warnCircle.scale.setScalar(p.radius);
       (v.warnCircle.material as THREE.MeshBasicMaterial).opacity = pulse;
     }
@@ -1202,7 +1214,7 @@ export class RaidRenderer {
     v.warnStrip.visible = !!strip;
     if (strip) {
       const width = this.sim.defs[m.type].radius * 2;
-      v.warnStrip.position.set(m.x, 0.04, m.y);
+      v.warnStrip.position.set(m.x, this.g(m.x, m.y) + 0.07, m.y);
       v.warnStrip.scale.set(width, p.distance, 1);
       // The strip points along +y before the floor rotation; turn it towards the charge.
       v.warnStrip.rotation.set(-Math.PI / 2, 0, Math.atan2(-m.chargeX, -m.chargeY));
@@ -1225,8 +1237,13 @@ export class RaidRenderer {
   // ----------------------------------------------------------- effects
 
   private addEffect(obj: THREE.Object3D, life: number, update: (k: number) => void): void {
-    this.scene.add(obj);
-    this.effects.push({ obj, born: this.time, life, update });
+    // Effects think in heights above the floor they start on.
+    update(0);
+    const lift = new THREE.Group();
+    lift.position.y = this.g(obj.position.x, obj.position.z);
+    lift.add(obj);
+    this.scene.add(lift);
+    this.effects.push({ obj: lift, born: this.time, life, update });
   }
 
   private updateEffects(t: number): void {
@@ -1251,7 +1268,7 @@ export class RaidRenderer {
       material.color.setHSL(0.09 - k * 0.07, 1, 0.6 - k * 0.3);
     });
     this.spawnRing(x, y, 0xffc070, radius, 0.4);
-    this.flash.position.set(x, 1.5, y);
+    this.flash.position.set(x, this.g(x, y) + 1.5, y);
     this.flashUntil = this.time + 0.2;
   }
 
@@ -1363,7 +1380,7 @@ export class RaidRenderer {
 
   /** World position → screen pixels, for floating numbers and picking. */
   worldToScreen(x: number, height: number, y: number): { x: number; y: number; behind: boolean } {
-    const v = new THREE.Vector3(x, height, y).project(this.camera);
+    const v = new THREE.Vector3(x, this.g(x, y) + height, y).project(this.camera);
     // Asking for the canvas's place on the page is slow: once a second is plenty.
     if (!this.rect || this.time - this.rectAt > 1) {
       this.rect = this.renderer.domElement.getBoundingClientRect();
@@ -1425,7 +1442,7 @@ export const WALL_HEIGHT = 5;
  * How far along from→to the camera can go before a wall, a pillar or the
  * ceiling is in the way (0–1). Marches through the tile grid.
  */
-function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, ceiling: ((x: number, z: number) => number) | null): number {
+function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, ceiling: ((x: number, z: number) => number) | null, ground: (x: number, y: number) => number): number {
   const { width, height, tiles } = sim.map;
   const len = from.distanceTo(to);
   const steps = Math.max(1, Math.ceil(len / 0.15));
@@ -1440,7 +1457,7 @@ function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, c
     const t = tiles[tz * width + tx];
     const solid = t === Tile.Wall || t === Tile.Pillar || (t === Tile.Secret && !secretOpenAt(sim, tz * width + tx));
     if (ceiling) {
-      if (solid || y > ceiling(x, z) - 0.4) return (i - 1) / steps;
+      if (solid || y > ceiling(x, z) - 0.4 || y < ground(x, z) + 0.25) return (i - 1) / steps;
       continue;
     }
     if (solid && y < WALL_HEIGHT + 0.2) return (i - 1) / steps;

@@ -7,11 +7,11 @@ import { castleBuildPoints, heartLimits, validationState } from '../core/buildin
 import { heroLevel, specTalents } from '../core/hero/hero';
 import { pointsAvailable, pointsSpent } from '../core/hero/talents';
 import { demoCastleWithBoss } from '../core/castles/demo';
-import { HALL_CASTLE } from '../core/castles/monasteryHall';
-import { practiceLoadout } from '../core/practice';
+import type { Dungeon } from '../core/dungeon/dungeon';
+import { PaintedDungeons } from './PaintedDungeons';
 import { mineAmount, mineCapacity } from '../core/economy';
-import { CLASSES, MONSTERS } from '../core/content';
-import { BOSS_IDS, CLASS_IDS, type BossId, type Castle, type ClassId } from '../core/types';
+import { MONSTERS } from '../core/content';
+import { BOSS_IDS, type BossId, type Castle } from '../core/types';
 import { formatClock } from '../game/hud';
 import { store, type Profile } from '../meta/store';
 import { sfx } from '../game/sound';
@@ -83,6 +83,7 @@ export function HomeScreen({
   tab,
   onTab,
   onEdit,
+  onBuild,
   onRaid,
   onProfiles,
 }: {
@@ -90,6 +91,7 @@ export function HomeScreen({
   tab: HomeTab;
   onTab: (t: HomeTab) => void;
   onEdit: () => void;
+  onBuild: (d: Dungeon | null) => void;
   onRaid: (p: RaidPlan) => void;
   onProfiles: () => void;
 }) {
@@ -105,7 +107,7 @@ export function HomeScreen({
   let page: ReactNode;
   switch (tab) {
     case 'raid':
-      page = <RaidPage profile={profile} onRaid={onRaid} onTab={onTab} />;
+      page = <RaidPage profile={profile} onRaid={onRaid} onTab={onTab} onBuild={onBuild} />;
       break;
     case 'castle':
       page = <CastlePage profile={profile} onEdit={onEdit} />;
@@ -185,7 +187,7 @@ export function HomeScreen({
 
 // ------------------------------------------------------------ Raid
 
-function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: RaidPlan) => void; onTab: (t: HomeTab) => void }) {
+function RaidPage({ profile, onRaid, onTab, onBuild }: { profile: Profile; onRaid: (p: RaidPlan) => void; onTab: (t: HomeTab) => void; onBuild: (d: Dungeon | null) => void }) {
   const net = useSyncExternalStore(
     (l) => online.subscribe(l),
     () => online.status,
@@ -215,7 +217,6 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [net.kind, profile.id]);
 
-  const [hallClass, setHallClass] = useState<ClassId>('mage');
   const [demoBoss, setDemoBoss] = useState<BossId>('troll_chieftain');
   const aiLevel = Math.max(1, Math.min(10, profile.castle.heartLevel));
   const [ai, setAi] = useState<DailyAi[] | null>(() => cachedDailyAi(aiLevel));
@@ -298,6 +299,8 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
         </div>
       </section>
 
+      <PaintedDungeons profile={profile} onRaid={onRaid} onBuild={onBuild} />
+
       <DungeonPanel profile={profile} onRaid={onRaid} />
 
       <section className="page-section">
@@ -314,26 +317,6 @@ function RaidPage({ profile, onRaid, onTab }: { profile: Profile; onRaid: (p: Ra
       <section className="page-section">
         <h2>Øving</h2>
         <div className="raid-cards">
-          <div className="raid-card wide">
-            <div className="raid-card-head">
-              <b>Klostersalen</b>
-              {record(`hall:${hallClass}`) && <Stars n={record(`hall:${hallClass}`)!.stars} />}
-            </div>
-            <small>Ny! Sal på 45 × 75 m med ny bevegelse og kamp. Du får en ferdig helt på nivå 30. Trekk én gruppe om gangen, brems dem og hold avstand. Velg klasse:</small>
-            <div className="boss-pick">
-              {CLASS_IDS.map((id) => (
-                <button key={id} className={hallClass === id ? 'selected' : ''} onClick={() => setHallClass(id)}>
-                  {CLASSES[id].name}
-                </button>
-              ))}
-            </div>
-            <button
-              className="go"
-              onClick={() => onRaid({ mode: 'raid', castle: HALL_CASTLE, title: `Klostersalen · ${CLASSES[hallClass].name}`, returnTo: 'home', recordKey: `hall:${hallClass}`, loadouts: [practiceLoadout(hallClass)], timeLimitSeconds: 600 })}
-            >
-              Gå inn
-            </button>
-          </div>
           <div className="raid-card wide">
             <div className="raid-card-head">
               <b>Prøveborgen</b>

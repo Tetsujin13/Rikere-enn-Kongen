@@ -104,6 +104,9 @@ const SPEEDS: Record<MonsterId, number> = {
   fire_witch: 5.6,
 };
 
+/** A special comes back after this many seconds at the earliest (bossLogic also keeps a pause between any two). */
+const LONG_COOLDOWN = 15;
+
 function scaleBehaviour(b: MonsterBehaviour): MonsterBehaviour {
   switch (b.kind) {
     case 'melee':
@@ -121,7 +124,7 @@ function scaleBehaviour(b: MonsterBehaviour): MonsterBehaviour {
     case 'bomber':
       return { ...b, triggerRange: 0.9, fuse: 0.7, blastRadius: 4.5 };
     case 'boss':
-      return { ...b, keepDistance: b.keepDistance * 2.8, patterns: b.patterns.map(scalePattern).map(patternDamage) };
+      return { ...b, keepDistance: b.keepDistance * 2.8, patterns: b.patterns.map(scalePattern).map(patternDamage).map((p) => ({ ...p, cooldown: Math.max(p.cooldown, LONG_COOLDOWN) })) };
   }
 }
 

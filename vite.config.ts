@@ -15,7 +15,11 @@ function inlineModels(): Plugin {
       for (const f of readdirSync('public/models').filter((n: string) => n.endsWith('.glb'))) {
         packs[f.replace('.glb', '')] = `data:model/gltf-binary;base64,${readFileSync(`public/models/${f}`).toString('base64')}`;
       }
-      return [{ tag: 'script', children: `window.__REK_MODELS__=${JSON.stringify(packs)};`, injectTo: 'head-prepend' }];
+      const pictures: Record<string, string> = {};
+      for (const f of readdirSync('public/textures').filter((n: string) => n.endsWith('.webp'))) {
+        pictures[f.replace('.webp', '')] = `data:image/webp;base64,${readFileSync(`public/textures/${f}`).toString('base64')}`;
+      }
+      return [{ tag: 'script', children: `window.__REK_MODELS__=${JSON.stringify(packs)};window.__REK_TEX__=${JSON.stringify(pictures)};`, injectTo: 'head-prepend' }];
     },
   };
 }

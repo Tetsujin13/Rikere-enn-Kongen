@@ -27,6 +27,7 @@ export function initTrap(sim: RaidSim, spawn: TrapSpawn, id: number): TrapState 
     wheelMin: 0,
     wheelMax: 0,
     flameTiles: [],
+    ...(spawn.hidden ? { hidden: true } : {}),
     lastHit: new Int32Array(sim.monsters.length + sim.heroes.length).fill(-1000),
   };
   const w = sim.map.width;

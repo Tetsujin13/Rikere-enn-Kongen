@@ -12,7 +12,7 @@ import { assets } from './assets';
 import { buildKitLevel } from './levelKit';
 import { buildSecretDoors, buildStairs, type SecretDoorView } from './stairs';
 import { mat } from './models';
-import { buildMonastery } from './monastery';
+import { buildTileset, type LevelMood } from './world/tileset';
 import type { CastleLayout } from '../core/types';
 
 export const WALL_HEIGHT = 1.25;
@@ -21,15 +21,11 @@ export const WALL_HEIGHT = 1.25;
 export interface Torch {
   pos: THREE.Vector3;
   flame: THREE.Object3D | null;
+  color?: THREE.Color;
 }
 
 export function levelTorches(level: THREE.Object3D): Torch[] {
   return (level.userData.torches as Torch[] | undefined) ?? [];
-}
-
-/** Lights and ceiling heights a level brings along (a big hall needs brighter, wider light). */
-export function levelLights(level: THREE.Object3D): { count: number; intensity: number; range: number } | null {
-  return (level.userData.lights as { count: number; intensity: number; range: number } | undefined) ?? null;
 }
 
 /** Height of the ceiling over a spot, if the level isn't the plain 5 m kind. */
@@ -37,8 +33,13 @@ export function levelCeiling(level: THREE.Object3D): ((x: number, z: number) => 
   return (level.userData.ceiling as ((x: number, z: number) => number) | undefined) ?? null;
 }
 
+/** Fog, sky and sun of a painted tileset (null: the old castles). */
+export function levelMood(level: THREE.Object3D): LevelMood | null {
+  return (level.userData.mood as LevelMood | undefined) ?? null;
+}
+
 export function buildLevel(map: CastleMap, layout?: CastleLayout): THREE.Group {
-  if (layout?.look === 'monastery') return buildMonastery(map, layout);
+  if (layout?.look) return buildTileset(map, layout);
   const group = assets.ready ? buildKitLevel(map) : buildBasicLevel(map);
   // Stairs and secret doors, for both looks.
   group.add(buildStairs(map));
@@ -193,6 +194,7 @@ function buildBasicLevel(map: CastleMap): THREE.Group {
  */
 export class TorchLights {
   private pool: THREE.PointLight[] = [];
+  private home: THREE.Color[] = [];
   private torches: Torch[] = [];
   private lit: (Torch | null)[] = [];
   private nextPick = 0;
@@ -206,6 +208,7 @@ export class TorchLights {
   ) {
     for (let i = 0; i < count; i++) {
       const l = new THREE.PointLight(0xff9440, 0, range, 1.6);
+      this.home.push(l.color.clone());
       scene.add(l);
       this.pool.push(l);
       this.lit.push(null);
@@ -224,7 +227,10 @@ export class TorchLights {
       this.pool.forEach((l, i) => {
         const torch = near[i] ?? null;
         this.lit[i] = torch;
-        if (torch) l.position.copy(torch.pos);
+        if (torch) {
+          l.position.copy(torch.pos);
+          l.color.copy(torch.color ?? this.home[i]!);
+        }
       });
     }
     this.pool.forEach((l, i) => {
