@@ -3,8 +3,8 @@
 
 import { HERO_RADIUS, POTIONS, STAMINA } from '../content';
 import { RULES, TICK_SECONDS, ticks } from '../rules';
-import { startSwap, stepCombat } from './combat';
-import { moveBody } from './geometry';
+import { startSwap, stepCombat, targetSpot } from './combat';
+import { circleHitsWall, fall, floorUnder, JUMP, moveBody, touched } from './geometry';
 import type { TickInput } from './input';
 import type { RaidSim } from './raidSim';
 import type { SimEvent } from './state';
@@ -27,6 +27,8 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
       h.hp = h.maxHp;
       h.x = h.checkpointX;
       h.y = h.checkpointY;
+      h.z = sim.floorAt(h.x, h.y);
+      h.vz = 0;
       h.slowTicks = 0;
       h.rootTicks = 0;
       h.invulnerableTicks = ticks(RULES.respawnInvulnerableSeconds);
@@ -51,7 +53,20 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
 
   let mx = input.moveX / 127;
   let my = input.moveY / 127;
-  const mlen = Math.sqrt(mx * mx + my * my);
+  let mlen = Math.sqrt(mx * mx + my * my);
+  // A blow asked for from too far off: walk up to the enemy, unless the player steers.
+  if (h.chase > 0) h.chase--;
+  // Never off a ledge, and never in the air.
+  if (sim.wow && (mlen > 0.1 || !h.grounded || h.z - sim.floorAt(h.x, h.y) > 0.6)) h.chase = 0;
+  else if (h.chase > 0 && !h.cast && h.rootTicks === 0) {
+    const spot = targetSpot(sim, h.target);
+    const dx = spot ? spot.x - h.x : 0, dy = spot ? spot.y - h.y : 0, d = Math.sqrt(dx * dx + dy * dy);
+    if (spot && d - spot.r > sim.distances.melee * 0.72) {
+      mx = dx / d;
+      my = dy / d;
+      mlen = 1;
+    } else h.chase = 0;
+  }
   if (mlen > 1) {
     mx /= mlen;
     my /= mlen;
@@ -82,12 +97,27 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
   if (input.swap && h.swapTicks === 0) startSwap(sim, events);
   const swapping = h.swapTicks > 0;
 
+  // Jumping, and a little forgiveness on both sides of it.
+  const world = sim.grid.world;
+  if (world) {
+    if (input.jump) h.jumpTicks = 3;
+    else if (h.jumpTicks > 0) h.jumpTicks--;
+    if (h.grounded) h.coyote = 2;
+    else if (h.coyote > 0) h.coyote--;
+    if (h.jumpTicks > 0 && h.coyote > 0 && h.rootTicks === 0 && !h.charge && !swapping) {
+      h.vz = JUMP * (h.run.sum.relics.vindfjaer ? 1.12 : 1) * (sim.wading() ? 0.85 : 1);
+      h.grounded = false;
+      h.jumpTicks = h.coyote = 0;
+      events.push({ type: 'jump' });
+    }
+  }
+
   // The dodge roll (not while rooted). Breaks casts.
   let moved = false;
   const cost = sim.wow ? sim.rollCost() : 0;
   if (h.sprintLock > 0) h.sprintLock--;
   if (input.ability > 0 && input.ability <= 10) h.sprintLock = ticks(0.5);
-  if (input.dash && h.stamina >= cost && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
+  if (input.dash && h.grounded && h.stamina >= cost && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
     const dx = mlen > 0.1 ? mx : h.fx;
     const dy = mlen > 0.1 ? my : h.fy;
     const dlen = Math.sqrt(dx * dx + dy * dy);
@@ -109,16 +139,40 @@ export function stepHero(sim: RaidSim, input: TickInput, events: SimEvent[]): vo
     h.dashTicks--;
     const step = sim.distances.dash / ticks(sim.distances.dashSeconds);
     moveBody(sim.grid, h, h.dashX * step, h.dashY * step, HERO_RADIUS);
+    // Straight through the crockery.
+    if (world && touched >= 0) sim.smash(h.x + h.dashX * 0.5, h.y + h.dashY * 0.5, 0.6, h.z, events);
     moved = true;
   } else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > (sim.wow ? 0.008 : 0.05)) {
     let speed = sim.heroSpeed();
-    if (h.slowTicks > 0) speed *= 0.5;
+    speed *= sim.heroPace();
     if (h.sprinting) speed *= STAMINA.sprintSpeed;
     const step = speed * TICK_SECONDS;
     const ox = h.x;
     const oy = h.y;
     moveBody(sim.grid, h, mx * step, my * step, HERO_RADIUS);
     moved = h.x !== ox || h.y !== oy || mlen > 0.3;
+  }
+  if (world) {
+    const was = h.grounded, speed = -h.vz;
+    h.grounded = fall(world, h, TICK_SECONDS);
+    if (h.grounded && !was) {
+      events.push({ type: 'land', speed });
+      const pool = sim.wading();
+      if (pool) events.push({ type: 'splash', pool });
+    }
+    // Lava bites as long as you stand in it.
+    if (sim.tick % 10 === 0 && sim.wading() === 'lava') sim.damageHero(Math.max(1, (h.maxHp * 0.07) / Math.max(0.01, sim.mercy.damage * sim.dangerScale)), 'blast', events);
+    // Nobody stays wedged: pushed against something and going nowhere, back to where there was room.
+    if (h.grounded && !circleHitsWall(sim.grid, h.x, h.y, HERO_RADIUS - 0.02, h.z)) {
+      h.safeX = h.x;
+      h.safeY = h.y;
+      h.wedged = 0;
+    } else if (circleHitsWall(sim.grid, h.x, h.y, HERO_RADIUS - 0.1, h.z) && ++h.wedged > ticks(0.6)) {
+      h.x = h.safeX;
+      h.y = h.safeY;
+      h.z = floorUnder(world, h.x, h.y, h.z);
+      h.wedged = 0;
+    }
   }
   // Swapping breaks on moving too.
   if (swapping && mlen > 0.3) {

@@ -2,11 +2,9 @@
 // fight holds its breath while you choose; in a group it goes on.
 
 import type { BarSpell } from '../core/combat/loadout';
-import { cardOf, type Card, type Cards } from '../core/run/cards';
+import { cardOf, TIERS, type Card, type Cards } from '../core/run/cards';
 import { iconEl } from '../ui/icon';
 import { sfx } from './sound';
-
-const WORD: Record<Card['kind'], string> = { spell: 'Evne', stat: 'Styrke', auto: 'Kraft', evo: 'Forvandling' };
 
 export class Hand {
   private shown = '';
@@ -63,15 +61,15 @@ export class Hand {
     if (document.pointerLockElement) document.exitPointerLock();
     this.at = performance.now();
     this.picked = -1;
+    const all = hand.map((id) => cardOf(id, cards, bar));
+    const jewels = all.every((c) => c?.kind === 'jewel'), best = Math.max(...all.map((c) => c?.tier ?? 0));
+    this.root.dataset.tier = String(best);
     const title = document.createElement('div');
     title.className = 'hand-title';
-    title.innerHTML = `<b>Glød ${level + 1}</b><span>Velg ett kort – det varer til hulen er ferdig${waiting > 1 ? ` · ${waiting} valg igjen` : ''}</span>`;
+    title.innerHTML = `${best >= 3 ? `<em class="t${best}">${best === 4 ? 'Legendarisk hell!' : 'Lykketreff!'}</em>` : ''}<b>${jewels ? 'Et smykke til deg' : `Glød ${level + 1}`}</b><span>Velg ett – det varer til hulen er ferdig${waiting > 1 ? ` · ${waiting} valg igjen` : ''}</span>`;
     const row = document.createElement('div');
     row.className = 'hand-row';
-    hand.forEach((id, i) => {
-      const c = cardOf(id, cards, bar);
-      if (c) row.append(this.card(c, i));
-    });
+    all.forEach((c, i) => c && row.append(this.card(c, i)));
     const again = document.createElement('button');
     again.className = 'btn hand-again';
     again.disabled = redraws === 0;
@@ -79,36 +77,32 @@ export class Hand {
     again.title = 'R';
     again.onclick = () => this.redraw();
     this.root.replaceChildren(title, row, again);
+    if (best >= 3) window.setTimeout(() => this.open && sfx.play('lucky'), 260);
   }
 
   private card(c: Card, i: number): HTMLElement {
-    const el = document.createElement('button');
-    el.className = `run-card r-${c.rarity}`;
+    const make = (tag: string, cls: string, text = ''): HTMLElement => {
+      const e = document.createElement(tag);
+      e.className = cls;
+      e.textContent = text;
+      return e;
+    };
+    const el = make('button', `run-card t${c.tier}`);
     el.style.setProperty('--i', String(i));
-    const pic = iconEl(c.icon, c.school ?? (c.kind === 'stat' ? 'steel' : 'plain'), 'run-pic');
-    const kind = document.createElement('span');
-    kind.className = 'run-kind';
-    kind.textContent = WORD[c.kind];
-    const name = document.createElement('strong');
-    name.textContent = c.name;
-    const text = document.createElement('p');
-    text.textContent = c.text;
-    const rank = document.createElement('span');
-    rank.className = 'run-rank';
-    for (let q = 0; q < c.max; q++) {
-      const s = document.createElement('i');
-      if (q < c.rank) s.className = q === c.rank - 1 ? 'new' : 'on';
-      rank.append(s);
-    }
-    const key = document.createElement('kbd');
-    key.textContent = String(i + 1);
-    if (c.hint) {
-      const hint = document.createElement('span');
-      hint.className = 'run-hint';
-      hint.textContent = c.hint;
-      el.append(hint);
-    }
-    el.append(pic, kind, name, text, rank, key);
+    // Top to bottom, each in its own place in the flow: nothing can lie over anything else.
+    const pic = make('span', 'rc-pic');
+    pic.append(iconEl(c.icon, c.school ?? (c.kind === 'stat' ? 'steel' : 'plain'), 'rc-ico'));
+    if (c.badge) pic.append(iconEl(c.badge, c.school ?? 'plain', 'rc-badge'));
+    const list = make('ul', 'rc-lines');
+    for (const l of c.lines) list.append(make('li', l.star ? 'star' : '', l.text));
+    const tag = c.rank === 1 ? make('span', 'rc-new', 'Ny!') : make('span', 'rc-level', c.max ? `Trinn ${c.rank} av ${c.max}` : `Kort nummer ${c.rank}`);
+    const head = make('span', 'rc-head');
+    head.append(make('span', 'rc-tier', TIERS[c.tier]!.name));
+    const sort = make('span', 'rc-sort');
+    sort.append(make('span', '', c.sort), tag);
+    el.append(head, pic, make('strong', 'rc-name', c.name), sort, list);
+    if (c.hint) el.append(make('span', 'rc-hint', c.hint));
+    el.append(make('kbd', '', String(i + 1)));
     el.onclick = () => this.choose(i);
     return el;
   }

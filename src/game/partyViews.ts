@@ -15,6 +15,7 @@ interface PartyView {
   glow: ((t: number) => void) | null;
   form: string;
   prev: { x: number; y: number };
+  z?: number;
   down: boolean;
   flashUntil: number;
   plate: THREE.Sprite;
@@ -59,7 +60,7 @@ export class PartyViews {
   ) {
     sim.heroes.forEach((h, i) => {
       if (i === sim.localHero) return;
-      const model = createHero(h.classId);
+      const model = createHero(h.classId, 'caster', h.loadouts[h.spec]?.look);
       model.root.position.set(h.x, 0, h.y);
       scene.add(model.root);
       const plate = nameSprite(names[i] ?? `Helt ${i + 1}`, CLASS_COLORS[h.classId] ?? '#ffffff');
@@ -130,7 +131,7 @@ export class PartyViews {
       if (h.form !== v.form) {
         v.form = h.form;
         const old = v.model;
-        v.model = createHero(h.classId, h.form);
+        v.model = createHero(h.classId, h.form, h.loadouts[h.spec]?.look);
         v.glow = applyWeaponGlow(v.model, h.loadouts[h.spec]?.weaponGlow);
         v.model.root.rotation.copy(old.root.rotation);
         this.scene.remove(old.root);
@@ -140,7 +141,9 @@ export class PartyViews {
       const y = v.prev.y + (h.y - v.prev.y) * alpha;
       const m = v.model;
       v.glow?.(t);
-      m.root.position.set(x, 0, y);
+      v.z = (v.z ?? h.z) + (h.z - (v.z ?? h.z)) * (1 - Math.exp(-dt * 22));
+      m.root.position.set(x, v.z, y);
+      m.actor?.air?.(h.grounded ? null : Math.max(-1, Math.min(1, h.vz / 7)));
       const moving = Math.abs(h.x - v.prev.x) + Math.abs(h.y - v.prev.y) > 0.01;
       m.root.rotation.y = lerpAngle(m.root.rotation.y, h.dashTicks > 0 ? Math.atan2(h.dashX, h.dashY) : Math.atan2(h.fx, h.fy), Math.min(1, dt * 18));
       const a = m.actor;

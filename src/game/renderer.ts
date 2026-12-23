@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { ELITE, HERO_RADIUS, MONSTERS, STAMINA, TRAPS } from '../core/content';
 import { SCHOOL_COLORS, type School } from '../core/combat/types';
 import { spellBlocked, spellInRange, targetableTrap, targetSpot } from '../core/sim/combat';
-import { hasLineOfSight, moveBody } from '../core/sim/geometry';
+import { hasLineOfSight, fall, JUMP, moveBody } from '../core/sim/geometry';
 import { TICK_SECONDS, ticks } from '../core/rules';
 import type { TargetRef } from '../core/sim/state';
 import type { LiveMove } from './controls';
@@ -27,6 +27,10 @@ import { Magic, type Mark } from './magic';
 import { knives } from '../core/sim/runLogic';
 import type { Actor } from './actors';
 import { groundOf } from '../core/dungeon/height';
+import type { Look } from '../core/hero/look';
+import { toEdge } from '../core/dungeon/relief';
+import { Debris } from './debris';
+import { hide, type Handle } from './world/scenery';
 import { floorAt, Tile } from '../core/castleMap';
 import type { SecretDoorView } from './stairs';
 import { PartyViews } from './partyViews';
@@ -107,7 +111,7 @@ export class RaidRenderer {
   private orbs = new Map<number, Mark[]>();
   private vault: ReturnType<typeof createVault>;
   private merchant: THREE.Group | null = null;
-  private prevHero = { x: 0, y: 0 };
+  private prevHero = { x: 0, y: 0, z: 0 };
   /** Where the hero is drawn, and how far that is from where the simulation puts it (fades out). */
   private shown = { x: 0, y: 0 };
   private slip = { x: 0, y: 0 };
@@ -223,7 +227,9 @@ export class RaidRenderer {
     const level = buildLevel(sim.map, sim.castle.layout);
     if (typeof location !== 'undefined' && location.hash.includes('debug')) console.info(`level ${Math.round(performance.now() - started)} ms`);
     const hall = levelMood(level);
-    this.g = groundOf(sim.castle.layout, sim.map.width, sim.map.height) ?? (() => 0);
+    this.g = (level.userData.ground as typeof this.g | undefined) ?? groundOf(sim.castle.layout, sim.map.width, sim.map.height) ?? (() => 0);
+    this.feet.z = this.stand = sim.hero.z;
+    for (const b of (level.userData.brittle as { of: number; handle: Handle }[] | undefined) ?? []) { const l = this.brittle.get(b.of); if (l) l.push(b.handle); else this.brittle.set(b.of, [b.handle]); }
     this.ceiling = levelCeiling(level);
     this.probe = (level.userData.probe as typeof this.probe) ?? null;
     this.scene.add(level);
@@ -243,12 +249,14 @@ export class RaidRenderer {
     if (hall) this.lightDungeon(hall);
     this.torchLights.setLevel(level);
     this.magic = new Magic(this.g);
+    this.debris = new Debris(this.g);
+    this.scene.add(this.debris.mesh);
     this.scene.add(this.dust.points, this.sparks.points, this.swoosh.mesh, this.magic.mesh);
     // The big halls have their own air.
     this.dust.points.visible = !sim.wow;
     this.post = new PostFX(gl, this.scene, this.camera);
 
-    this.hero = createHero(sim.hero.classId);
+    this.hero = createHero(sim.hero.classId, 'caster', sim.loadout.look);
     this.heroGlow = applyWeaponGlow(this.hero, sim.loadout.weaponGlow);
     this.scene.add(this.hero.root);
     this.party = new PartyViews(this.scene, sim, names);
@@ -267,7 +275,7 @@ export class RaidRenderer {
     this.vault = createVault();
     if (sim.merchant) {
       this.merchant = createMerchant();
-      this.merchant.position.set(sim.merchant.x, 0, sim.merchant.y);
+      this.merchant.position.set(sim.merchant.x, this.g(sim.merchant.x, sim.merchant.y), sim.merchant.y);
       this.scene.add(this.merchant);
     }
     this.vault.root.position.set(sim.map.vault.x, this.g(sim.map.vault.x, sim.map.vault.y), sim.map.vault.y);
@@ -366,6 +374,7 @@ export class RaidRenderer {
     this.floor = floor;
     this.prevHero.x = h.x;
     this.prevHero.y = h.y;
+    this.prevHero.z = h.z;
     this.rig.update(h.x, h.y, 0, true, this.g(h.x, h.y));
     this.applyMood(floor);
     const parent = this.renderer.domElement.parentElement;
@@ -441,6 +450,7 @@ export class RaidRenderer {
     const sim = this.sim;
     this.prevHero.x = sim.hero.x;
     this.prevHero.y = sim.hero.y;
+    this.prevHero.z = sim.hero.z;
     this.party.beforeStep();
     sim.monsters.forEach((m, i) => {
       this.prevMonsters[i * 2] = m.x;
@@ -578,6 +588,32 @@ export class RaidRenderer {
             this.hero.actor?.once('dodge', { speed: 1.7 });
           }
           break;
+        case 'risen':
+          this.magic.floor('rune', this.shown.x, this.shown.y, 1.2, 0xff8a30, 1.4, { grow: 6, spin: 1.6 });
+          this.rise(this.shown.x, this.shown.y, 0xffa040, 60);
+          break;
+        case 'swungAir':
+          this.hero.actor?.swing?.(0.12);
+          if (this.hero.actor && this.hero.actor.style !== 'caster' && this.hero.actor.style !== 'ranged') this.swoosh.start(0.34);
+          break;
+        case 'land':
+          if (e.speed > 5) this.spawnDust(this.shown.x, this.shown.y, Math.min(1.1, e.speed / 11));
+          this.hero.actor?.land?.(Math.min(1, e.speed / 13));
+          sfx.step(this.sim.castle.layout?.look ?? 'solkloster');
+          break;
+        case 'splash': {
+          const c = e.pool === 'lava' ? 0xff7a24 : 0xbfeaff;
+          this.sparks.burst(this.shown.x, this.feet.z + 0.45, this.shown.y, c, 26, { speed: 3.4, up: 3, size: 0.2, life: 0.55, fall: 12 });
+          break;
+        }
+        case 'smashed': {
+          for (const h of this.brittle.get(e.id) ?? []) hide(h);
+          this.debris.burst(e.part, e.x, e.z, e.y, 0.5, this.shown.x, this.shown.y);
+          this.magic.add({ stamp: 'smoke', x: e.x, y: e.z + 0.4, z: e.y, size: 0.9, grow: 1.8, color: 0xa89070, life: 0.5, lie: 'face', strength: 0.5 });
+          if (e.gold) this.sparks.burst(e.x, e.z + 0.5, e.y, 0xffd24a, 12 + (e.prize ? 26 : 0), { speed: 3, up: 3, size: 0.2, life: 0.7, fall: 9 });
+          if (e.potion) this.sparks.burst(e.x, e.z + 0.5, e.y, 0xff5a7a, 14, { speed: 2.4, up: 2.6, size: 0.2, life: 0.7, fall: 6 });
+          break;
+        }
         case 'potion':
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xff5a8a, 1.0, 0.6);
           break;
@@ -588,7 +624,7 @@ export class RaidRenderer {
             const gy = this.g(e.x, e.y);
             for (let i = 0; i < 26; i++) {
               const a = (i / 26) * Math.PI * 2, r = e.radius * (0.35 + Math.random() * 0.6);
-              this.sparks.add({ x: e.x + Math.cos(a) * r, y: gy + 0.15, z: e.y + Math.sin(a) * r, vx: Math.cos(a) * 2, vy: 1.5 + Math.random() * 3, vz: Math.sin(a) * 2, color: 0x9a8468, size: 0.9, life: 0.8, drag: 2, fall: 1, smoke: true });
+              this.sparks.add({ x: e.x + Math.cos(a) * r, y: gy + 0.15, z: e.y + Math.sin(a) * r, vx: Math.cos(a) * 2, vy: 1.5 + Math.random() * 3, vz: Math.sin(a) * 2, color: 0x9a8468, size: 0.6, life: 0.6, drag: 2, fall: 1, smoke: true });
             }
             this.shake = Math.max(this.shake, Math.max(0, 1 - Math.hypot(e.x - this.sim.hero.x, e.y - this.sim.hero.y) / 22) * 0.16);
           }
@@ -657,6 +693,7 @@ export class RaidRenderer {
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0xb58aff, 1.0, 0.4);
           this.prevHero.x = this.sim.hero.x;
           this.prevHero.y = this.sim.hero.y;
+          this.prevHero.z = this.sim.hero.z;
           break;
         case 'heroHeal':
           this.spawnRing(this.sim.hero.x, this.sim.hero.y, 0x7dff6a, 1.2, 0.6);
@@ -695,9 +732,10 @@ export class RaidRenderer {
           if (this.sim.wow) this.fallingStone(e.x, e.y, e.delay);
           break;
         case 'chain': {
+          const c = SCHOOL_COLORS[e.school as School] ?? 0x7ac8ff;
           for (let i = 1; i < e.line.length; i++) {
             const [ax, ay] = e.line[i - 1]!, [bx, by] = e.line[i]!;
-            this.magic.bolt([ax, this.g(ax, ay) + (i === 1 ? 5 : 1.2), ay], [bx, this.g(bx, by) + 1.1, by], 0x7ac8ff, 0.24 + i * 0.03);
+            this.magic.bolt([ax, this.g(ax, ay) + (i === 1 ? 5 : 1.2), ay], [bx, this.g(bx, by) + 1.1, by], c, 0.24 + i * 0.03);
             this.magic.face('burst', bx, 1.1, by, 0.8, 0x9ad8ff, 0.2, { grow: 1.9, turn: i });
           }
           break;
@@ -710,14 +748,14 @@ export class RaidRenderer {
           break;
         }
         case 'ember':
-          this.magic.floor('cracks', e.x, e.y, e.radius, 0xff5a18, 2.1, { turn: Math.random() * 6, strength: 0.9 });
+          this.magic.floor('cracks', e.x, e.y, e.radius, e.school && e.school !== 'fire' ? (SCHOOL_COLORS[e.school as School] ?? 0xff5a18) : 0xff5a18, 2.1, { turn: Math.random() * 6, strength: 0.9 });
           for (let i = 0; i < 3; i++) {
             const a = Math.random() * 6.28, r = e.radius * 0.6 * Math.random();
             this.magic.add({ stamp: 'flame', x: e.x + Math.cos(a) * r, y: this.g(e.x, e.y) + 0.45, z: e.y + Math.sin(a) * r, size: 1.05, grow: 0.7, color: 0xff7a24, life: 1.5 + Math.random() * 0.6, lie: 'stand', rise: 0.1, pulse: 21 + i * 3 });
           }
           break;
         case 'cloud':
-          this.magic.floor('bubbles', e.x, e.y, e.radius, 0x6ad838, 1.25, { rise: 0.25, spin: 0.5, turn: Math.random() * 6, strength: 0.6, solid: 0.12 });
+          this.magic.floor('bubbles', e.x, e.y, e.radius, e.school && e.school !== 'nature' ? (SCHOOL_COLORS[e.school as School] ?? 0x6ad838) : 0x6ad838, 1.25, { rise: 0.25, spin: 0.5, turn: Math.random() * 6, strength: 0.6, solid: 0.12 });
           break;
         case 'hammer': {
           const gy = this.g(e.x, e.y), ham = createMissile('hammer');
@@ -727,7 +765,7 @@ export class RaidRenderer {
             ham.rotation.set(Math.PI, k < 0.45 ? k * 9 : 4, 0);
             ham.visible = k < 0.95;
           });
-          this.magic.bolt([e.x, gy + 9, e.y], [e.x, gy + 0.2, e.y], 0xffe48a, 0.3, 0.7);
+          this.magic.bolt([e.x, gy + 9, e.y], [e.x, gy + 0.2, e.y], e.school && e.school !== 'holy' ? (SCHOOL_COLORS[e.school as School] ?? 0xffe48a) : 0xffe48a, 0.3, 0.7);
           this.spawnExplosion(e.x, e.y, 3, 0xffd860);
           break;
         }
@@ -748,7 +786,7 @@ export class RaidRenderer {
           break;
         case 'swapped': {
           const old = this.hero;
-          this.hero = createHero(e.classId);
+          this.hero = createHero(e.classId, 'caster', this.sim.loadout.look);
           this.heroGlow = applyWeaponGlow(this.hero, this.sim.loadout.weaponGlow);
           this.hero.root.position.copy(old.root.position);
           this.hero.root.rotation.copy(old.root.rotation);
@@ -775,7 +813,8 @@ export class RaidRenderer {
     let x: number;
     let y: number;
     if (live && sim.status === 'running') {
-      const body = { x: h.x, y: h.y };
+      const world = sim.grid.world;
+      const body: { x: number; y: number; z?: number } = world ? { x: h.x, y: h.y, z: Math.max(h.z, this.feet.z) } : { x: h.x, y: h.y };
       let secs = alpha * TICK_SECONDS;
       let vx = 0;
       let vy = 0;
@@ -789,17 +828,26 @@ export class RaidRenderer {
         vx = h.charge.stepX / TICK_SECONDS;
         vy = h.charge.stepY / TICK_SECONDS;
       } else if (h.rootTicks === 0 && h.swapTicks === 0) {
-        const v = sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1) * this.sprintNow(live);
+        const v = sim.heroSpeed() * sim.heroPace() * this.sprintNow(live);
+        const spot = h.chase > 0 && live.x === 0 && live.y === 0 && !h.cast ? targetSpot(sim, h.target) : null;
+        const far = spot ? Math.hypot(spot.x - h.x, spot.y - h.y) : 0;
+        this.closing = !!spot && far - spot.r > sim.distances.melee * 0.72;
+        if (this.closing) {
+          // Walking up to the enemy on its own.
+          vx = ((spot!.x - h.x) / far) * v;
+          vy = ((spot!.y - h.y) / far) * v;
+        } else {
         vx = live.x * v;
         vy = live.y * v;
         // The steps taken since the last tick; the next tick will take exactly the same ones.
         moveBody(sim.grid, body, live.aheadX * v, live.aheadY * v, HERO_RADIUS);
         secs = 0;
+        }
       }
       if (secs > 0) moveBody(sim.grid, body, vx * secs, vy * secs, HERO_RADIUS);
       if (this.predicting) {
         // Where the picture would be if it just carried on; what's left over is the slip.
-        const on = { x: this.shown.x, y: this.shown.y };
+        const on: { x: number; y: number; z?: number } = world ? { x: this.shown.x, y: this.shown.y, z: this.feet.z } : { x: this.shown.x, y: this.shown.y };
         moveBody(sim.grid, on, vx * dt, vy * dt, HERO_RADIUS);
         this.slip.x = on.x - body.x;
         this.slip.y = on.y - body.y;
@@ -823,6 +871,40 @@ export class RaidRenderer {
     this.shown.y = y;
   }
 
+  /**
+   * How high the feet are, worked out every picture with the same jump and the
+   * same ground as the simulation, so a hop starts the moment you press.
+   */
+  private lift(alpha: number, dt: number, live: boolean): void {
+    const h = this.sim.hero, w = this.sim.grid.world, f = this.feet;
+    f.x = this.shown.x;
+    f.y = this.shown.y;
+    if (!w) { f.z = this.stand = this.g(f.x, f.y); return; }
+    if (!live) {
+      f.z = this.prevHero.z + (h.z - this.prevHero.z) * alpha;
+      f.vz = h.vz;
+      this.aloft = !h.grounded;
+    } else {
+      for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 0.025) this.aloft = !fall(w, f, Math.min(left, 0.025));
+      // The simulation has the last word, but only when they really disagree.
+      const off = Math.abs(h.z - f.z);
+      this.apart = off > 0.6 && h.grounded !== this.aloft ? this.apart + dt : 0;
+      if (off > 2.6 || this.apart > 0.16) { f.z = h.z; f.vz = h.vz; this.apart = 0; }
+    }
+    // Up and down steps the body glides; in the air it flies as it does.
+    if (this.aloft) this.stand = Math.abs(this.stand - f.z) < 0.02 ? f.z : this.stand + (f.z - this.stand) * (1 - Math.exp(-dt * 40));
+    else this.stand += (f.z - this.stand) * (1 - Math.exp(-dt * 20));
+    if (Math.abs(this.stand - f.z) > 3) this.stand = f.z;
+  }
+  private feet = { x: 0, y: 0, z: 0, vz: 0 };
+  /** Where the feet are drawn. */
+  private stand = 0;
+  private aloft = false;
+  private apart = 0;
+  private closing = false;
+  private brittle = new Map<number, Handle[]>();
+  private debris!: Debris;
+
   /** Sprinting right now? The same test the simulation makes. */
   private sprintNow(live: LiveMove | null): number {
     const h = this.sim.hero;
@@ -836,7 +918,7 @@ export class RaidRenderer {
     if (!live) return Math.atan2(h.fx, h.fy);
     if (h.dashTicks > 0) return Math.atan2(h.dashX, h.dashY);
     if (h.charge) return Math.atan2(h.charge.stepX, h.charge.stepY);
-    if (acting && !moving) {
+    if (this.closing || (acting && !moving)) {
       const spot = targetSpot(this.sim, h.target);
       if (spot) return Math.atan2(spot.x - this.shown.x, spot.y - this.shown.y);
     }
@@ -848,12 +930,34 @@ export class RaidRenderer {
     return base - live.side * turn * (live.fwd < 0 ? -1 : 1);
   }
 
+  /** The character maker: the hero, looking like this from now on. */
+  wear(look: Look): void {
+    const old = this.hero, h = this.sim.hero;
+    this.hero = createHero(h.classId, h.form, look);
+    this.heroGlow = applyWeaponGlow(this.hero, this.sim.loadout.weaponGlow);
+    this.hero.root.position.copy(old.root.position);
+    this.hero.root.rotation.copy(old.root.rotation);
+    this.scene.remove(old.root);
+    this.scene.add(this.hero.root);
+    old.actor?.dispose();
+    for (const m of old.materials) m.dispose();
+  }
+  /** How tall the hero stands, to the top of the head. */
+  get heroTall(): number {
+    return this.hero.actor?.height ?? 1.85;
+  }
+
   addGuest(id: string, actor: Actor, x: number, y: number, yaw: number): void {
     actor.root.position.set(x, this.g(x, y), y);
     actor.root.rotation.y = yaw;
     actor.loop('idle');
     this.scene.add(actor.root);
     this.guests.set(id, { actor, x, y, yaw, look: null });
+  }
+
+  /** Hammer on iron, pick on stone. */
+  strikeSparks(x: number, up: number, y: number): void {
+    this.sparks.burst(x, this.g(x, y) + up, y, 0xffb040, 16, { speed: 3.2, up: 2.4, size: 0.12, life: 0.4, fall: 11 });
   }
 
   guest(id: string): Guest | undefined {
@@ -1014,7 +1118,7 @@ export class RaidRenderer {
 
     if (this.merchant && sim.merchant) {
       // Bobs and turns to watch the hero; waves after you've met.
-      this.merchant.position.y = Math.abs(Math.sin(t * (sim.merchant.met ? 6 : 2))) * 0.06;
+      this.merchant.position.y = this.g(sim.merchant.x, sim.merchant.y) + Math.abs(Math.sin(t * (sim.merchant.met ? 6 : 2))) * 0.06;
       this.merchant.rotation.y = Math.atan2(h.x - sim.merchant.x, h.y - sim.merchant.y);
     }
 
@@ -1030,7 +1134,7 @@ export class RaidRenderer {
     if (h.form !== this.heroForm) {
       this.heroForm = h.form;
       const old = this.hero;
-      this.hero = createHero(h.classId, h.form);
+      this.hero = createHero(h.classId, h.form, sim.loadout.look);
       this.heroGlow = applyWeaponGlow(this.hero, sim.loadout.weaponGlow);
       this.hero.root.rotation.copy(old.root.rotation);
       this.scene.remove(old.root);
@@ -1049,11 +1153,11 @@ export class RaidRenderer {
     this.placeHero(alpha, dt, live);
     const hx = this.shown.x;
     const hy = this.shown.y;
-    // Space: a little hop, just for show.
-    const jt = t - this.jumpAt;
-    hm.root.position.set(hx, jt < 0.5 ? Math.sin((jt / 0.5) * Math.PI) * (sim.wow ? 0.9 : 0.55) + this.g(hx, hy) : this.g(hx, hy), hy);
+    this.lift(alpha, dt, !!live && sim.status === 'running');
+    hm.root.position.set(hx, this.stand, hy);
+    hm.actor?.air?.(this.aloft ? Math.max(-1, Math.min(1, this.feet.vz / 7)) : null);
     const free = !h.dead && h.rootTicks === 0 && h.swapTicks === 0;
-    const moving = live ? free && (live.fwd !== 0 || live.side !== 0) : Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
+    const moving = live ? free && (live.fwd !== 0 || live.side !== 0 || this.closing) : Math.abs(h.x - this.prevHero.x) + Math.abs(h.y - this.prevHero.y) > 0.01;
     const actor = hm.actor;
     if (actor) {
       const acting = !!h.cast || t < this.faceTargetUntil;
@@ -1068,12 +1172,12 @@ export class RaidRenderer {
           this.heroDown = false;
           actor.once('hit', { speed: 3 });
         }
-        actor.setMoving(moving && !h.cast);
+        actor.setMoving(moving);
         const back = !!live && live.fwd < 0;
         actor.turnLegs?.(live && moving ? Math.atan2(-live.side * (back ? -1 : 1), Math.abs(live.fwd)) : 0);
         this.lightFigure(actor, hx, hy, 0);
         // Every other metre, a footfall.
-        if (moving && sim.wow && h.dashTicks === 0 && jt > 0.5) {
+        if (moving && sim.wow && h.dashTicks === 0 && !this.aloft) {
           this.walked += Math.hypot(hx - this.footAt.x, hy - this.footAt.y);
           if (this.walked > 2.05) {
             this.walked = 0;
@@ -1088,7 +1192,7 @@ export class RaidRenderer {
         if (h.whirlTicks > 0 && !(sim.wow && moving)) actor.loop('channel', 1.2);
         else if (h.cast && actor.act) actor.act(spellMove(sim.loadout.bar[h.cast.slot]?.id, actor.style).hold ?? 'gather', { loop: true });
         else if (h.cast) actor.loop('channel');
-        else if (moving && sim.wow) actor.runAt(sim.heroSpeed() * (h.slowTicks > 0 ? 0.5 : 1) * this.sprintNow(live) * (live && live.fwd < 0 ? -0.64 : 1));
+        else if (moving && sim.wow) actor.runAt(sim.heroSpeed() * sim.heroPace() * this.sprintNow(live) * (live && live.fwd < 0 ? -0.64 : 1));
         else if (moving) actor.loop('run', 1.15);
         else actor.loop(inFight ? 'combat' : 'idle');
       }
@@ -1146,11 +1250,12 @@ export class RaidRenderer {
     this.updateEffects(t);
     this.castSparks(dt);
     this.magic.update(dt, this.camera);
+    this.debris.update(dt);
     this.sparks.update(dt, this.camera, this.renderer.domElement.height);
     this.flash.intensity = t < this.flashUntil ? (this.flashUntil - t) * 40 : 0;
 
     // Camera follows smoothly; the sun follows so shadows stay sharp near the hero.
-    this.rig.update(hx, hy, dt, false, this.g(hx, hy));
+    this.rig.update(hx, hy, dt, false, this.stand);
     // Backed into a corner, the camera would end up inside the hero.
     if (sim.wow && this.camera.position.distanceTo(hm.root.position.clone().setY(hm.root.position.y + 1.5)) < 1.5) hm.root.visible = false;
     if (this.shake > 0.002) {
@@ -1162,7 +1267,7 @@ export class RaidRenderer {
     this.torchLights.update(this.cameraTarget, t);
     this.dust.update(this.cameraTarget, t);
     this.environment?.update(t);
-    const gh = this.g(hx, hy);
+    const gh = this.stand;
     this.ground.constant = -gh;
     this.heroLight.position.set(hx, gh + 2.8, hy + 0.6);
     this.sun.position.set(this.cameraTarget.x - 6, gh + 14, this.cameraTarget.z - 4);
@@ -1597,7 +1702,8 @@ export class RaidRenderer {
   private spawnDust(x: number, y: number, radius: number): void {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + Math.random() * 0.6, r = radius * (0.45 + Math.random() * 0.35);
-      this.magic.add({ stamp: 'smoke', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.4, z: y + Math.sin(a) * r, size: 0.8, grow: 2.2, color: 0x8a7658, life: 0.6 + Math.random() * 0.3, lie: 'face', up: 0.7, turn: a, strength: 0.5, solid: 0.5 });
+      // Low and thin: it lies round the feet and never hides the fight.
+      this.magic.add({ stamp: 'smoke', x: x + Math.cos(a) * r, y: this.g(x, y) + 0.12, z: y + Math.sin(a) * r, size: 0.4, grow: 1.05, color: 0x6a5a44, life: 0.35 + Math.random() * 0.2, lie: 'face', up: 0.25, turn: a, strength: 0.32, solid: 0.35 });
     }
   }
 
@@ -1722,11 +1828,13 @@ export class RaidRenderer {
     return this.rig.toWorld(mx, my);
   }
 
-  private jumpAt = -9;
 
-  /** Space: the hero hops (only the picture; the simulation has no jumping). */
+  /** Space went down: the picture jumps at once, the simulation on its next step. */
   jump(): void {
-    if (this.time - this.jumpAt > 0.55 && !this.sim.hero.dead) this.jumpAt = this.time;
+    const h = this.sim.hero;
+    if (this.aloft || h.dead || h.rootTicks > 0 || h.charge || h.swapTicks > 0 || !this.sim.grid.world) return;
+    this.feet.vz = JUMP * (h.run.sum.relics.vindfjaer ? 1.12 : 1) * (this.sim.wading() ? 0.85 : 1);
+    this.aloft = true;
   }
 
   /** The camera rig (mode, turn, mouselook) for the controls. */
@@ -1804,6 +1912,7 @@ export class RaidRenderer {
     this.fadeEl?.remove();
     this.rig.dispose();
     this.post.dispose();
+    this.sun.dispose();
     disposeTree(this.scene);
     this.scene.clear();
   }
@@ -1828,6 +1937,7 @@ function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, c
   const { width, height, tiles } = sim.map;
   const len = from.distanceTo(to);
   const steps = Math.max(1, Math.ceil(len / 0.15));
+  const relief = sim.grid.world?.relief;
   const wall = (x: number, z: number) => tiles[Math.floor(z) * width + Math.floor(x)] === Tile.Wall;
   // Sculpted rock bulges further out than built walls, at its foot most of all. Close to it you get less room, never none.
   let margin = ROCKY.has(sim.castle.layout?.look ?? '') ? 1.3 : 0.5;
@@ -1845,6 +1955,14 @@ function cameraClearance(sim: RaidSim, from: THREE.Vector3, to: THREE.Vector3, c
     if (tx < 0 || tz < 0 || tx >= width || tz >= height) return (i - 1) / steps;
     const t = tiles[tz * width + tx];
     const solid = t === Tile.Wall || t === Tile.Pillar || (t === Tile.Secret && !secretOpenAt(sim, tz * width + tx));
+    if (relief) {
+      // The real walls: rock leans out over the way further up.
+      const up = y - ground(x, z), keep = 0.3 + (relief.natural ? Math.max(0, up - 2.2) * 0.33 : 0.1);
+      const near = i > 3 && relief.wallsAt(tx, tz).some((e) => toEdge(e, x, z) < keep);
+      if (solid && t === Tile.Wall && !relief.wallsAt(tx, tz).length) return (i - 1) / steps;
+      if (near || (ceiling && y > ceiling(x, z) - 0.4) || y < ground(x, z) + 0.25) return (i - 1) / steps;
+      continue;
+    }
     if (ceiling) {
       // In the halls the camera looks through pillars, and keeps half a metre off the walls.
       const m = margin * (y - ground(from.x, from.z) > 2.6 ? 0.45 : 1);

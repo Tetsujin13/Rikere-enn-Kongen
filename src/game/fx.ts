@@ -51,7 +51,7 @@ void main() { vTint = tint; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_P
       // Premultiplied: glowing sparks add light, smoke covers what is behind it.
       fragmentShader: `varying vec4 vTint;
 void main() { float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float a = pow(1.0 - d, 1.6); float core = smoothstep(0.45, 0.0, d);
-vec3 c = vTint.rgb + core * 0.6 * step(vTint.a, 0.01) * max(vTint.r, max(vTint.g, vTint.b)); gl_FragColor = vec4(c * a, a * vTint.a); }`,
+vec3 c = vTint.a > 0.0 ? vTint.rgb * vTint.a : vTint.rgb + core * 0.6 * max(vTint.r, max(vTint.g, vTint.b)); gl_FragColor = vec4(c * a, a * vTint.a); }`,
       transparent: true,
       depthWrite: false,
       blending: THREE.CustomBlending,
@@ -102,7 +102,7 @@ vec3 c = vTint.rgb + core * 0.6 * step(vTint.a, 0.01) * max(vTint.r, max(vTint.g
       for (let q = 0; q < 3; q++) this.pos[i * 3 + q]! += this.vel[i * 3 + q]! * dt;
       const smoke = this.alpha[i]! > 0;
       this.size[i] = this.full[i]! * (smoke ? 0.6 + k * 1.4 : 1 - k * k);
-      this.col[i * 4 + 3] = smoke ? this.alpha[i]! * (1 - k) : 0;
+      this.col[i * 4 + 3] = smoke ? Math.max(0.001, this.alpha[i]! * (1 - k)) : 0;
     }
     const g = this.points.geometry;
     for (const n of ['position', 'tint', 'size']) (g.getAttribute(n) as THREE.BufferAttribute).needsUpdate = true;

@@ -97,8 +97,15 @@ export class PostFX {
     this.off = graphics.subscribe((q) => this.build(q));
   }
 
-  private build(q: Quality): void {
+  /** The composer only frees its own two pictures; the glow alone has eleven more. */
+  private free(): void {
+    for (const p of this.composer?.passes ?? []) (p as { dispose?: () => void }).dispose?.();
     this.composer?.dispose();
+    this.composer = null;
+  }
+
+  private build(q: Quality): void {
+    this.free();
     this.composer = null;
     this.gl.shadowMap.enabled = true;
     if (q === 'low') return;
@@ -128,8 +135,7 @@ export class PostFX {
 
   dispose(): void {
     this.off();
-    this.composer?.dispose();
-    this.composer = null;
+    this.free();
   }
 }
 

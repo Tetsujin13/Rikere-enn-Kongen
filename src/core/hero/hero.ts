@@ -3,6 +3,7 @@
 // Spells come from the class (the weapon) and the level, like in WoW; gear
 // teaches passives (Ferdigheter and Evner) through AP.
 
+import { readLook, type Look } from './look';
 import { DIFFICULTIES, DIFFICULTY, type Difficulty } from '../dungeons';
 import { itemProcs } from './forgeQuality';
 import { CLASS_KITS, SPELLS, spellsAtLevel } from '../classes';
@@ -36,6 +37,8 @@ export interface HeroData {
   dualSpec: boolean;
   ap: Record<string, number>;
   learned: string[];
+  /** How the hero looks (default: the way the class is usually drawn). */
+  look?: Look;
 }
 
 export type Loadout = CombatLoadout;
@@ -76,7 +79,11 @@ export function newHero(classId: ClassId = 'warrior'): HeroData {
  */
 export function migrateHero(raw: unknown): HeroData {
   const h = (raw ?? {}) as Partial<HeroData> & { version?: number; talents?: unknown };
-  if (h.version === HERO_VERSION && Array.isArray(h.specs)) return h as HeroData;
+  if (h.version === HERO_VERSION && Array.isArray(h.specs)) {
+    if (!h.look) return h as HeroData;
+    const hero = h as HeroData;
+    return { ...hero, look: readLook(hero.look, specClass(hero, hero.specs[hero.activeSpec] ?? hero.specs[0]!)) };
+  }
   const fresh = newHero();
   const oldItems = Array.isArray(h.items) ? (h.items as Item[]) : [];
   const keep = oldItems.filter((it) => it.slot !== 'weapon').map((it) => ({ ...it, teaches: (it.teaches ?? []).filter((id) => !!ABILITIES[id]) }));
@@ -279,9 +286,10 @@ export function defaultLoadout(classId: ClassId, level = 1): Loadout {
 
 /** Loadouts for a raid: the active spec, plus the other one with dual spec. */
 export function raidLoadouts(h: HeroData): Loadout[] {
-  const main = buildLoadout(h, h.activeSpec);
+  const mine = (i: number): Loadout => ({ ...buildLoadout(h, i), ...(h.look ? { look: h.look } : {}) });
+  const main = mine(h.activeSpec);
   if (!h.dualSpec || h.specs.length < 2) return [main];
-  return [main, buildLoadout(h, h.activeSpec === 0 ? 1 : 0)];
+  return [main, mine(h.activeSpec === 0 ? 1 : 0)];
 }
 
 /** What the server checks before trusting a hero. */

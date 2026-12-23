@@ -11,7 +11,7 @@ import { sfx } from '../game/sound';
 import { graphics } from '../game/post';
 import { online } from '../net/online';
 import { currentQuests, questProgress } from '../meta/quests';
-import { portrait } from '../game/portraits';
+import { facesChanged, facesTurn, ownFace } from '../game/portraits';
 import { HeroScreen } from './HeroScreen';
 import { TownScreen } from './TownScreen';
 import { QuestScreen } from './QuestScreen';
@@ -73,6 +73,7 @@ export function HomeScreen({
     (l) => online.subscribe(l),
     () => online.status,
   );
+  useSyncExternalStore(facesChanged, facesTurn);
   const [muted, setMuted] = useState(sfx.muted);
   const [quality, setQuality] = useState(graphics.quality);
   const badges = useBadges(profile);
@@ -94,7 +95,7 @@ export function HomeScreen({
       page = <RaidPage profile={profile} onRaid={onRaid} onTab={onTab} />;
       break;
     case 'hero':
-      page = <HeroScreen key={part} profile={profile} />;
+      page = <HeroScreen key={part} profile={profile} {...(part ? { start: part } : {})} />;
       break;
     case 'town':
       page = <TownScreen key={part} profile={profile} start={part} />;
@@ -114,7 +115,7 @@ export function HomeScreen({
     <div className={`shell ${ready ? 'ready' : ''} ${tab === 'castle' ? 'outdoors' : ''}`}>
       <header className="shell-top">
         <button className="me-plate" onClick={onProfiles} title="Bytt spiller">
-          <img src={portrait('hero', profile.classId)} alt="" />
+          <img src={ownFace(profile.classId, profile.hero.look)} alt="" />
           <i className="me-ring" />
           <b>{profile.name}</b>
           <small>nivå {heroLevel(profile.hero)}</small>
@@ -152,7 +153,7 @@ export function HomeScreen({
         {tab === 'castle' && ready && (matchMedia('(pointer: coarse)').matches ? (
           <p className="stroll-help">Venstre tommel: gå (helt ut: sprint) · høyre tommel: se rundt · <b>trykk på folk</b> for å snakke</p>
         ) : (
-          <p className="stroll-help">W A S D: gå · mellomrom: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk</p>
+          <p className="stroll-help">W A S D: gå · mellomrom: hopp · C: rull · hold Shift: sprint · hold høyre musknapp: se rundt · <b>F</b>: snakk og slå</p>
         ))}
       </main>
 

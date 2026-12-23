@@ -3,6 +3,7 @@
 // only talks to the objects these functions return.
 // Models face +z ("forward"); the renderer turns them with rotation.y.
 
+import type { Look } from '../core/hero/look';
 import type { MobId } from '../core/mobs';
 import * as THREE from 'three';
 import type { ClassId, MonsterId, TrapId } from '../core/types';
@@ -69,9 +70,9 @@ const ARMOUR_COLORS: Record<ClassId, number> = {
   warlock: 0x5a1f4a,
 };
 
-export function createHero(classId: ClassId, form: 'caster' | 'bear' | 'cat' = 'caster'): HeroModel {
+export function createHero(classId: ClassId, form: 'caster' | 'bear' | 'cat' = 'caster', look?: Look): HeroModel {
   if (form !== 'caster') return createBeast(form);
-  const actor = assets.ready ? createHeroActor(classId) : null;
+  const actor = assets.ready ? createHeroActor(classId, look) : null;
   if (actor) {
     const weaponPivot = new THREE.Group();
     const body = new THREE.Mesh();

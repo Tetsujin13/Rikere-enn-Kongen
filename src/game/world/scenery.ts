@@ -3,6 +3,7 @@
 // it comes from.
 
 import * as THREE from 'three';
+import { isTree, trees } from './trees';
 import { hasLeaves, leavesFor } from './leaves';
 import { graphics } from '../post';
 import { figureOf, type Figure } from '../cast/figures';
@@ -21,6 +22,14 @@ interface Lot {
   part: string;
   at: THREE.Matrix4[];
   tint: number[];
+  /** What it is drawn by, near and far. */
+  drawn?: THREE.InstancedMesh[];
+}
+export interface Handle { lot: Lot; index: number }
+const NONE = new THREE.Matrix4().makeScale(0, 0, 0);
+/** Takes one piece out of the picture. */
+export function hide(h: Handle): void {
+  for (const m of h.lot.drawn ?? []) { m.setMatrixAt(h.index, NONE); m.instanceMatrix.needsUpdate = true; }
 }
 
 /** The kits a place draws from. */
@@ -78,8 +87,8 @@ if (uCaustic > 0.0) { float w = abs(sin(vAt.x * 1.5 + sin(vAt.z * 1.1 + uTime * 
 
 const CELL = 26;
 export interface Lod {
-  near: THREE.Mesh;
-  far: THREE.Mesh;
+  near: THREE.Object3D;
+  far: THREE.Object3D;
   x: number;
   z: number;
   r: number;
@@ -100,24 +109,27 @@ export class Scenery {
     return !!figureOf(`kit_${kit}`)?.parts.has(part);
   }
 
-  add(kit: string, part: string, at: THREE.Matrix4, tint = 0xffffff): void {
+  /** Returns a handle for taking the piece away again (see hide). */
+  add(kit: string, part: string, at: THREE.Matrix4, tint = 0xffffff): Handle | null {
     const fig = figureOf(`kit_${kit}`);
-    if (!fig?.parts.has(part)) return;
+    if (!fig?.parts.has(part)) return null;
     const key = `${kit}|${part}|${Math.floor(at.elements[12]! / CELL)}|${Math.floor(at.elements[14]! / CELL)}`;
     let lot = this.lots.get(key);
     if (!lot) this.lots.set(key, (lot = { fig, part, at: [], tint: [] }));
     lot.at.push(at);
     lot.tint.push(tint);
+    return { lot, index: lot.at.length - 1 };
   }
 
   /** A piece from the tables, standing on the ground, with its lamp and flames. */
-  prop(k: Kit, p: Prop, x: number, y: number, z: number, yaw: number, size = 1, flame = 0xffc060): void {
+  prop(k: Kit, p: Prop, x: number, y: number, z: number, yaw: number, size = 1, flame = 0xffc060): Handle | null {
     const [kit, part, own, lamp, power] = p;
     const s = own * size;
-    this.add(kit, part, put(x, y, z, yaw, s));
+    const handle = this.add(kit, part, put(x, y, z, yaw, s));
     if (lamp !== undefined) k.lamp(x, y + 1.3 * s, z, lamp, (power ?? 1) * Math.min(1.3, 0.6 + size * 0.4), 8 + 7 * (power ?? 1));
     if (part === 'fat' || part === 'fyrfat') k.flame(x, y + (part === 'fat' ? 1.45 : 1.3) * s, z, 1.9 * s, flame);
     if (part === 'lysestake') for (let i = 0; i < 5; i++) k.flame(x + Math.cos(i * 1.257 - yaw) * 0.41 * s, y + 1.46 * s, z + Math.sin(i * 1.257 - yaw) * 0.41 * s, 0.4 * s, flame);
+    return handle;
   }
 
   build(light: LightAt): THREE.Group {
@@ -156,10 +168,21 @@ export class Scenery {
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       mesh.name = lot.part;
+      (lot.drawn ??= []).push(mesh);
       group.add(mesh);
       return mesh;
     };
     for (const lot of this.lots.values()) {
+      if (isTree(lot.part)) {
+        const [near, far] = trees(lot.part, lot.at, lot.tint);
+        group.add(near, far);
+        const box = new THREE.Box3();
+        for (const m of lot.at) box.expandByPoint(p.setFromMatrixPosition(m));
+        far.visible = false;
+        box.getCenter(p);
+        lods.push({ near, far, x: p.x, z: p.z, r: box.getSize(s).length() / 2 + 7 });
+        continue;
+      }
       const near = make(lot, lot.fig.parts.get(lot.part)!);
       if (hasLeaves(lot.fig.id, lot.part)) group.add(leavesFor(lot.part, lot.fig.parts.get(lot.part)!, lot.at));
       // Rock and trees have a plain twin for the distance.

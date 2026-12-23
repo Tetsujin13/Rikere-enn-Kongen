@@ -3,7 +3,8 @@
 // simulation reads one and the database stores one as JSON.
 // core/ must never import from game/, ui/ or any backend code.
 
-import type { DecorId, TilesetId } from './dungeon/tilesets';
+import type { PieceId, DecorId, TilesetId } from './dungeon/tilesets';
+import type { FormId } from './dungeon/outline';
 import type { MobId } from './mobs';
 
 export type Rotation = 0 | 90 | 180 | 270;
@@ -132,7 +133,7 @@ export interface CastleLayout {
   /** How it looks (default: the plain dungeon kit). */
   look?: TilesetId;
   /** Rooms and corridors, carved in order. Areas with the same `room` are one room. */
-  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height above its floor in metres (default 5). */ ceiling?: number; /** Height of the floor (the low end of a slope). */ floor?: number; /** Slopes: metres climbed towards `up`, on steps or as a bare hill. */ rise?: number; up?: Side4; steps?: boolean; /** No roof: open sky over it. */ open?: boolean }[];
+  areas: { x: number; y: number; w: number; h: number; room: number; /** Ceiling height above its floor in metres (default 5). */ ceiling?: number; /** Height of the floor (the low end of a slope). */ floor?: number; /** Slopes: metres climbed towards `up`, on steps or as a bare hill. */ rise?: number; up?: Side4; steps?: boolean; /** No roof: open sky over it. */ open?: boolean; /** What it was laid out as, the shape of its outline, and what makes it different from the next one like it. */ kind?: PieceId; form?: FormId; seed?: number; pillars?: boolean }[];
   /** Top-left corner of each 2 × 2 m pillar. */
   pillars?: TilePos[];
   start: TilePos;
@@ -152,6 +153,8 @@ export interface CastleLayout {
     | { kind: 'trap'; type: TrapId; rotation?: Rotation; /** Not drawn until a hero is close. */ hidden?: boolean }
   ))[];
   decor?: { piece: DecorId; tile: TilePos; rotation: Rotation }[];
+  /** People who stand about: nobody walks through them. */
+  folk?: { x: number; y: number }[];
 }
 
 export interface Castle {

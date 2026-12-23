@@ -189,10 +189,11 @@ export function cliffs(s: Scenery, set: TilesetId, r: { x0: number; z0: number; 
   for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n, seed = Math.round((r.x0 + r.x1) * 3 + (r.z0 + r.z1) * 7) + i * 13 + j * 31;
     const h = tall / rows;
-    const back = 0.35 + j * 0.25 + hash(seed, 1) * 0.3;
+    // So far back that the foot of the rock ends where you are stopped.
+    const kind = Math.floor(hash(seed) * 3), back = (set === 'slagg' && kind !== 1 ? 0.4 : 1.2) + j * 0.25 + hash(seed, 1) * 0.25;
     const x = r.x0 + (r.x1 - r.x0) * t - r.nx * back, z = r.z0 + (r.z1 - r.z0) * t - r.nz * back;
     const y = Math.min(foot(Math.max(0.001, t - 0.4 / n)), foot(Math.min(0.999, t + 0.4 / n))) - 0.35 + j * h;
-    s.add(set, `klippe${Math.floor(hash(seed) * 3)}`, put(x, y, z, yaw + (hash(seed, 2) - 0.5) * 0.12, [Math.max(0.45, (w / 4.3) * (1.02 + hash(seed, 3) * 0.12)), (h + 0.9) / 6.9, 0.85 + hash(seed, 4) * 0.3]), tint);
+    s.add(set, `klippe${kind}`, put(x, y, z, yaw + (hash(seed, 2) - 0.5) * 0.12, [Math.max(0.45, (w / 4.3) * (1.02 + hash(seed, 3) * 0.12)), (h + 0.9) / 6.9, 0.85 + hash(seed, 4) * 0.3]), tint);
   }
   // Boulders where two faces meet, so no corner shows its seam.
   if (len > 3) for (const e of [0.02, 0.98]) {

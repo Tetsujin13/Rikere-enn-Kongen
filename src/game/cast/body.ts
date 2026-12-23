@@ -181,10 +181,10 @@ export function createBody(kit: BodyKit): Actor {
   };
   const root = j('root'), pelvis = j('pelvis'), spine = [j('spine_01'), j('spine_02'), j('spine_03')], neck = j('neck_01'), head = j('Head');
   const arm = (s: 'l' | 'r') => {
-    const clav = j(`clavicle_${s}`), up = j(`upperarm_${s}`), low = j(`lowerarm_${s}`), hand = j(`hand_${s}`), mid = j(`middle_01_${s}`), ix = j(`index_01_${s}`), pk = j(`pinky_01_${s}`);
+    const roll = J.get(`ftwist_${s}`) ?? null, clav = j(`clavicle_${s}`), up = j(`upperarm_${s}`), low = j(`lowerarm_${s}`), hand = j(`hand_${s}`), mid = j(`middle_01_${s}`), ix = j(`index_01_${s}`), pk = j(`pinky_01_${s}`);
     // Where the shaft runs through the fist, in the hand's own space.
     const g = new THREE.Vector3(hand.p0.x + (mid.p0.x - hand.p0.x) * 0.95, hand.p0.y - 0.036, (ix.p0.z + pk.p0.z) / 2).sub(hand.p0).applyQuaternion(hand.q0.clone().invert());
-    return { clav, up, low, hand, grip: g, a: up.p0.distanceTo(low.p0), b: low.p0.distanceTo(hand.p0), side: s === 'l' ? 1 : -1, fingers: [...J.values()].filter((x) => new RegExp(`^(index|middle|ring|pinky|thumb)_0[123]_${s}$`).test(x.bone.name)) };
+    return { roll, clav, up, low, hand, grip: g, a: up.p0.distanceTo(low.p0), b: low.p0.distanceTo(hand.p0), side: s === 'l' ? 1 : -1, fingers: [...J.values()].filter((x) => new RegExp(`^(index|middle|ring|pinky|thumb)_0[123]_${s}$`).test(x.bone.name)) };
   };
   const left = arm('l'), right = arm('r');
   const leg = (s: 'l' | 'r') => {
@@ -239,6 +239,7 @@ export function createBody(kit: BodyKit): Actor {
   const edge = new THREE.Vector3(0, -0.6, 0.8), tip = new THREE.Vector3(), tipV = new THREE.Vector3();
   let freeze = 0, lastFacing = 0, bank = 0;
   let guard = 0, wantGuard = false;
+  let aloft = 0, flying = false, airWay = 0, leadLeft = false, dip = 0, dipV = 0;
 
   /** The pose of a move at a moment, into `now`. */
   const sample = (m: NonNullable<typeof act>): void => {
@@ -332,7 +333,20 @@ export function createBody(kit: BodyKit): Actor {
     turnTo(c, Q);
   };
 
-  const holdArm = (A: typeof left, at: THREE.Vector3, rot: THREE.Quaternion, elbow: THREE.Vector3, k: number, curl: number): void => {
+  /** What the forearm can turn: from palm down (0) to palm up. Returns how far over the limit it is. */
+  const over = (A: typeof left, a: number): number => { const s = a * A.side; return s > 0.4 ? (s - 0.4) * A.side : s < -2.5 ? (s + 2.5) * A.side : 0; };
+  const rollOf = (A: typeof left, rot: THREE.Quaternion, f: THREE.Vector3): number => {
+    f.set(0, 1, 0).applyQuaternion(A.low.q);
+    tmp.set(1, 0, 0).applyQuaternion(A.low.q);
+    tm2.set(1, 0, 0).applyQuaternion(rot);
+    tm2.addScaledVector(f, -tm2.dot(f));
+    if (tm2.lengthSq() < 1e-4) return 0;
+    tm2.normalize();
+    return Math.atan2(axis.crossVectors(tmp, tm2).dot(f), tmp.dot(tm2));
+  };
+  const elb = new THREE.Vector3(), reachTo = new THREE.Vector3();
+  /** `shaftAt`: the hand is closed round a shaft with this direction, and may turn on it. `lead`: where its edge wants to go. */
+  const holdArm = (A: typeof left, at: THREE.Vector3, rot: THREE.Quaternion, elbow: THREE.Vector3, k: number, curl: number, shaftAt: THREE.Vector3 | null = null, lead: THREE.Vector3 | null = null): void => {
     // The shoulder follows the hand a little: up when it reaches up, across when it reaches across.
     fk(A.clav);
     fk(A.up);
@@ -347,7 +361,27 @@ export function createBody(kit: BodyKit): Actor {
     fk(A.low);
     fk(A.hand);
     goal.copy(A.grip).applyQuaternion(rot).negate().add(at);
-    limb(A.up, A.low, A.a, A.b, goal, elbow, k);
+    elb.copy(elbow);
+    limb(A.up, A.low, A.a, A.b, goal, elb, 1);
+    for (let turn = 0; turn < 3; turn++) {
+      if (shaftAt) {
+        // The knuckles go on where the forearm points: a fist slides round the shaft, a wrist hardly bends.
+        fk(A.hand);
+        v.subVectors(A.hand.p, A.low.p).normalize();
+        knuck.copy(v).addScaledVector(shaftAt, -v.dot(shaftAt));
+        if (knuck.lengthSq() < 0.03) knuck.copy(rg.subVectors(at, A.up.p));
+        knuck.addScaledVector(shaftAt, -knuck.dot(shaftAt)).normalize();
+        if (lead) { const a = Math.atan2(axis.crossVectors(knuck, lead).dot(shaftAt), knuck.dot(lead)); knuck.applyAxisAngle(shaftAt, clamp(a, -0.5, 0.5)); }
+        fromZY(rot, shaftAt, knuck);
+        goal.copy(A.grip).applyQuaternion(rot).negate().add(at);
+      }
+      // An arm that would have to be wrung lifts or drops its elbow instead.
+      const o = over(A, rollOf(A, rot, v));
+      if (Math.abs(o) > 0.02) { reachTo.subVectors(goal, A.up.p).normalize(); elb.addScaledVector(reachTo, -elb.dot(reachTo)).normalize().applyAxisAngle(reachTo, clamp(o, -0.7, 0.7)); }
+      else if (!shaftAt || turn > 0) break;
+      limb(A.up, A.low, A.a, A.b, goal, elb, 1);
+    }
+    if (k < 1) limb(A.up, A.low, A.a, A.b, goal, elb, k);
     fk(A.hand);
     // Half of the wrist's turn is the forearm's.
     const f = v.set(0, 1, 0).applyQuaternion(A.low.q);
@@ -357,8 +391,10 @@ export function createBody(kit: BodyKit): Actor {
     if (tm2.lengthSq() > 1e-4) {
       tm2.normalize();
       const a = Math.atan2(axis.crossVectors(tmp, tm2).dot(f), tmp.dot(tm2));
-      Q.setFromAxisAngle(f, clamp(a, -2.2, 2.2) * 0.5 * k).multiply(A.low.q);
+      const a1 = clamp(a - over(A, a), -2.7, 2.7);
+      Q.setFromAxisAngle(f, a1 * (A.roll ? 0.22 : 0.5) * k).multiply(A.low.q);
       turnTo(A.low, Q);
+      if (A.roll) { fk(A.roll); Q.setFromAxisAngle(f, a1 * 0.5 * k).multiply(A.low.q); turnTo(A.roll, Q); }
       fk(A.hand);
     }
     if (k < 1) Q.copy(A.hand.q).slerp(rot, k);
@@ -495,14 +531,14 @@ export function createBody(kit: BodyKit): Actor {
       Q.setFromAxisAngle(Y, legYaw);
       clipQ.premultiply(Q);
     }
-    const still = (1 - moveW) * (1 - w);
+    const still = Math.max(1 - moveW, aloft) * (1 - w);
     P.slerp(clipQ, 1 - still);
     hipAt.copy(pelvis.p0);
     hipAt.x += now.hip.x * tall;
     hipAt.y += now.hip.y * tall + Math.sin(time * 1.9) * 0.0035;
     hipAt.z += now.hip.z * tall;
     pelvis.p.lerp(hipAt, still);
-    pelvis.p.y += now.air * (1 - w);
+    pelvis.p.y += (now.air + dip * tall) * (1 - w);
     pelvis.bone.position.copy(tmp.copy(pelvis.p).sub(root.p).applyQuaternion(inv.copy(root.q).invert()));
     turnTo(pelvis, Q.copy(P).multiply(pelvis.q0));
 
@@ -549,6 +585,7 @@ export function createBody(kit: BodyKit): Actor {
         rg.x += beat * 0.05 * pump;
         rg.y += Math.cos(phase * Math.PI * 4) * 0.02 * pump;
       }
+      if (aloft > 0) { rg.y += aloft * 0.1; rg.x -= aloft * 0.08; }
       rg.add(mid);
       // The edge leads: the blade turns into the way it is going.
       tm2.copy(rg).addScaledVector(shaft, 0.8);
@@ -560,24 +597,23 @@ export function createBody(kit: BodyKit): Actor {
       }
       dir.subVectors(rg, right.up.p).normalize();
       knuck.copy(dir).addScaledVector(shaft, -dir.dot(shaft)).normalize();
-      v.copy(edge).addScaledVector(shaft, -edge.dot(shaft));
-      if (v.lengthSq() > 0.02) {
-        v.normalize();
-        // A wrist only bends so far.
-        const a = Math.atan2(axis.crossVectors(knuck, v).dot(shaft), knuck.dot(v));
-        knuck.applyAxisAngle(shaft, clamp(a, -1.35, 1.35) * (kit.style === 'caster' || kit.style === 'ranged' ? 0 : 0.9));
-      }
       fromZY(H, shaft, knuck);
-      holdArm(right, rg, qb.copy(H).clone(), now.er, kA, 1);
+      // The edge leads: the blade turns into the way it is going, as far as a wrist will.
+      const led = leadR.copy(edge).addScaledVector(shaft, -edge.dot(shaft)), hasEdge = led.lengthSq() > 0.02 && kit.style !== 'caster' && kit.style !== 'ranged';
+      if (hasEdge) led.normalize();
+      holdArm(right, gripR.copy(rg), qb.copy(H).clone(), now.er, kA, 1, shaftR.copy(shaft), hasEdge ? led : null);
+      rg.copy(gripR);
 
       // Left: on the shaft, with a weapon of its own, or open.
       goal.copy(now.L).multiplyScalar(reach);
       goal.z -= beat * 0.2 * pump * carry.pump * (1 - now.grip);
       goal.y += Math.abs(beat) * 0.05 * pump;
+      if (aloft > 0) { goal.y += aloft * 0.16; goal.x += aloft * 0.12; }
       goal.add(mid);
       const gp = v.copy(rg).addScaledVector(shaft, now.at);
       const lg = clamp(now.grip, 0, 1);
       const la = goal.clone().lerp(gp, lg);
+      let onShaft: THREE.Vector3 | null = null;
       dir.subVectors(la, left.up.p).normalize();
       if (now.open > 0.5 && lg < 0.5) {
         // Fingers along T, palm facing `palm` (on this side the palm looks along the bone's +x).
@@ -587,8 +623,10 @@ export function createBody(kit: BodyKit): Actor {
       } else {
         const s = tmp.copy(now.T).normalize().lerp(shaft, lg).normalize().clone();
         fromZY(Q, s, dir);
+        // (A shield or a bow stays the way it is held.)
+        if (lg > 0.5 || kit.style === 'dual') onShaft = s;
       }
-      holdArm(left, la, qb.copy(Q).clone(), now.el, kA, now.open > 0.5 && lg < 0.5 ? 0.12 : 1);
+      holdArm(left, la, qb.copy(Q).clone(), now.el, kA, now.open > 0.5 && lg < 0.5 ? 0.12 : 1, onShaft);
     } else {
       for (const A of [left, right]) for (const x of [A.clav, A.up, A.low, A.hand]) fk(x);
     }
@@ -622,6 +660,7 @@ export function createBody(kit: BodyKit): Actor {
       }
     }
   };
+  const leadR = new THREE.Vector3(), gripR = new THREE.Vector3(), shaftR = new THREE.Vector3();
   const nockHome = J.get('nock')?.bone.position.clone() ?? new THREE.Vector3();
   const foot0 = legL.fo.p0.y;
   const legs = (still: number, dt: number): void => {
@@ -641,6 +680,12 @@ export function createBody(kit: BodyKit): Actor {
           L.lift += (clamp(d * 0.55, 0, 0.12) - L.lift) * (1 - Math.exp(-dt * 26));
         }
         goal.set(L.at.x, foot0 + L.lift + now.air * 0.92, L.at.z);
+        if (aloft > 0.01) {
+          // One knee up, the other leg trailing; on the way down they reach for the floor.
+          const lead = (s > 0) === leadLeft, up = clamp(airWay * 0.5 + 0.5, 0, 1);
+          goal.y += aloft * (lead ? 0.2 + 0.26 * up : 0.1 + 0.05 * up) * tall;
+          goal.z += aloft * (lead ? 0.2 : -0.3 - 0.1 * up) * tall;
+        }
         v.set(s * 0.06 + Math.sin(f.z * DEG) * 0.42, 0.05, 1);
         limb(L.th, L.ca, L.a, L.b, goal, v, still);
         fk(L.fo);
@@ -734,6 +779,14 @@ export function createBody(kit: BodyKit): Actor {
     turnLegs(a) {
       wantYaw = a;
     },
+    air(way) {
+      if (way !== null && !flying) leadLeft = Math.sin(phase * Math.PI * 2) > 0;
+      flying = way !== null;
+      if (way !== null) airWay = way;
+    },
+    land(power) {
+      dipV -= 1.1 + power * 2.4;
+    },
     update(dt0) {
       let dt = dt0;
       // A blow that bites stops for a blink.
@@ -754,6 +807,10 @@ export function createBody(kit: BodyKit): Actor {
       if (moveW < 0.004) moveW = 0;
       if (moveW > 0.996) moveW = 1;
       legYaw += (wantYaw - legYaw) * ease(12);
+      aloft += ((flying ? 1 : 0) - aloft) * ease(flying ? 18 : 16);
+      if (!flying && aloft < 0.01) aloft = 0;
+      dipV += (-dip * 190 - dipV * 21) * Math.min(dt, 0.033);
+      dip = clamp(dip + dipV * Math.min(dt, 0.033), -0.2, 0.04);
       fight += (wantFight - fight) * ease(wantFight ? 7 : 2.4);
       guard += ((wantGuard ? 1 : 0) - guard) * ease(18);
       for (const q of ['x', 'y', 'z'] as const) {

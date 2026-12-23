@@ -8,11 +8,14 @@ import { toCastle } from '../core/dungeon/dungeon';
 import { TICK_SECONDS } from '../core/rules';
 import { NO_INPUT } from '../core/sim/input';
 import { RaidSim } from '../core/sim/raidSim';
+import type { SimEvent } from '../core/sim/state';
 import { createFolk, FOLK_IDS, folkFigure, type FolkId } from '../game/cast/cast';
 import { loadFigures } from '../game/cast/figures';
 import { Controls } from '../game/controls';
 import { prepareRaid } from '../game/raidArt';
 import { RaidRenderer } from '../game/renderer';
+import { watchLook } from '../game/look';
+import { takeOwnFace } from '../game/portraits';
 import { sfx } from '../game/sound';
 import type { CampHeroes } from './campRunner';
 
@@ -41,12 +44,13 @@ export class HubRunner {
   private yaw = 0.25;
   private spin = 0;
   private drag: { id: number; x: number } | null = null;
-  private pose = { dist: 5.4, sx: 0, sy: 0 };
+  private pose = { dist: 5.4, up: 1, sx: 0, sy: 0 };
   private fresh = true;
   private tags: Tag[] = [];
   private near: HubPlace | null = null;
   private layer = document.createElement('div');
   private cleanup: (() => void)[] = [];
+  private snap = 0;
 
   constructor(
     private gl: THREE.WebGLRenderer,
@@ -55,9 +59,11 @@ export class HubRunner {
     walking: boolean,
     private onUse: (p: HubPlace) => void,
     onReady: () => void,
+    private onFind: (gold: number) => number = () => 0,
   ) {
     this.walking = walking;
     const castle = toCastle(HUB);
+    castle.layout!.folk = HUB_PLACES.filter((p) => p.id !== 'port').map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 }));
     Promise.all([prepareRaid(castle, [...heroes.mine, ...heroes.party.flat()]), loadFigures(FOLK_IDS.map(folkFigure))]).then(
       () => {
         if (this.stopped) return;
@@ -105,6 +111,7 @@ export class HubRunner {
     for (const place of HUB_PLACES) {
       const el = document.createElement('button');
       el.className = 'folk-tag';
+      el.style.display = 'none';
       el.innerHTML = `<b></b><small></small><i><kbd>F</kbd> <span></span></i>`;
       el.querySelector('b')!.textContent = place.name;
       el.querySelector('span')!.textContent = place.does;
@@ -117,6 +124,18 @@ export class HubRunner {
       }
     }
     this.controls = new Controls(this.canvas, view);
+    watchLook((look) => {
+      for (const lo of sim.hero.loadouts) lo.look = look;
+      view.wear(look);
+      snapshot(700);
+    });
+    // The picture by the name and in the raids shows the face the player made.
+    const snapshot = (wait: number) => {
+      clearTimeout(this.snap);
+      this.snap = window.setTimeout(() => !this.stopped && takeOwnFace(this.gl, sim.hero.classId, sim.loadout.look), wait);
+    };
+    snapshot(400);
+    this.cleanup.push(() => watchLook(null), () => clearTimeout(this.snap));
     this.settle(true);
     let last = performance.now(), acc = 0, time = 0;
     const frame = (now: number) => {
@@ -129,10 +148,9 @@ export class HubRunner {
         acc += dt;
         while (acc >= TICK_SECONDS) {
           acc -= TICK_SECONDS;
-          const mine = { ...this.controls!.sample(sim, acc), attack: false, skill: false, ability: 0, target: 0, potion: false, swap: false };
+          const mine = { ...this.controls!.sample(sim, acc), ...(this.near ? { attack: false } : {}), skill: false, ability: 0, target: 0, potion: false, swap: false };
           view.beforeStep();
-          view.handleEvents(sim.step(sim.heroes.length === 1 ? mine : sim.heroes.map((_, i) => (i === sim.localHero ? mine : NO_INPUT))));
-          this.keepOut();
+          view.handleEvents(this.stepped(sim.step(sim.heroes.length === 1 ? mine : sim.heroes.map((_, i) => (i === sim.localHero ? mine : NO_INPUT)))));
         }
         view.render(acc / TICK_SECONDS, dt, live);
       } else {
@@ -148,17 +166,26 @@ export class HubRunner {
     requestAnimationFrame(frame);
   }
 
-  /** People don't walk through one another. */
-  private keepOut(): void {
-    const h = this.sim!.hero;
-    for (const p of HUB_PLACES) {
-      if (p.id === 'port') continue;
-      const dx = h.x - p.x - 0.5, dy = h.y - p.y - 0.5, d = Math.hypot(dx, dy);
-      if (d < 0.95 && d > 1e-3) {
-        h.x += (dx / d) * (0.95 - d);
-        h.y += (dy / d) * (0.95 - d);
-      }
+  /** What the walk about the castle turned up. */
+  private stepped(events: SimEvent[]): SimEvent[] {
+    sfx.handle(events);
+    for (const e of events) if (e.type === 'smashed') {
+      e.potion = false;
+      e.gold = e.gold > 0 ? this.onFind(e.gold) : 0;
+      if (e.gold > 0) this.say(`+${e.gold} gull`, e.x, e.z + 1, e.y);
     }
+    return events;
+  }
+
+  /** A word that rises and fades. */
+  private say(text: string, x: number, up: number, y: number): void {
+    const s = this.view!.worldToScreen(x, up, y), el = document.createElement('span');
+    el.className = 'floater gold';
+    el.textContent = text;
+    el.style.left = `${s.x}px`;
+    el.style.top = `${s.y}px`;
+    this.layer.append(el);
+    window.setTimeout(() => el.remove(), 1000);
   }
 
   /** Name tags over their heads, a word when you come close, and turning to look at you. */
@@ -195,8 +222,14 @@ export class HubRunner {
       g.look = on ? Math.atan2(h.x - g.x, h.y - g.y) : null;
       if ((p.id === 'smed' || p.id === 'gruvesjef') && !on && time > t.next) {
         t.next = time + (p.id === 'smed' ? 1.15 : 2.8) + Math.random() * 0.5;
-        g.actor.act?.('overhead', { speed: 0.9 });
-        if (p.id === 'smed' && d < 22) sfx.clang(1 - d / 22);
+        const smith = p.id === 'smed';
+        g.actor.act?.(smith ? 'smi' : 'overhead', { speed: 0.9 });
+        // The sound and the sparks come when the hammer lands.
+        window.setTimeout(() => {
+          if (this.stopped) return;
+          if (d < 22) sfx.clang(1 - d / 22);
+          view.strikeSparks(g.x + Math.sin(g.yaw) * (smith ? 0.92 : 1.2), smith ? 0.86 : 0.7, g.y + Math.cos(g.yaw) * (smith ? 0.92 : 1.2));
+        }, smith ? 440 : 380);
       }
     }
   }
@@ -224,6 +257,8 @@ export class HubRunner {
     if (this.walking) {
       h.x = this.was.x;
       h.y = this.was.y;
+      h.z = sim.floorAt(h.x, h.y);
+      h.vz = 0;
       if (this.controls) this.controls.heading = this.was.heading;
       view.rig.yaw = this.was.heading;
       view.rig.still = null;
@@ -236,6 +271,8 @@ export class HubRunner {
       if (!first) this.was = { x: h.x, y: h.y, heading: this.controls?.heading ?? 0 };
       h.x = HUB_STAGE.x;
       h.y = HUB_STAGE.y;
+      h.z = sim.floorAt(h.x, h.y);
+      h.vz = 0;
       this.fresh = true;
       this.yaw = 0.25;
       view.rig.still = (cam, dt) => this.frameHero(cam, dt);
@@ -249,17 +286,21 @@ export class HubRunner {
     const r = document.querySelector('.hero-gap')?.getBoundingClientRect();
     // Two metres of hero fill most of the gap; without one it stands in the middle, further off.
     const seen = r && r.height > 60 && r.width > 60 ? r : null;
+    // The character maker looks the hero in the eye.
+    const close = !!document.querySelector('.hero-gap.closeup'), tall = this.view?.heroTall ?? 1.85, show = close ? 0.62 + tall * 0.05 : tall * 1.16;
     const fill = seen ? Math.min(seen.height * 0.8, seen.width * 1.45) : H * 0.5;
-    const want = { dist: Math.max(3.4, Math.min(11, (2.15 / (fill / H)) / (2 * TAN))), sx: seen ? (seen.left + seen.width / 2) / W - 0.5 : 0, sy: seen ? (seen.top + seen.height / 2) / H - 0.5 : 0 };
+    const want = { dist: Math.max(close ? 1.1 : 2.6, Math.min(11, (show / (fill / H)) / (2 * TAN))), up: close ? tall - 0.17 : tall * 0.55, sx: seen ? (seen.left + seen.width / 2) / W - 0.5 : 0, sy: seen ? (seen.top + seen.height / 2) / H - 0.5 : 0 };
     const k = this.fresh ? 1 : 1 - Math.exp(-dt * 6);
     this.fresh = false;
     this.pose.dist += (want.dist - this.pose.dist) * k;
+    this.pose.up += (want.up - this.pose.up) * k;
     this.pose.sx += (want.sx - this.pose.sx) * k;
     this.pose.sy += (want.sy - this.pose.sy) * k;
     cam.fov = FOV;
     cam.aspect = W / H;
-    cam.position.set(HUB_STAGE.x, 1.45, HUB_STAGE.y + this.pose.dist);
-    cam.lookAt(HUB_STAGE.x, 1.02, HUB_STAGE.y);
+    const floor = this.sim?.hero.z ?? 0;
+    cam.position.set(HUB_STAGE.x, floor + this.pose.up + this.pose.dist * 0.08, HUB_STAGE.y + this.pose.dist);
+    cam.lookAt(HUB_STAGE.x, floor + this.pose.up, HUB_STAGE.y);
     cam.setViewOffset(W, H, -this.pose.sx * W, -this.pose.sy * H, W, H);
   }
 

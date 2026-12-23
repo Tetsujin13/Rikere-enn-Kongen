@@ -8,6 +8,27 @@ import { decode91 } from '../base91';
 import { litFigure, type FigureLight } from './sculpt';
 import type { Build } from './rig';
 
+/** How much of the hair a figure's own headgear hides. */
+export type Cover = 'ingen' | 'hatt' | 'hette';
+/** What the sculptor noted about a face that is made in the game. */
+export interface FaceNote {
+  /** The head against a person's. */
+  size?: number;
+  skin: number;
+  eye?: number;
+  brow?: number;
+  jaw?: number;
+  nose?: number;
+  age?: number;
+  glow?: number;
+  ears?: string;
+  tusks?: number;
+  female?: boolean;
+  hair?: string;
+  hairc?: number;
+  beard?: string;
+  beardc?: number;
+}
 export interface Figure {
   id: string;
   geometry: THREE.BufferGeometry;
@@ -23,6 +44,10 @@ export interface Figure {
   skinned: boolean;
   /** Scenery kits hold many pieces that share one picture. */
   parts: Map<string, THREE.BufferGeometry>;
+  hat: [number, number] | null;
+  keys: Map<string, { max: number; d: Int8Array }>;
+  face: FaceNote | null;
+  cover: Cover;
 }
 interface Head {
   build?: Partial<Build>;
@@ -40,6 +65,12 @@ interface Head {
   skin?: number;
   nrm?: number;
   parts?: [string, number, number, number, number][];
+  /** Triangles of what sits on the head (first, how many). */
+  hat?: [number, number];
+  /** Other shapes of the same body: name, biggest move in metres. */
+  keys?: [string, number][];
+  face?: FaceNote;
+  cover?: Cover;
 }
 
 const ready = new Map<string, Figure>();
@@ -69,7 +100,9 @@ export function loadFigure(id: string): Promise<Figure | null> {
   pending.set(id, p);
   return p;
 }
-export const loadFigures = (ids: Iterable<string>): Promise<unknown> => Promise.all([...new Set(ids)].map(loadFigure));
+/** Things every figure needs before it can be put together (the heads). */
+export const alongside: (() => Promise<unknown>)[] = [];
+export const loadFigures = (ids: Iterable<string>): Promise<unknown> => Promise.all([...[...new Set(ids)].map(loadFigure), ...alongside.map((f) => f())]);
 
 interface Page {
   /** Figures carried by the page itself, as text (see base91.ts). */
@@ -78,7 +111,7 @@ interface Page {
   __REK_FIGS_BESIDE__?: boolean;
 }
 
-async function bytes(id: string): Promise<ArrayBuffer> {
+export async function figureBytes(id: string): Promise<ArrayBuffer> {
   const page = window as unknown as Page;
   if (page.__REK_FIGS_BESIDE__ && !page.__REK_FIGS__?.[id]) {
     await new Promise<void>((done, fail) => {
@@ -112,14 +145,16 @@ async function picture(b: Uint8Array, color: boolean): Promise<THREE.Texture> {
   return t;
 }
 
+export const inflate = async (b: Uint8Array): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+
 async function read(id: string): Promise<Figure> {
-  const all = await bytes(id);
+  const all = await figureBytes(id);
   const n = new DataView(all).getUint32(0, true);
   const h = JSON.parse(new TextDecoder().decode(new Uint8Array(all, 4, n))) as Head;
   let at = 4 + n;
   const take = (len: number) => new Uint8Array(all, (at += len) - len, len);
   const packed = take(h.geo), col = take(h.col), msk = take(h.msk), nrm = h.nrm ? take(h.nrm) : null;
-  const raw = new Uint8Array(await new Response(new Blob([packed as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const raw = await inflate(packed);
   const { nv, nt } = h;
   let o = 0;
   // Each row is stored as differences, low bytes first, then high bytes.
@@ -174,6 +209,13 @@ async function read(id: string): Promise<Figure> {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true));
   }
+  const keys: Figure['keys'] = new Map();
+  for (const [name, max] of h.keys ?? []) {
+    const d = new Int8Array(nv * 3);
+    for (let k = 0; k < 3; k++) { let q = 0; for (let i = 0; i < nv; i++) d[i * 3 + k] = q = ((q + s8[o + k * nv + i]!) << 24) >> 24; }
+    o += nv * 3;
+    keys.set(name, { max, d });
+  }
   const idx = nv > 65535 ? new Uint32Array(nt * 3) : new Uint16Array(nt * 3);
   let v = 0;
   for (let i = 0; i < nt * 3; i++) {
@@ -197,19 +239,21 @@ async function read(id: string): Promise<Figure> {
   g.computeBoundingSphere();
   g.userData.shared = true;
   const [map, mask, relief] = await Promise.all([picture(col, true), picture(msk, false), nrm ? picture(nrm, false) : null]);
-  return { id, geometry: g, map, mask, relief, build: h.build ?? {}, size: h.size ?? 1, style: h.style ?? 'unarmed', stoop: h.stoop ?? 0, top: h.top ?? 1.8, skinned: !!h.skin, parts };
+  return { id, geometry: g, map, mask, relief, build: h.build ?? {}, size: h.size ?? 1, style: h.style ?? 'unarmed', stoop: h.stoop ?? 0, top: h.top ?? 1.8, skinned: !!h.skin, parts, hat: h.hat ?? null, keys, face: h.face ?? null, cover: h.cover ?? 'ingen' };
 }
 
 /** Painted colour, with metal and light where the mask says so. */
-export function figurePaint(f: Figure, light: FigureLight): THREE.MeshStandardMaterial {
+export function figurePaint(f: Pick<Figure, 'map' | 'mask' | 'relief'>, light: FigureLight, skin?: THREE.Color): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map: f.map, roughness: 0.86, metalness: 0 });
   m.userData.baseEmissive = 0x000000;
   m.userData.baseEmissiveIntensity = 1;
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uMask = { value: f.mask };
+    if (skin) shader.uniforms.uSkin = { value: skin };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uMask;')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uMask;${skin ? '\nuniform vec3 uSkin;' : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nvec3 mk = texture2D(uMask, vMapUv).rgb;\nroughnessFactor = mix(roughnessFactor, 0.42, mk.r);')
+      .replace('#include <map_fragment>', skin ? '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), uSkin, smoothstep(0.35, 0.65, texture2D(uMask, vMapUv).b));' : '#include <map_fragment>')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mk.r * 0.35;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * smoothstep(0.25, 0.9, mk.g) * 1.7;');
   };
@@ -238,7 +282,7 @@ vec3 leaning(vec3 N, vec3 eye, vec2 uv, vec2 lean, float side) {
 }`);
     };
   }
-  m.customProgramCacheKey = () => (f.relief ? 'figr' : 'fig');
+  m.customProgramCacheKey = () => `${f.relief ? 'figr' : 'fig'}${skin ? 's' : ''}`;
   litFigure(m, light);
   return m;
 }

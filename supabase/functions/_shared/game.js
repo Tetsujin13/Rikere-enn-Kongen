@@ -459,157 +459,4084 @@ function railingTiles(layout, width, height) {
 	}
 	return out;
 }
-// src/core/dungeon/tilesets.ts
-var PIECES = {
-	gang: {
-		name: "Gang",
-		w: 8,
-		h: 16,
-		ceiling: 6
+// src/core/dungeon/dressing.ts
+var f = (part, size = 1, lamp, power) => [
+	"felles",
+	part,
+	size,
+	lamp,
+	power
+];
+var DRESS = {
+	solkloster: {
+		tre: [[
+			"skog",
+			"host",
+			.8
+		]],
+		busk: [[
+			"skog",
+			"busk",
+			.8
+		]],
+		stein: [[
+			"solkloster",
+			"ruin",
+			.8
+		]],
+		ruin: [[
+			"solkloster",
+			"ruin",
+			1.1
+		]],
+		statue: [[
+			"solkloster",
+			"statue",
+			1
+		]],
+		merke: [[
+			"solkloster",
+			"klokke",
+			1
+		]],
+		merke2: [[
+			"solkloster",
+			"pult",
+			1
+		]],
+		lykt: [[
+			"solkloster",
+			"lysestake",
+			1,
+			0xffc48a,
+			.9
+		]]
 	},
-	forrom: {
-		name: "Forrom",
-		w: 16,
-		h: 14,
-		ceiling: 7
+	gruve: {
+		tre: [[
+			"gruve",
+			"dryppstein",
+			1.2
+		]],
+		busk: [[
+			"gruve",
+			"stein0",
+			.5
+		]],
+		stein: [[
+			"gruve",
+			"stein0",
+			1
+		], [
+			"gruve",
+			"stein1",
+			1
+		]],
+		ruin: [[
+			"gruve",
+			"stein1",
+			1.4
+		]],
+		statue: [[
+			"gruve",
+			"statue",
+			1
+		]],
+		merke: [[
+			"gruve",
+			"vogn",
+			1,
+			4633855,
+			.6
+		]],
+		merke2: [[
+			"gruve",
+			"hakke",
+			1,
+			0xffa860,
+			.8
+		]],
+		lykt: [[
+			"gruve",
+			"hakke",
+			1,
+			0xffa860,
+			.9
+		]]
 	},
-	kammer: {
-		name: "Kammer",
-		w: 26,
-		h: 26,
-		ceiling: 9
+	krypt: {
+		tre: [[
+			"krypt",
+			"skallepilar",
+			1,
+			5234848,
+			.9
+		]],
+		busk: [f("hodeskaller", .8)],
+		stein: [[
+			"krypt",
+			"gravstein",
+			1
+		]],
+		ruin: [[
+			"krypt",
+			"gravstein",
+			1.2
+		]],
+		statue: [[
+			"krypt",
+			"statue",
+			1,
+			5234848,
+			.8
+		]],
+		merke: [[
+			"krypt",
+			"gargoyle",
+			1
+		]],
+		merke2: [[
+			"krypt",
+			"skallepilar",
+			1,
+			5234848,
+			.9
+		]],
+		lykt: [[
+			"krypt",
+			"skallepilar",
+			.8,
+			5234848,
+			.9
+		]],
+		kiste: [[
+			"krypt",
+			"gravkiste",
+			1
+		]],
+		krukke: [[
+			"krypt",
+			"urne",
+			.8
+		]]
 	},
-	trapp: {
-		name: "Trapp",
-		w: 8,
-		h: 12,
-		ceiling: 7,
-		rise: 5,
-		steps: true
+	grotte: {
+		tre: [[
+			"grotte",
+			"storsopp",
+			1,
+			4239615,
+			.9
+		]],
+		busk: [[
+			"grotte",
+			"bregne",
+			1
+		], [
+			"grotte",
+			"sopper",
+			.7,
+			0xb070ff,
+			.4
+		]],
+		stein: [[
+			"grotte",
+			"stein0",
+			1
+		], [
+			"grotte",
+			"stein1",
+			1
+		]],
+		ruin: [[
+			"grotte",
+			"dryppstein",
+			1.1
+		]],
+		statue: [[
+			"grotte",
+			"statue",
+			1,
+			3856592,
+			.8
+		]],
+		merke: [[
+			"grotte",
+			"storsopp",
+			1.3,
+			4239615,
+			1
+		]],
+		merke2: [[
+			"grotte",
+			"rot",
+			1.3
+		]],
+		lykt: [[
+			"grotte",
+			"sopper",
+			1,
+			0xff8ad8,
+			1
+		]],
+		krystall: [[
+			"grotte",
+			"krystall",
+			1,
+			3866592,
+			1
+		]]
 	},
-	bakke: {
-		name: "Bakke",
-		w: 12,
-		h: 20,
-		ceiling: 8,
-		rise: 5
+	skog: {
+		tre: [
+			[
+				"skog",
+				"eik",
+				1
+			],
+			[
+				"skog",
+				"host",
+				1
+			],
+			[
+				"skog",
+				"gran",
+				1.1
+			]
+		],
+		busk: [
+			[
+				"skog",
+				"busk",
+				1
+			],
+			[
+				"skog",
+				"hostbusk",
+				1
+			],
+			[
+				"skog",
+				"bregne",
+				1.1
+			]
+		],
+		stein: [[
+			"skog",
+			"stein0",
+			1
+		], [
+			"skog",
+			"stein1",
+			1
+		]],
+		ruin: [[
+			"skog",
+			"ruin",
+			1
+		]],
+		statue: [[
+			"skog",
+			"statue",
+			1
+		]],
+		merke: [[
+			"skog",
+			"runestein",
+			1.1,
+			0x9affc0,
+			.7
+		]],
+		merke2: [[
+			"skog",
+			"stubbe",
+			1.1
+		]],
+		lykt: [[
+			"skog",
+			"lyktestolpe",
+			1,
+			0xffc070,
+			1.1
+		]],
+		krukke: [[
+			"skog",
+			"stokk",
+			.9
+		]]
 	},
-	soylesal: {
-		name: "Søylesal",
-		w: 40,
-		h: 46,
-		ceiling: 13,
-		pillars: true
+	pyramide: {
+		tre: [[
+			"pyramide",
+			"palme",
+			1
+		]],
+		busk: [[
+			"pyramide",
+			"sandhaug",
+			.8
+		]],
+		stein: [[
+			"pyramide",
+			"blokker",
+			.8
+		]],
+		ruin: [[
+			"pyramide",
+			"blokker",
+			1.1
+		]],
+		statue: [[
+			"pyramide",
+			"statue",
+			1.1,
+			0xffb468,
+			.4
+		]],
+		merke: [[
+			"pyramide",
+			"obelisk",
+			1,
+			4251864,
+			.5
+		]],
+		merke2: [[
+			"pyramide",
+			"sarkofag",
+			1.1
+		]],
+		fakkel: [[
+			"pyramide",
+			"fat",
+			1.1,
+			0xffb468,
+			.9
+		]],
+		lykt: [[
+			"pyramide",
+			"fat",
+			.8,
+			0xffb468,
+			.5
+		]],
+		kiste: [[
+			"pyramide",
+			"sarkofag",
+			1
+		]],
+		krukke: [[
+			"pyramide",
+			"krukke",
+			1
+		]]
 	},
-	storsal: {
-		name: "Storsal",
-		w: 46,
-		h: 66,
-		ceiling: 15,
-		pillars: true
+	hav: {
+		tre: [[
+			"hav",
+			"tang",
+			1.5
+		]],
+		busk: [
+			[
+				"hav",
+				"korall1",
+				1
+			],
+			[
+				"hav",
+				"korall0",
+				.8
+			],
+			[
+				"hav",
+				"tang",
+				.7
+			]
+		],
+		stein: [[
+			"hav",
+			"stein0",
+			1
+		], [
+			"hav",
+			"stein1",
+			1
+		]],
+		ruin: [[
+			"hav",
+			"ribbein",
+			1
+		]],
+		statue: [[
+			"hav",
+			"statue",
+			1.1
+		]],
+		merke: [[
+			"hav",
+			"anker",
+			1
+		]],
+		merke2: [[
+			"hav",
+			"ribbein",
+			1.2
+		]],
+		fakkel: [[
+			"hav",
+			"musling",
+			1.3,
+			6998236,
+			.8
+		]],
+		lykt: [[
+			"hav",
+			"musling",
+			1,
+			6998236,
+			.55
+		]],
+		krukke: [[
+			"hav",
+			"amfora",
+			1
+		]],
+		krystall: [[
+			"hav",
+			"korall0",
+			1.2
+		]]
 	},
-	bossrom: {
-		name: "Bossrom",
-		w: 48,
-		h: 48,
-		ceiling: 16
+	isen: {
+		tre: [[
+			"isen",
+			"snogran",
+			1.1
+		]],
+		busk: [[
+			"isen",
+			"snohaug",
+			1
+		]],
+		stein: [[
+			"isen",
+			"stein0",
+			1
+		], [
+			"isen",
+			"stein1",
+			1
+		]],
+		ruin: [[
+			"isen",
+			"istapp",
+			.9
+		]],
+		statue: [[
+			"isen",
+			"statue",
+			1.1,
+			8046847,
+			.5
+		]],
+		merke: [[
+			"isen",
+			"runestein",
+			1.1,
+			0x9af0ff,
+			.7
+		]],
+		merke2: [[
+			"isen",
+			"istapp",
+			1.2
+		]],
+		lykt: [[
+			"isen",
+			"iskrystall",
+			.8,
+			8046847,
+			.5
+		]],
+		krystall: [[
+			"isen",
+			"iskrystall",
+			1.1,
+			0x9a8aff,
+			.55
+		]]
 	},
-	skattkammer: {
-		name: "Skattkammer",
-		w: 16,
-		h: 10,
-		ceiling: 7
+	slagg: {
+		tre: [[
+			"slagg",
+			"pigg",
+			1.2
+		]],
+		busk: [[
+			"slagg",
+			"stein0",
+			.5
+		]],
+		stein: [[
+			"slagg",
+			"stein0",
+			1,
+			0xff6a20,
+			.4
+		], [
+			"slagg",
+			"stein1",
+			1,
+			0xff6a20,
+			.4
+		]],
+		ruin: [[
+			"slagg",
+			"pigg",
+			.9
+		]],
+		statue: [[
+			"slagg",
+			"statue",
+			1.1
+		]],
+		merke: [[
+			"slagg",
+			"ovn",
+			1,
+			0xff8a40,
+			1.5
+		]],
+		merke2: [[
+			"slagg",
+			"ambolt",
+			1.1,
+			0xff8a40,
+			.4
+		]],
+		lykt: [[
+			"slagg",
+			"digel",
+			.9,
+			0xff8a40,
+			1.1
+		]],
+		krukke: [[
+			"slagg",
+			"barrer",
+			1
+		]],
+		vaapen: [f("vaapen")]
 	}
 };
-Object.keys(PIECES);
-/** Decoration the builder can place; each set has its own version. `solid` things block the way. */
-var DECOR = {
-	tre: {
-		name: "Tre",
-		solid: true
-	},
-	busk: {
-		name: "Busk",
-		solid: false
-	},
-	stein: {
-		name: "Stein",
-		solid: true
-	},
-	ruin: {
-		name: "Ruin",
-		solid: true
-	},
-	statue: {
-		name: "Statue",
-		solid: true
-	},
-	merke: {
-		name: "Kjennemerke",
-		solid: true
-	},
-	merke2: {
-		name: "Kjennemerke 2",
-		solid: true
-	},
-	fakkel: {
-		name: "Bål",
-		solid: true
-	},
-	lykt: {
-		name: "Lys",
-		solid: true
-	},
-	krystall: {
-		name: "Krystall",
-		solid: true
-	},
-	kasser: {
-		name: "Kasser",
-		solid: true
-	},
-	toenner: {
-		name: "Tønner",
-		solid: true
-	},
-	krukke: {
-		name: "Krukker",
-		solid: true
-	},
-	vaapen: {
-		name: "Våpenstativ",
-		solid: true
-	},
-	benk: {
-		name: "Benk",
-		solid: true
-	},
-	bord: {
-		name: "Bord",
-		solid: true
-	},
-	kiste: {
-		name: "Grav",
-		solid: true
-	},
-	bein: {
-		name: "Knokler",
-		solid: false
-	},
-	teppe: {
-		name: "Teppe",
-		solid: false
-	},
-	bod: {
-		name: "Markedsbod",
-		solid: true
-	},
-	esse: {
-		name: "Esse og ambolt",
-		solid: true
-	}
+var COMMON = {
+	krystall: [[
+		"gruve",
+		"krystall",
+		1,
+		4633855,
+		.9
+	]],
+	kiste: [[
+		"krypt",
+		"gravkiste",
+		1
+	]],
+	krukke: [f("krukke")],
+	vaapen: [f("vaapen")],
+	benk: [f("benk")],
+	bord: [f("bord", 1, 0xffc070, .4)],
+	bein: [f("bein")]
 };
-Object.keys(DECOR);
+/** What gathers along the walls: weight, then the piece. */
+var EDGES = {
+	solkloster: [
+		[3, [
+			"solkloster",
+			"lysestake",
+			.8,
+			0xffc48a,
+			.5
+		]],
+		[2, f("krukke", .9)],
+		[2, f("kasse", .7)],
+		[1, f("toenne", .9)],
+		[1, [
+			"solkloster",
+			"ruin",
+			.5
+		]]
+	],
+	gruve: [
+		[4, [
+			"gruve",
+			"stein0",
+			.55
+		]],
+		[4, [
+			"gruve",
+			"stein1",
+			.5
+		]],
+		[2, [
+			"gruve",
+			"krystall",
+			.5,
+			4633855,
+			.5
+		]],
+		[2, [
+			"gruve",
+			"dryppstein",
+			.45
+		]],
+		[2, f("kasse", .8)],
+		[2, f("toenne")],
+		[1, [
+			"gruve",
+			"hakke",
+			.8,
+			0xffa860,
+			.5
+		]]
+	],
+	krypt: [
+		[3, f("hodeskaller", .8)],
+		[3, f("bein")],
+		[2, [
+			"krypt",
+			"urne",
+			.8
+		]],
+		[2, [
+			"krypt",
+			"gravstein",
+			.8
+		]]
+	],
+	grotte: [
+		[4, [
+			"grotte",
+			"stein0",
+			.5
+		]],
+		[4, [
+			"grotte",
+			"sopper",
+			.6,
+			0xff8ad8,
+			.5
+		]],
+		[4, [
+			"grotte",
+			"bregne",
+			.8
+		]],
+		[3, [
+			"grotte",
+			"dryppstein",
+			.5
+		]],
+		[2, [
+			"grotte",
+			"krystall",
+			.5,
+			3866592,
+			.5
+		]],
+		[1, [
+			"grotte",
+			"storsopp",
+			.45,
+			4239615,
+			.4
+		]]
+	],
+	skog: [
+		[4, [
+			"skog",
+			"busk",
+			.8
+		]],
+		[4, [
+			"skog",
+			"bregne",
+			.9
+		]],
+		[3, [
+			"skog",
+			"hostbusk",
+			.7
+		]],
+		[3, [
+			"skog",
+			"stein0",
+			.6
+		]],
+		[2, [
+			"skog",
+			"stein1",
+			.6
+		]],
+		[1, [
+			"skog",
+			"stubbe",
+			.7
+		]],
+		[1, [
+			"skog",
+			"stokk",
+			.7
+		]]
+	],
+	pyramide: [
+		[5, [
+			"pyramide",
+			"sandhaug",
+			.8
+		]],
+		[3, [
+			"pyramide",
+			"krukke",
+			.8
+		]],
+		[2, [
+			"pyramide",
+			"blokker",
+			.55
+		]],
+		[2, [
+			"pyramide",
+			"fat",
+			.8,
+			0xffb468,
+			.7
+		]]
+	],
+	hav: [
+		[4, [
+			"hav",
+			"tang",
+			.8
+		]],
+		[4, [
+			"hav",
+			"korall1",
+			.8
+		]],
+		[4, [
+			"hav",
+			"korall0",
+			.7
+		]],
+		[2, [
+			"hav",
+			"amfora",
+			.9
+		]],
+		[2, [
+			"hav",
+			"stein0",
+			.6
+		]],
+		[1, [
+			"hav",
+			"musling",
+			.8,
+			6998236,
+			.35
+		]]
+	],
+	isen: [
+		[5, [
+			"isen",
+			"snohaug",
+			.8
+		]],
+		[3, [
+			"isen",
+			"stein1",
+			.6
+		]],
+		[3, [
+			"isen",
+			"istapp",
+			.45
+		]],
+		[2, [
+			"isen",
+			"iskrystall",
+			.5,
+			8046847,
+			.45
+		]]
+	],
+	slagg: [
+		[4, [
+			"slagg",
+			"stein0",
+			.5,
+			0xff6a20,
+			.3
+		]],
+		[3, [
+			"slagg",
+			"pigg",
+			.5
+		]],
+		[2, [
+			"slagg",
+			"barrer",
+			.8
+		]],
+		[1, [
+			"slagg",
+			"digel",
+			.7,
+			0xff8a40,
+			.7
+		]],
+		[1, f("toenne")]
+	]
+};
+/** What a piece of decoration is made of. (Carpets and the frame of a stall are drawn by hand: see SOLID_DECOR.) */
+function partsOf(set, piece, seed) {
+	const at = (p, dx, dy, dz, yaw, size) => ({
+		p,
+		dx,
+		dy,
+		dz,
+		yaw,
+		size
+	});
+	switch (piece) {
+		case "kasser": return [
+			at(f("kasse"), -.3, 0, .05, .12, .95),
+			at(f("kasse"), .62, 0, .12, -.3, .66),
+			at(f("kasse"), -.24, .93, .02, .5, .6)
+		];
+		case "toenner": return [
+			at(f("toenne"), -.45, 0, 0, 0, .95),
+			at(f("toenne"), .5, 0, .18, 1, .88),
+			at(f("toenne"), .05, 0, -.75, 2, 1)
+		];
+		case "teppe": return [];
+		case "bod": return [at(f("kasse"), -1.1, 0, -.5, .2, .7), at(f("toenne"), 1.2, 0, -.5, .2, .75)];
+		case "esse": return [
+			at([
+				"slagg",
+				"ovn",
+				1
+			], 0, 0, 0, 0, .95),
+			at([
+				"slagg",
+				"ambolt",
+				1
+			], 2.7, 0, 2.7, .1, .78),
+			at(f("toenne"), -1.9, 0, .7, .4, .8)
+		];
+	}
+	const list = DRESS[set][piece] ?? COMMON[piece] ?? (piece === "fakkel" ? [f("fyrfat", 1.05)] : null);
+	if (!list) return [];
+	const p = list[seed % list.length];
+	if (piece === "krukke" && p[1] !== "stokk" && p[1] !== "barrer") return [
+		at(p, -.35, 0, .1, 0, 1),
+		at(p, .45, 0, -.05, 1.3, .8),
+		at(p, .1, 0, .62, 2.4, .62)
+	];
+	return [at(p, 0, 0, 0, 0, 1)];
+}
+/** Boxes of what is built from boards rather than sculpted: x, z, half width, half depth, from, to. */
+var SOLID_DECOR = { bod: [
+	[
+		0,
+		.78,
+		1.75,
+		.45,
+		0,
+		1.02
+	],
+	[
+		-1.7,
+		-.9,
+		.09,
+		.09,
+		0,
+		2.9
+	],
+	[
+		1.7,
+		-.9,
+		.09,
+		.09,
+		0,
+		2.9
+	],
+	[
+		0,
+		.1,
+		2,
+		1.3,
+		2.35,
+		2.68
+	]
+] };
+/** Plants and drifts you walk straight through. */
+var SOFT = /* @__PURE__ */ new Set([
+	"busk",
+	"hostbusk",
+	"bregne",
+	"tang",
+	"sandhaug",
+	"snohaug",
+	"rot"
+]);
+/** Wood and clay: one blow and it is in pieces. */
+var BRITTLE = /* @__PURE__ */ new Set([
+	"kasse",
+	"toenne",
+	"krukke",
+	"urne",
+	"amfora"
+]);
+// src/core/dungeon/outline.ts
+/** Grown, not built. */
+var NATURAL = /* @__PURE__ */ new Set([
+	"gruve",
+	"grotte",
+	"skog",
+	"isen",
+	"slagg"
+]);
+/** A number 0–1 that only depends on the whole numbers given. */
+function dice(a, b = 0, c = 0) {
+	let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 0x4bf19f61) | 0;
+	h = Math.imul(h ^ h >>> 13, 0x41c64e6d);
+	h = Math.imul(h ^ h >>> 16, 0x85ebca77);
+	return ((h ^ h >>> 15) >>> 0) / 4294967296;
+}
+/** Soft noise, 0–1. */
+function noise(x, y, seed) {
+	const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+	const a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+	const p = dice(i, j, seed), q = dice(i + 1, j, seed), r = dice(i, j + 1, seed), s = dice(i + 1, j + 1, seed);
+	return (p + (q - p) * a) * (1 - b) + (r + (s - r) * a) * b;
+}
+var PI = 3.141592653589793;
+/** Sine without the engine's own (which may differ in the last digit). */
+function sine(a) {
+	let x = a - 2 * PI * Math.floor((a + PI) / (2 * PI));
+	if (x > PI / 2) x = PI - x;
+	if (x < -1.5707963267948966) x = -3.141592653589793 - x;
+	const q = x * x;
+	return x * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72 * (1 - q / 110)))));
+}
+var cosine = (a) => sine(a + PI / 2);
+var flip = {
+	N: "S",
+	S: "N",
+	E: "W",
+	W: "E"
+};
+var passage = (a) => !!a.rise || a.kind === "gang";
+/** Where rooms open into each other: once per pair and side. */
+function portalsOf(areas) {
+	const out = [];
+	for (let i = 0; i < areas.length; i++) for (let j = i + 1; j < areas.length; j++) {
+		const a = areas[i], b = areas[j];
+		const x0 = Math.max(a.x, b.x), x1 = Math.min(a.x + a.w, b.x + b.w), y0 = Math.max(a.y, b.y), y1 = Math.min(a.y + a.h, b.y + b.h);
+		let side = null;
+		if (x1 - x0 >= 2.5) side = a.y + a.h === b.y ? "S" : b.y + b.h === a.y ? "N" : null;
+		if (!side && y1 - y0 >= 2.5) side = a.x + a.w === b.x ? "E" : b.x + b.w === a.x ? "W" : null;
+		if (!side) continue;
+		const flat = side === "N" || side === "S";
+		const shut = (r, s) => !!r.rise && s !== r.up && s !== flip[r.up ?? "N"];
+		if (shut(a, side) || shut(b, flip[side])) continue;
+		let lo = flat ? x0 : y0, hi = flat ? x1 : y1;
+		const seed = (a.seed ?? i) * 31 + (b.seed ?? j) * 17;
+		const built = a.steps && !!a.rise || b.steps && !!b.rise;
+		const most = built ? 99 : passage(a) || passage(b) ? 6.2 + dice(seed, 1) * 1.6 : 11;
+		const len = hi - lo, want = Math.min(built ? len : Math.max(3, len - 1), most);
+		const slack = len - want, at = lo + slack * (.5 + (dice(seed, 2) - .5) * .85);
+		lo = Math.round(at * 4) / 4;
+		hi = Math.round((at + want) * 4) / 4;
+		const line = side === "S" ? b.y : side === "N" ? a.y : side === "E" ? b.x : a.x;
+		out.push(flat ? {
+			a: i,
+			b: j,
+			side,
+			x0: lo,
+			y0: line,
+			x1: hi,
+			y1: line
+		} : {
+			a: i,
+			b: j,
+			side,
+			x0: line,
+			y0: lo,
+			x1: line,
+			y1: hi
+		});
+	}
+	return out;
+}
+/** Value of a chain at t (from the left, or the right, where it jumps). */
+function evalAt(c, t, after) {
+	let i = 0;
+	while (i < c.length - 1 && (after ? c[i + 1][0] <= t : c[i + 1][0] < t)) i++;
+	const p = c[i], q = c[Math.min(c.length - 1, i + 1)];
+	if (q[0] - p[0] < 1e-6) return q[1];
+	const k = Math.max(0, Math.min(1, (t - p[0]) / (q[0] - p[0])));
+	return p[1] + (q[1] - p[1]) * k;
+}
+/** Widens the room between t = a and b so that the wall is no further in than v. */
+function open(c, a, b, v, flank, L) {
+	const out = [];
+	const a0 = Math.max(0, a - flank), b0 = Math.min(L, b + flank);
+	for (const p of c) if (p[0] < a0 - 1e-6) out.push(p);
+	if (a > 1e-6) out.push([a0, evalAt(c, a0, false)]);
+	out.push([a, Math.min(v, evalAt(c, a, true))]);
+	for (const p of c) if (p[0] > a + 1e-6 && p[0] < b - 1e-6 && p[1] < v) out.push(p);
+	out.push([b, Math.min(v, evalAt(c, b, false))]);
+	if (b < L - 1e-6) out.push([b0, evalAt(c, b0, true)]);
+	for (const p of c) if (p[0] > b0 + 1e-6) out.push(p);
+	return out;
+}
+/** Which form a room gets when nobody chose one. */
+function formOf(a, natural) {
+	if (a.form && a.form !== "auto") return a.form;
+	if (a.rise && a.steps) return "rekt";
+	const r = dice(a.seed ?? a.x * 7 + a.y * 13, 5), long = Math.max(a.w, a.h), short = Math.min(a.w, a.h);
+	if (passage(a)) return natural ? "sving" : long > 13 && short >= 7 && r < .4 ? "rotunde" : r < .75 ? "knekk" : "nisjer";
+	if (natural) return short < 15 ? "hule" : [
+		"bukter",
+		"hule",
+		"kloeft",
+		"bukter"
+	][Math.floor(r * 4)];
+	if (a.pillars) return [
+		"kors",
+		"aatte",
+		"apsis",
+		"nisjer"
+	][Math.floor(r * 4)];
+	if (short < 14) return [
+		"aatte",
+		"apsis",
+		"rund",
+		"spiss"
+	][Math.floor(r * 4)];
+	return long / short > 1.5 ? [
+		"timeglass",
+		"spiss",
+		"apsis",
+		"nisjer",
+		"vinkel"
+	][Math.floor(r * 5)] : [
+		"rund",
+		"kors",
+		"aatte",
+		"timeglass",
+		"vinkel",
+		"apsis"
+	][Math.floor(r * 6)];
+}
+/** Walls of a form as insets from the two long sides: t along the room, then how far in. */
+function sides(form, L, B, seed, mouths) {
+	const same = (c) => [c, c.map((p) => [...p])];
+	const m = Math.min(L, B);
+	switch (form) {
+		case "aatte":
+		case "spiss": {
+			const c = m * (form === "aatte" ? .28 : .24), d = form === "aatte" ? c : Math.min(L * .3, c * 1.7);
+			return same([
+				[0, c],
+				[d, 0],
+				[L - d, 0],
+				[L, c]
+			]);
+		}
+		case "rund": {
+			const c = [], n = m > 20 ? 10 : 8;
+			for (let i = 0; i <= n; i++) {
+				const a = (i + .5) / (n + 1) * PI;
+				c.push([L / 2 * (1 - cosine(a) / cosine(PI / 2 / (n + 1))), B / 2 * (1 - sine(a))]);
+			}
+			return same(c);
+		}
+		case "kors": {
+			const a = L * .27, d = B * .22;
+			return same([
+				[0, d],
+				[a, d],
+				[a, 0],
+				[L - a, 0],
+				[L - a, d],
+				[L, d]
+			]);
+		}
+		case "timeglass": {
+			const d = B * .2;
+			return same([
+				[0, 0],
+				[L * .3, 0],
+				[L * .42, d],
+				[L * .58, d],
+				[L * .7, 0],
+				[L, 0]
+			]);
+		}
+		case "apsis": {
+			const r = Math.min(B / 2, L * .45), turn = dice(seed, 8) < .5, c = [[0, 0]];
+			for (let i = 0; i <= 4; i++) {
+				const a = i / 4.6 * (PI / 2);
+				c.push([L - r + r * sine(a) / sine(4 / 4.6 * (PI / 2)), B / 2 * (1 - cosine(a))]);
+			}
+			return same(turn ? c.map(([t, s]) => [L - t, s]).reverse() : c);
+		}
+		case "nisjer": {
+			const d = Math.min(1.7, B * .16), n = Math.max(1, Math.floor(L / 8.5)), c = [[0, d]];
+			for (let i = 0; i < n; i++) {
+				const t = (i + .5) * L / n, w = Math.min(2.2, L / n / 4);
+				c.push([t - w, d], [t - w, 0], [t + w, 0], [t + w, d]);
+			}
+			c.push([L, d]);
+			return same(c);
+		}
+		case "vinkel": {
+			const a = L * .46, d = B * .42, cut = [
+				[0, d],
+				[a - 2, d],
+				[a + 1, 0],
+				[L, 0]
+			], full = [[0, 0], [L, 0]];
+			const back = dice(seed, 9) < .5 ? cut : cut.map(([t, s]) => [L - t, s]).reverse();
+			return dice(seed, 10) < .5 ? [back, full] : [full, back];
+		}
+		case "hule":
+		case "bukter":
+		case "kloeft": {
+			const deep = form === "hule" ? .2 : form === "bukter" ? .34 : .3, wave = form === "bukter" ? 11 : form === "kloeft" ? 15 : 17;
+			const one = (k) => {
+				const c = [], n = Math.max(3, Math.round(L / 3.4));
+				for (let i = 0; i <= n; i++) {
+					const t = i / n * L, e = Math.min(t, L - t) / Math.max(4, L * .22);
+					const end = e < 1 ? (1 - Math.sqrt(1 - (1 - e) * (1 - e))) * .62 : 0;
+					const w = noise(t / wave + 3, .5, seed * 3 + k), f = noise(t / 4.2, .5, seed * 3 + k + 50);
+					let d = Math.max(0, w - .3) * 1.43 * deep + (f - .4) * .05;
+					if (form === "kloeft") d = Math.max(0, .16 + (k ? -1 : 1) * (noise(t / wave, 2.5, seed) - .5) * .75);
+					c.push([t, Math.max(0, Math.min(.72, end + d)) * (B / 2)]);
+				}
+				return c;
+			};
+			return [one(0), one(1)];
+		}
+		case "sving":
+		case "knekk":
+		case "rotunde": {
+			const [p, q] = mouths;
+			const c0 = (p[0] + p[1]) / 2, c1 = (q[0] + q[1]) / 2, w0 = p[1] - p[0], w1 = q[1] - q[0];
+			const l = [], r = [];
+			const put = (t, mid, wide) => {
+				const h = Math.min(wide, B) / 2, x = Math.max(h, Math.min(B - h, mid));
+				l.push([t, x - h]);
+				r.push([t, B - x - h]);
+			};
+			put(0, c0, w0);
+			if (form === "sving") {
+				const n = Math.max(3, Math.round(L / 3.2)), amp = Math.max(0, B / 2 - 2.6), ph = dice(seed, 3) < .5 ? 1 : -1, turns = Math.max(.5, L / 26);
+				for (let i = 1; i < n; i++) {
+					const u = i / n, fade = Math.min(1, Math.min(u, 1 - u) * 4);
+					const mid = c0 + (c1 - c0) * u + (B / 2 - (c0 + (c1 - c0) * u)) * .5 * fade + ph * sine(u * turns * 2 * PI) * amp * .95 * fade;
+					put(u * L, mid, 4.6 + noise(u * L / 5, 1.5, seed) * 4.6);
+				}
+			} else if (form === "knekk") {
+				const ph = dice(seed, 3) < .5 ? 1 : -1, w = Math.min(6.4, B * .7), side = ph > 0 ? B - w / 2 : w / 2;
+				if (L > 9) {
+					put(Math.min(3.2, L * .24), c0, w0);
+					put(L * .42, side, w);
+					put(L * .62, side, w);
+					put(L - Math.min(3.2, L * .24), c1, w1);
+				}
+			} else {
+				const R = Math.min(B / 2, L * .34), n = 4;
+				put(L / 2 - R, c0 + (c1 - c0) * .3, Math.min(w0, w1));
+				for (let i = 0; i <= n; i++) {
+					const a = (i + .5) / 5 * PI;
+					put(L / 2 - R * cosine(a), B / 2, Math.max(5, 2 * R * sine(a)));
+				}
+				put(L / 2 + R, c0 + (c1 - c0) * .7, Math.min(w0, w1));
+			}
+			put(L, c1, w1);
+			return [l, r];
+		}
+		default: {
+			const c = B > 9 && L > 9 ? Math.min(1.6, m * .08) : 0;
+			return same(c ? [
+				[0, c],
+				[c, 0],
+				[L - c, 0],
+				[L, c]
+			] : [[0, 0], [L, 0]]);
+		}
+	}
+}
+/** Outlines of all rooms, with the openings between them. */
+function outlinesOf(areas, natural) {
+	const portals = portalsOf(areas);
+	const taken = (x, y, self, m) => areas.some((a, i) => i !== self && x > a.x - m && x < a.x + a.w + m && y > a.y - m && y < a.y + a.h + m);
+	return {
+		outlines: areas.map((a, i) => {
+			const wild = natural && !a.open && !(a.rise && a.steps);
+			const mine = portals.filter((p) => p.a === i || p.b === i).map((p) => ({
+				p,
+				side: p.a === i ? p.side : flip[p.side],
+				other: p.a === i ? p.b : p.a
+			}));
+			let alongX = a.w > a.h;
+			if (a.rise) alongX = a.up === "E" || a.up === "W";
+			else if (passage(a)) {
+				const ends = (x) => mine.filter((m) => (m.side === "E" || m.side === "W") === x).length;
+				if (ends(true) !== ends(false)) alongX = ends(true) > ends(false);
+			}
+			const L = alongX ? a.w : a.h, B = alongX ? a.h : a.w;
+			const range = (p) => p.side === "E" || p.side === "W" ? [p.y0 - a.y, p.y1 - a.y] : [p.x0 - a.x, p.x1 - a.x];
+			const endOf = (s) => alongX ? s === "W" ? 0 : s === "E" ? 1 : -1 : s === "N" ? 0 : s === "S" ? 1 : -1;
+			const mouth = (e) => {
+				const all = mine.filter((m) => endOf(m.side) === e).map((m) => range(m.p));
+				return all.length ? [Math.min(...all.map((r) => r[0])), Math.max(...all.map((r) => r[1]))] : [B / 2 - Math.min(2.5, B / 2), B / 2 + Math.min(2.5, B / 2)];
+			};
+			const seed = a.seed ?? i;
+			let form = formOf(a, natural);
+			if (L < 6 || B < 6) form = passage(a) && natural && L >= 6 ? "sving" : "rekt";
+			const mouths = [mouth(0), mouth(1)];
+			let [l, r] = sides(form, L, B, seed, mouths);
+			const flank = wild ? 1.6 : 0;
+			for (const m of mine) {
+				const e = endOf(m.side), [lo, hi] = range(m.p);
+				if (e >= 0) {
+					const d = Math.min(2.4, L / 3), t0 = e ? L - d : 0, t1 = e ? L : d;
+					l = open(l, t0, t1, lo, wild ? 2 : 0, L);
+					r = open(r, t0, t1, B - hi, wild ? 2 : 0, L);
+				} else if (m.side === "N" || m.side === "W") l = open(l, lo, hi, 0, flank, L);
+				else r = open(r, lo, hi, 0, flank, L);
+			}
+			const least = Math.min(B, 4.2);
+			for (const c of [l, r]) for (const p of c) {
+				const o = evalAt(c === l ? r : l, p[0], true), over = p[1] + o - (B - least);
+				if (over > 0) p[1] = Math.max(0, p[1] - over);
+			}
+			const world = [...l.map(([t, s]) => [t, s]), ...r.slice().reverse().map(([t, s]) => [t, B - s])].map(([t, s]) => alongX ? [a.x + t, a.y + s] : [a.x + s, a.y + t]);
+			const round = (v) => Math.round(v * 100) / 100;
+			let pts = [];
+			for (const p of world) {
+				const q = [round(p[0]), round(p[1])], last = pts[pts.length - 1];
+				if (!last || Math.abs(last[0] - q[0]) + Math.abs(last[1] - q[1]) > .05) pts.push(q);
+			}
+			if (pts.length > 1) {
+				const f = pts[0], e = pts[pts.length - 1];
+				if (Math.abs(f[0] - e[0]) + Math.abs(f[1] - e[1]) <= .05) pts.pop();
+			}
+			if (pts.reduce((n, p, k) => {
+				const q = pts[(k + 1) % pts.length];
+				return n + p[0] * q[1] - q[0] * p[1];
+			}, 0) < 0) pts = pts.reverse();
+			const edges = [];
+			const add = (x0, y0, x1, y1, other, cleft) => {
+				const len = Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+				if (len < .02) return;
+				edges.push({
+					x0,
+					y0,
+					x1,
+					y1,
+					nx: -(y1 - y0) / len,
+					ny: (x1 - x0) / len,
+					area: i,
+					other,
+					...cleft ? { cleft } : {}
+				});
+			};
+			pts.forEach((p, k) => {
+				const q = pts[(k + 1) % pts.length];
+				const onX = Math.abs(p[0] - q[0]) < .011, onY = Math.abs(p[1] - q[1]) < .011;
+				const cuts = mine.filter(({ p: o }) => o.side === "E" || o.side === "W" ? onX && Math.abs(p[0] - o.x0) < .011 && Math.min(p[1], q[1]) <= o.y0 + .02 && Math.max(p[1], q[1]) >= o.y1 - .02 : onY && Math.abs(p[1] - o.y0) < .011 && Math.min(p[0], q[0]) <= o.x0 + .02 && Math.max(p[0], q[0]) >= o.x1 - .02);
+				const s = onX ? Math.sign(q[1] - p[1]) : Math.sign(q[0] - p[0]);
+				cuts.sort((u, v) => ((onX ? u.p.y0 : u.p.x0) - (onX ? v.p.y0 : v.p.x0)) * s);
+				let [cx, cy] = p;
+				for (const { p: o, other } of cuts) {
+					const f = s > 0 ? [o.x0, o.y0] : [o.x1, o.y1], e = s > 0 ? [o.x1, o.y1] : [o.x0, o.y0];
+					add(cx, cy, f[0], f[1], -1);
+					add(f[0], f[1], e[0], e[1], other);
+					[cx, cy] = e;
+				}
+				if (cuts.length || !wild) {
+					wallPiece(cx, cy, q[0], q[1]);
+					return;
+				}
+				const len = Math.sqrt((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2), n = Math.max(1, Math.round(len / 3.6));
+				let px = cx, py = cy;
+				for (let j = 1; j <= n; j++) {
+					const u = j / n, out = j === n ? 0 : dice(seed, k, j) * .75, nx = -(q[1] - p[1]) / len, ny = (q[0] - p[0]) / len;
+					const x = p[0] + (q[0] - p[0]) * u + nx * out, y = p[1] + (q[1] - p[1]) * u + ny * out;
+					wallPiece(px, py, round(x), round(y));
+					px = round(x);
+					py = round(y);
+				}
+			});
+			/** A length of wall; now and then a cleft runs into it, too narrow for anyone. */
+			function wallPiece(x0, y0, x1, y1) {
+				const dx = x1 - x0, dy = y1 - y0, len = Math.sqrt(dx * dx + dy * dy);
+				const key = dice(Math.round(x0 * 7 + x1 * 3), Math.round(y0 * 7 + y1 * 3), 77);
+				if (len < (wild ? 2.6 : 4.5) || a.open || a.rise && a.steps || key > (wild ? .2 : .13)) {
+					add(x0, y0, x1, y1, -1);
+					return;
+				}
+				const ux = dx / len, uy = dy / len, at = len * (.35 + .3 * dice(Math.round(x0 * 5), Math.round(y1 * 5), 78));
+				const half = .27, deep = wild ? 1.5 + key * 7 : 1.1;
+				const bx = x0 + ux * at + uy * (deep + 1.2), by = y0 + uy * at - ux * (deep + 1.2);
+				if (taken(bx, by, i, 1.5)) {
+					add(x0, y0, x1, y1, -1);
+					return;
+				}
+				const f = (s, d) => [round(x0 + ux * (at + s) + uy * d), round(y0 + uy * (at + s) - ux * d)];
+				const lean = wild ? (key * 5 - .5) * 1.4 : 0;
+				const path = wild ? [
+					f(-.27, 0),
+					f(-.27 * .8 + lean * .5, deep * .55),
+					f(lean, deep),
+					f(half * .9 + lean * .5, deep * .5),
+					f(half, 0)
+				] : [
+					f(-.27, 0),
+					f(-.27, deep),
+					f(half, deep),
+					f(half, 0)
+				];
+				let from = [x0, y0];
+				path.forEach((p, n) => {
+					add(from[0], from[1], p[0], p[1], -1, n > 0 ? [-uy, ux] : void 0);
+					from = p;
+				});
+				add(from[0], from[1], x1, y1, -1);
+			}
+			return {
+				form,
+				edges,
+				pts: edges.map((e) => [e.x0, e.y0])
+			};
+		}),
+		portals
+	};
+}
+/** Is a point inside a loop? */
+function insideLoop(pts, x, y) {
+	let on = false;
+	for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+		const a = pts[i], b = pts[j];
+		if (a[1] > y !== b[1] > y && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) on = !on;
+	}
+	return on;
+}
+// src/core/dungeon/solids.ts
+var SOLIDS = {
+	"felles/barrikade": [[
+		0,
+		.06,
+		.54,
+		.12,
+		0,
+		0,
+		1.15
+	]],
+	"felles/benk": [[
+		0,
+		-.06,
+		.84,
+		.18,
+		0,
+		0,
+		.46
+	]],
+	"felles/bord": [[
+		0,
+		0,
+		1.02,
+		.48,
+		0,
+		0,
+		.84
+	]],
+	"felles/flammehode": [[
+		0,
+		.06,
+		.36,
+		.48,
+		0,
+		0,
+		.79
+	]],
+	"felles/fyrfat": [[
+		0,
+		0,
+		.52,
+		0,
+		0,
+		0,
+		1.01
+	]],
+	"felles/gullhaug": [[
+		.42,
+		0,
+		.1,
+		0,
+		0,
+		0,
+		.39
+	]],
+	"felles/hamster": [[
+		-.02,
+		.08,
+		.16,
+		.15,
+		66,
+		0,
+		.35
+	]],
+	"felles/hjul": [[
+		.03,
+		0,
+		.45,
+		.24,
+		0,
+		0,
+		.49
+	]],
+	"felles/hodeskaller": [[
+		.01,
+		-.04,
+		.27,
+		.21,
+		30,
+		0,
+		.52
+	]],
+	"felles/kasse": [[
+		0,
+		0,
+		.54,
+		.54,
+		0,
+		0,
+		.95
+	]],
+	"felles/kiste": [[
+		0,
+		.03,
+		.84,
+		.57,
+		0,
+		0,
+		.58
+	]],
+	"felles/krukke": [[
+		0,
+		0,
+		.34,
+		0,
+		0,
+		0,
+		.77
+	]],
+	"felles/krutt": [[
+		0,
+		0,
+		.49,
+		0,
+		0,
+		0,
+		1.02
+	]],
+	"felles/lokk": [[
+		0,
+		.48,
+		.78,
+		.42,
+		0,
+		0,
+		.41
+	]],
+	"felles/lykt": [[
+		.02,
+		.11,
+		.18,
+		.12,
+		78,
+		0,
+		.4
+	]],
+	"felles/pigger": [[
+		0,
+		0,
+		.27,
+		0,
+		0,
+		0,
+		.62
+	]],
+	"felles/pilhode": [[
+		0,
+		0,
+		.36,
+		.36,
+		0,
+		0,
+		1.06
+	]],
+	"felles/toenne": [[
+		.03,
+		0,
+		.49,
+		0,
+		0,
+		0,
+		1.08
+	]],
+	"felles/vaapen": [[
+		0,
+		.07,
+		.66,
+		.17,
+		0,
+		0,
+		1.1
+	]],
+	"grotte/bregne": [[
+		.03,
+		-.06,
+		.69,
+		0,
+		0,
+		0,
+		.42
+	]],
+	"grotte/dryppstein": [
+		[
+			-.12,
+			.09,
+			.57,
+			.52,
+			66,
+			0,
+			.53
+		],
+		[
+			.05,
+			.06,
+			.51,
+			.24,
+			36,
+			.53,
+			1.2
+		],
+		[
+			-.45,
+			.39,
+			.09,
+			0,
+			0,
+			.53,
+			1.11
+		],
+		[
+			-.03,
+			-.6,
+			.11,
+			0,
+			0,
+			.53,
+			1.2
+		],
+		[
+			.03,
+			.03,
+			.13,
+			0,
+			0,
+			1.2,
+			2.1
+		]
+	],
+	"grotte/krystall": [[
+		.05,
+		-.05,
+		.51,
+		.61,
+		12,
+		0,
+		.52
+	], [
+		.06,
+		0,
+		.28,
+		0,
+		0,
+		.52,
+		1.64
+	]],
+	"grotte/rot": [[
+		-.28,
+		.01,
+		.42,
+		1.2,
+		84,
+		0,
+		.57
+	], [
+		-.33,
+		.13,
+		.13,
+		.31,
+		66,
+		.57,
+		1.05
+	]],
+	"grotte/sopper": [[
+		.03,
+		0,
+		.68,
+		0,
+		0,
+		0,
+		1.24
+	]],
+	"grotte/statue": [
+		[
+			0,
+			0,
+			.78,
+			.78,
+			0,
+			0,
+			.49
+		],
+		[
+			0,
+			.12,
+			.54,
+			0,
+			0,
+			.49,
+			1.33
+		],
+		[
+			.01,
+			.01,
+			.59,
+			.33,
+			12,
+			1.33,
+			2.99
+		]
+	],
+	"grotte/stein0": [[
+		.03,
+		.17,
+		.8,
+		.89,
+		54,
+		0,
+		1.03
+	]],
+	"grotte/stein1": [[
+		.03,
+		.03,
+		.92,
+		0,
+		0,
+		0,
+		.64
+	], [
+		.12,
+		.15,
+		.25,
+		.27,
+		18,
+		.64,
+		1.17
+	]],
+	"grotte/storsopp": [
+		[
+			-.24,
+			-.25,
+			1,
+			1.67,
+			18,
+			0,
+			1.64
+		],
+		[
+			-.06,
+			-.81,
+			1.1,
+			0,
+			0,
+			1.64,
+			2.53
+		],
+		[
+			.03,
+			-1.47,
+			1.01,
+			.26,
+			6,
+			2.53,
+			3.34
+		]
+	],
+	"grotte/storsopp_": [
+		[
+			-.38,
+			-.26,
+			.75,
+			1.51,
+			18,
+			0,
+			1.62
+		],
+		[
+			-.06,
+			-.78,
+			1.07,
+			0,
+			0,
+			1.62,
+			2.52
+		],
+		[
+			.01,
+			-1.49,
+			.84,
+			.2,
+			6,
+			2.52,
+			3.34
+		]
+	],
+	"gruve/dryppstein": [
+		[
+			.14,
+			.1,
+			.53,
+			.54,
+			24,
+			0,
+			.52
+		],
+		[
+			-.06,
+			.06,
+			.23,
+			0,
+			0,
+			.52,
+			1.15
+		],
+		[
+			.39,
+			.51,
+			.13,
+			0,
+			0,
+			.52,
+			1.15
+		],
+		[
+			-.09,
+			.09,
+			.13,
+			0,
+			0,
+			1.15,
+			2.04
+		]
+	],
+	"gruve/hakke": [[
+		.09,
+		0,
+		.57,
+		.43,
+		6,
+		0,
+		.43
+	], [
+		.51,
+		-.06,
+		.1,
+		.33,
+		48,
+		.43,
+		1.33
+	]],
+	"gruve/krystall": [
+		[
+			-.1,
+			.09,
+			.59,
+			.62,
+			60,
+			0,
+			.53
+		],
+		[
+			-.22,
+			.89,
+			.08,
+			.11,
+			0,
+			.53,
+			1.09
+		],
+		[
+			.16,
+			-.03,
+			.24,
+			.34,
+			84,
+			.53,
+			1.09
+		],
+		[
+			.39,
+			.49,
+			.09,
+			.11,
+			0,
+			.53,
+			1.09
+		],
+		[
+			.09,
+			0,
+			.13,
+			0,
+			0,
+			1.09,
+			1.71
+		]
+	],
+	"gruve/statue": [
+		[
+			0,
+			0,
+			.78,
+			.78,
+			0,
+			0,
+			.47
+		],
+		[
+			0,
+			.14,
+			.78,
+			.52,
+			18,
+			.47,
+			1.4
+		],
+		[
+			0,
+			.15,
+			.52,
+			0,
+			0,
+			1.4,
+			2.33
+		]
+	],
+	"gruve/stein0": [[
+		-.03,
+		0,
+		.93,
+		0,
+		0,
+		0,
+		.7
+	], [
+		.22,
+		.17,
+		.22,
+		.38,
+		54,
+		.7,
+		1.28
+	]],
+	"gruve/stein1": [[
+		.12,
+		-.1,
+		.83,
+		.82,
+		6,
+		0,
+		.98
+	]],
+	"gruve/vogn": [[
+		0,
+		0,
+		.84,
+		.54,
+		0,
+		0,
+		1.11
+	]],
+	"hav/amfora": [[
+		.16,
+		.38,
+		.32,
+		.37,
+		12,
+		0,
+		.73
+	]],
+	"hav/anker": [
+		[
+			-.04,
+			.21,
+			.27,
+			.87,
+			84,
+			0,
+			.55
+		],
+		[
+			-.33,
+			.4,
+			.19,
+			.39,
+			72,
+			.55,
+			1.29
+		],
+		[
+			.81,
+			.28,
+			.15,
+			.1,
+			0,
+			.55,
+			1.24
+		],
+		[
+			-.24,
+			.43,
+			.33,
+			.11,
+			0,
+			1.29,
+			2.02
+		]
+	],
+	"hav/korall0": [[
+		-.31,
+		.02,
+		.58,
+		.4,
+		42,
+		0,
+		1.54
+	]],
+	"hav/korall1": [[
+		.04,
+		.1,
+		.63,
+		.41,
+		24,
+		0,
+		.62
+	]],
+	"hav/musling": [[
+		0,
+		-.06,
+		.66,
+		.6,
+		0,
+		0,
+		.32
+	], [
+		0,
+		-.34,
+		.54,
+		.16,
+		0,
+		.32,
+		1
+	]],
+	"hav/ribbein": [
+		[
+			-.09,
+			0,
+			1.59,
+			1.08,
+			0,
+			0,
+			.5
+		],
+		[
+			-1.35,
+			-.99,
+			.13,
+			0,
+			0,
+			.5,
+			1.31
+		],
+		[
+			-1.35,
+			.96,
+			.16,
+			0,
+			0,
+			.5,
+			1.31
+		],
+		[
+			-.71,
+			-.95,
+			.15,
+			.19,
+			18,
+			.5,
+			1.31
+		],
+		[
+			-.69,
+			.96,
+			.15,
+			.18,
+			0,
+			.5,
+			1.31
+		],
+		[
+			-.04,
+			-.87,
+			.15,
+			.25,
+			12,
+			.5,
+			1.31
+		],
+		[
+			-.05,
+			.88,
+			.25,
+			.15,
+			78,
+			.5,
+			1.31
+		]
+	],
+	"hav/soyle": [[
+		0,
+		0,
+		.4,
+		0,
+		0,
+		0,
+		.99
+	]],
+	"hav/statue": [
+		[
+			0,
+			0,
+			.9,
+			.9,
+			0,
+			0,
+			.54
+		],
+		[
+			.13,
+			-.01,
+			.47,
+			.64,
+			78,
+			.54,
+			1.25
+		],
+		[
+			-.09,
+			0,
+			.52,
+			0,
+			0,
+			1.25,
+			1.98
+		],
+		[
+			.9,
+			.45,
+			.07,
+			0,
+			0,
+			1.25,
+			1.98
+		],
+		[
+			-.5,
+			.01,
+			.1,
+			.19,
+			0,
+			1.98,
+			2.95
+		],
+		[
+			.32,
+			.03,
+			.1,
+			.28,
+			0,
+			1.98,
+			2.94
+		],
+		[
+			.9,
+			.45,
+			.07,
+			0,
+			0,
+			1.98,
+			2.95
+		]
+	],
+	"hav/stein0": [[
+		-.08,
+		-.01,
+		.94,
+		.8,
+		84,
+		0,
+		.67
+	], [
+		.01,
+		.11,
+		.22,
+		.55,
+		78,
+		.67,
+		1.23
+	]],
+	"hav/stein1": [[
+		-.09,
+		-.09,
+		.9,
+		0,
+		0,
+		0,
+		.7
+	], [
+		-.02,
+		-.18,
+		.2,
+		.61,
+		78,
+		.7,
+		1.25
+	]],
+	"hav/tang": [
+		[
+			-.05,
+			.03,
+			.76,
+			.71,
+			36,
+			0,
+			1.14
+		],
+		[
+			.01,
+			.11,
+			.69,
+			.53,
+			18,
+			1.14,
+			1.81
+		],
+		[
+			-.53,
+			.3,
+			.12,
+			.26,
+			48,
+			1.81,
+			2.42
+		],
+		[
+			-.12,
+			-.38,
+			.17,
+			.06,
+			18,
+			1.81,
+			2.42
+		],
+		[
+			.53,
+			-.15,
+			.17,
+			.09,
+			0,
+			1.81,
+			2.42
+		],
+		[
+			-.5,
+			.32,
+			.09,
+			.24,
+			36,
+			2.42,
+			3.22
+		]
+	],
+	"isen/iskrystall": [
+		[
+			-.03,
+			-.01,
+			.69,
+			.68,
+			54,
+			0,
+			.52
+		],
+		[
+			-.99,
+			-.18,
+			.07,
+			0,
+			0,
+			.52,
+			1.03
+		],
+		[
+			0,
+			.24,
+			.25,
+			.51,
+			18,
+			.52,
+			1.19
+		],
+		[
+			.09,
+			-.93,
+			.06,
+			0,
+			0,
+			.52,
+			1.03
+		],
+		[
+			.09,
+			0,
+			.21,
+			0,
+			0,
+			1.19,
+			1.81
+		]
+	],
+	"isen/istapp": [
+		[
+			-.08,
+			-.02,
+			.62,
+			.67,
+			60,
+			0,
+			.45
+		],
+		[
+			-.63,
+			-.18,
+			.13,
+			0,
+			0,
+			.45,
+			1.07
+		],
+		[
+			0,
+			.15,
+			.37,
+			.22,
+			66,
+			.45,
+			1.07
+		],
+		[
+			.09,
+			-.72,
+			.13,
+			0,
+			0,
+			.45,
+			1.07
+		],
+		[
+			-.09,
+			.03,
+			.13,
+			0,
+			0,
+			1.07,
+			2.07
+		]
+	],
+	"isen/runestein": [
+		[
+			.03,
+			-.03,
+			.57,
+			.33,
+			0,
+			0,
+			1.53
+		],
+		[
+			.14,
+			-.3,
+			.32,
+			.06,
+			0,
+			1.53,
+			2.18
+		],
+		[
+			.18,
+			.14,
+			.05,
+			.29,
+			84,
+			1.53,
+			2.14
+		]
+	],
+	"isen/snogran": [
+		[
+			-.03,
+			.03,
+			.51,
+			0,
+			0,
+			0,
+			1.68
+		],
+		[
+			.03,
+			0,
+			.43,
+			0,
+			0,
+			1.68,
+			2.78
+		],
+		[
+			.03,
+			0,
+			.43,
+			0,
+			0,
+			2.78,
+			6
+		]
+	],
+	"isen/snogran_": [[
+		0,
+		-.01,
+		.49,
+		.47,
+		54,
+		0,
+		1.56
+	], [
+		.01,
+		-.08,
+		.4,
+		.4,
+		78,
+		1.56,
+		6
+	]],
+	"isen/snohaug": [[
+		0,
+		.03,
+		1.02,
+		.69,
+		0,
+		0,
+		.44
+	]],
+	"isen/soyle": [[
+		0,
+		0,
+		.36,
+		.36,
+		0,
+		0,
+		.98
+	]],
+	"isen/statue": [
+		[
+			0,
+			.18,
+			.95,
+			0,
+			0,
+			0,
+			.53
+		],
+		[
+			0,
+			.18,
+			.91,
+			0,
+			0,
+			.53,
+			1.44
+		],
+		[
+			0,
+			0,
+			.89,
+			0,
+			0,
+			1.44,
+			2.14
+		]
+	],
+	"isen/stein0": [[
+		-.06,
+		-.15,
+		.92,
+		0,
+		0,
+		0,
+		.71
+	], [
+		.17,
+		.03,
+		.28,
+		.55,
+		36,
+		.71,
+		1.31
+	]],
+	"isen/stein1": [[
+		-.06,
+		.06,
+		1.04,
+		0,
+		0,
+		0,
+		.75
+	], [
+		-.28,
+		-.27,
+		.25,
+		.46,
+		54,
+		.75,
+		1.31
+	]],
+	"krypt/gargoyle": [[
+		0,
+		0,
+		.54,
+		.54,
+		0,
+		0,
+		.6
+	], [
+		0,
+		0,
+		.64,
+		0,
+		0,
+		.6,
+		1.54
+	]],
+	"krypt/gravkiste": [[
+		.05,
+		.04,
+		1.17,
+		.62,
+		84,
+		0,
+		.88
+	]],
+	"krypt/gravstein": [[
+		-.03,
+		-.03,
+		.42,
+		.21,
+		0,
+		0,
+		1.23
+	]],
+	"krypt/skallepilar": [[
+		0,
+		0,
+		.48,
+		.48,
+		0,
+		0,
+		2.45
+	]],
+	"krypt/statue": [
+		[
+			0,
+			0,
+			.84,
+			.84,
+			0,
+			0,
+			.51
+		],
+		[
+			0,
+			0,
+			.48,
+			0,
+			0,
+			.51,
+			2.23
+		],
+		[
+			0,
+			-.12,
+			.48,
+			.36,
+			0,
+			2.23,
+			2.83
+		],
+		[
+			-.01,
+			-.28,
+			.23,
+			.08,
+			0,
+			2.83,
+			3.52
+		]
+	],
+	"krypt/urne": [[
+		0,
+		0,
+		.4,
+		0,
+		0,
+		0,
+		.98
+	]],
+	"pyramide/blokker": [[
+		.08,
+		.15,
+		1.03,
+		.55,
+		6,
+		0,
+		.52
+	], [
+		-.11,
+		-.04,
+		.41,
+		.35,
+		18,
+		.52,
+		1.21
+	]],
+	"pyramide/fat": [[
+		-.03,
+		.03,
+		.55,
+		0,
+		0,
+		0,
+		1.17
+	]],
+	"pyramide/krukke": [[
+		0,
+		0,
+		.4,
+		0,
+		0,
+		0,
+		.63
+	], [
+		0,
+		0,
+		.18,
+		0,
+		0,
+		.63,
+		1.18
+	]],
+	"pyramide/obelisk": [
+		[
+			0,
+			0,
+			.96,
+			.96,
+			0,
+			0,
+			.74
+		],
+		[
+			0,
+			0,
+			.54,
+			.54,
+			0,
+			.74,
+			1.6
+		],
+		[
+			0,
+			0,
+			.48,
+			.48,
+			0,
+			1.6,
+			2.83
+		],
+		[
+			0,
+			.45,
+			.17,
+			.03,
+			0,
+			2.83,
+			4.3
+		]
+	],
+	"pyramide/palme": [[
+		.15,
+		0,
+		.5,
+		0,
+		0,
+		0,
+		1.13
+	], [
+		.27,
+		0,
+		.38,
+		0,
+		0,
+		1.13,
+		6
+	]],
+	"pyramide/palme_": [[
+		.21,
+		-.03,
+		.43,
+		0,
+		0,
+		0,
+		1.01
+	], [
+		.27,
+		.03,
+		.38,
+		0,
+		0,
+		1.01,
+		6
+	]],
+	"pyramide/sandhaug": [[
+		.05,
+		.02,
+		.7,
+		.99,
+		84,
+		0,
+		.44
+	]],
+	"pyramide/sarkofag": [[
+		0,
+		0,
+		.48,
+		1.2,
+		0,
+		0,
+		.93
+	]],
+	"pyramide/soyle": [[
+		0,
+		0,
+		.4,
+		0,
+		0,
+		0,
+		.99
+	]],
+	"pyramide/statue": [
+		[
+			0,
+			0,
+			.84,
+			.96,
+			0,
+			0,
+			.48
+		],
+		[
+			0,
+			-.12,
+			.66,
+			.78,
+			0,
+			.48,
+			1.7
+		],
+		[
+			0,
+			-.48,
+			.66,
+			.42,
+			0,
+			1.7,
+			2.53
+		],
+		[
+			.24,
+			.27,
+			.07,
+			0,
+			0,
+			1.7,
+			2.42
+		],
+		[
+			0,
+			-.51,
+			.27,
+			.09,
+			0,
+			2.53,
+			3.14
+		]
+	],
+	"skog/bregne": [[
+		-.03,
+		-.06,
+		.75,
+		.72,
+		0,
+		0,
+		.52
+	]],
+	"skog/busk": [[
+		0,
+		0,
+		.83,
+		0,
+		0,
+		0,
+		.75
+	]],
+	"skog/eik": [
+		[
+			.15,
+			.03,
+			1.21,
+			0,
+			0,
+			0,
+			.5
+		],
+		[
+			.24,
+			.12,
+			.89,
+			0,
+			0,
+			.5,
+			1.19
+		],
+		[
+			.24,
+			.15,
+			.79,
+			0,
+			0,
+			1.19,
+			6
+		]
+	],
+	"skog/eik_": [
+		[
+			.09,
+			.06,
+			1.17,
+			0,
+			0,
+			0,
+			.52
+		],
+		[
+			.21,
+			.06,
+			.88,
+			0,
+			0,
+			.52,
+			1.2
+		],
+		[
+			.24,
+			.18,
+			.71,
+			0,
+			0,
+			1.2,
+			6
+		]
+	],
+	"skog/gran": [
+		[
+			.03,
+			0,
+			.5,
+			0,
+			0,
+			0,
+			1.74
+		],
+		[
+			.03,
+			0,
+			.44,
+			0,
+			0,
+			1.74,
+			3.78
+		],
+		[
+			.1,
+			-.33,
+			.35,
+			.11,
+			18,
+			3.78,
+			6
+		]
+	],
+	"skog/gran_": [
+		[
+			0,
+			.03,
+			.52,
+			0,
+			0,
+			0,
+			1.02
+		],
+		[
+			.03,
+			0,
+			.43,
+			0,
+			0,
+			1.02,
+			1.69
+		],
+		[
+			.03,
+			.02,
+			.39,
+			.41,
+			0,
+			1.69,
+			6
+		]
+	],
+	"skog/host": [
+		[
+			-.06,
+			.03,
+			1.08,
+			0,
+			0,
+			0,
+			.49
+		],
+		[
+			-.3,
+			.09,
+			.79,
+			0,
+			0,
+			.49,
+			1.34
+		],
+		[
+			-.24,
+			.18,
+			.72,
+			0,
+			0,
+			1.34,
+			6
+		]
+	],
+	"skog/host_": [
+		[
+			-.15,
+			0,
+			1.01,
+			0,
+			0,
+			0,
+			.48
+		],
+		[
+			-.3,
+			.09,
+			.73,
+			0,
+			0,
+			.48,
+			1.35
+		],
+		[
+			-.24,
+			.18,
+			.66,
+			0,
+			0,
+			1.35,
+			6
+		]
+	],
+	"skog/hostbusk": [[
+		0,
+		0,
+		.73,
+		0,
+		0,
+		0,
+		.67
+	]],
+	"skog/lyktestolpe": [[
+		.06,
+		0,
+		.18,
+		0,
+		0,
+		0,
+		1.66
+	], [
+		0,
+		0,
+		.13,
+		0,
+		0,
+		1.66,
+		2.83
+	]],
+	"skog/ruin": [
+		[
+			.66,
+			.03,
+			1.26,
+			.57,
+			0,
+			0,
+			.52
+		],
+		[
+			-.03,
+			.03,
+			.57,
+			.57,
+			0,
+			.52,
+			1.6
+		],
+		[
+			-.03,
+			.03,
+			.57,
+			.57,
+			0,
+			1.6,
+			2.12
+		],
+		[
+			-.03,
+			0,
+			.57,
+			.54,
+			0,
+			2.12,
+			3.12
+		]
+	],
+	"skog/runestein": [
+		[
+			0,
+			-.03,
+			.54,
+			.33,
+			0,
+			0,
+			1.55
+		],
+		[
+			-.06,
+			-.3,
+			.28,
+			.06,
+			0,
+			1.55,
+			2.23
+		],
+		[
+			-.06,
+			.21,
+			.28,
+			.09,
+			0,
+			1.55,
+			2.22
+		]
+	],
+	"skog/statue": [[
+		0,
+		-.03,
+		.84,
+		.87,
+		0,
+		0,
+		.52
+	], [
+		.01,
+		-.16,
+		.78,
+		.41,
+		84,
+		.52,
+		1.69
+	]],
+	"skog/stein0": [[
+		.06,
+		.12,
+		.8,
+		0,
+		0,
+		0,
+		.94
+	]],
+	"skog/stein1": [[
+		-.11,
+		.03,
+		.68,
+		.78,
+		48,
+		0,
+		.56
+	], [
+		-.15,
+		-.08,
+		.22,
+		.22,
+		72,
+		.56,
+		1.08
+	]],
+	"skog/stokk": [[
+		-.06,
+		.06,
+		1.8,
+		.48,
+		0,
+		0,
+		.78
+	]],
+	"skog/stubbe": [[
+		0,
+		0,
+		.42,
+		0,
+		0,
+		0,
+		.66
+	]],
+	"slagg/ambolt": [[
+		-.04,
+		-.01,
+		.41,
+		.39,
+		36,
+		0,
+		.51
+	], [
+		-.03,
+		-.02,
+		.38,
+		.16,
+		6,
+		.51,
+		1.09
+	]],
+	"slagg/digel": [[
+		0,
+		0,
+		.61,
+		0,
+		0,
+		0,
+		2.14
+	]],
+	"slagg/kjetting": [[
+		0,
+		0,
+		.16,
+		0,
+		0,
+		0,
+		2.54
+	]],
+	"slagg/ovn": [[
+		0,
+		.03,
+		1.3,
+		0,
+		0,
+		0,
+		.99
+	], [
+		0,
+		0,
+		1.13,
+		0,
+		0,
+		.99,
+		1.84
+	]],
+	"slagg/pigg": [
+		[
+			-.14,
+			.01,
+			.62,
+			.59,
+			66,
+			0,
+			.51
+		],
+		[
+			-.09,
+			-.24,
+			.27,
+			.48,
+			0,
+			.51,
+			1.13
+		],
+		[
+			.33,
+			.39,
+			.06,
+			0,
+			0,
+			.51,
+			1.12
+		],
+		[
+			-.12,
+			-.06,
+			.18,
+			0,
+			0,
+			1.13,
+			1.7
+		],
+		[
+			.03,
+			-.63,
+			.09,
+			0,
+			0,
+			1.13,
+			1.7
+		],
+		[
+			-.23,
+			-.1,
+			.08,
+			.14,
+			12,
+			1.7,
+			2.39
+		]
+	],
+	"slagg/soyle": [[
+		0,
+		0,
+		.36,
+		.36,
+		0,
+		0,
+		.98
+	]],
+	"slagg/statue": [
+		[
+			0,
+			0,
+			.9,
+			.9,
+			0,
+			0,
+			.54
+		],
+		[
+			-.03,
+			.08,
+			.43,
+			.43,
+			36,
+			.54,
+			1.42
+		],
+		[
+			-.01,
+			.05,
+			.41,
+			.41,
+			42,
+			1.42,
+			2.67
+		]
+	],
+	"slagg/stein0": [[
+		-.04,
+		.07,
+		.78,
+		.87,
+		78,
+		0,
+		.65
+	], [
+		.25,
+		.25,
+		.16,
+		.38,
+		72,
+		.65,
+		1.14
+	]],
+	"slagg/stein1": [[
+		-.05,
+		.03,
+		.95,
+		.74,
+		6,
+		0,
+		1.04
+	]],
+	"solkloster/klokke": [
+		[
+			0,
+			0,
+			.77,
+			0,
+			0,
+			0,
+			1.08
+		],
+		[
+			-1.01,
+			-0,
+			.23,
+			.18,
+			78,
+			1.08,
+			1.95
+		],
+		[
+			.03,
+			0,
+			.44,
+			0,
+			0,
+			1.08,
+			1.95
+		],
+		[
+			1.01,
+			-.01,
+			.23,
+			.19,
+			78,
+			1.08,
+			1.95
+		],
+		[
+			-1.01,
+			-0,
+			.23,
+			.18,
+			78,
+			1.95,
+			2.64
+		],
+		[
+			-.31,
+			0,
+			.11,
+			.24,
+			0,
+			1.95,
+			2.64
+		],
+		[
+			.34,
+			0,
+			.14,
+			.24,
+			0,
+			1.95,
+			2.64
+		]
+	],
+	"solkloster/lysestake": [[
+		.01,
+		-.02,
+		.41,
+		.38,
+		0,
+		0,
+		1.04
+	]],
+	"solkloster/pult": [[
+		0,
+		.03,
+		.48,
+		.33,
+		0,
+		0,
+		1.31
+	]],
+	"solkloster/ruin": [[
+		.57,
+		.31,
+		1.18,
+		.57,
+		30,
+		0,
+		.66
+	], [
+		.03,
+		0,
+		.53,
+		0,
+		0,
+		.66,
+		1.79
+	]],
+	"solkloster/statue": [
+		[
+			0,
+			0,
+			.78,
+			.78,
+			0,
+			0,
+			.49
+		],
+		[
+			0,
+			.21,
+			.42,
+			.57,
+			0,
+			.49,
+			1.85
+		],
+		[
+			-.01,
+			.01,
+			.3,
+			.41,
+			84,
+			1.85,
+			2.68
+		],
+		[
+			.04,
+			-.25,
+			.26,
+			.11,
+			6,
+			2.68,
+			3.76
+		]
+	]
+};
+// src/core/dungeon/relief.ts
+var POOL = {
+	grotte: "water",
+	skog: "water",
+	isen: "ice",
+	slagg: "lava"
+};
+var POOL_BED = .8;
+/** Trees: how thick the trunk is where you walk into it. */
+var TRUNK = {
+	eik: .42,
+	host: .42,
+	gran: .34,
+	snogran: .34
+};
+var cache = /* @__PURE__ */ new WeakMap();
+function reliefOf(L, W, H) {
+	const known = cache.get(L);
+	if (known && known.width === W && known.height === H) return known;
+	const r = build(L, W, H);
+	cache.set(L, r);
+	return r;
+}
+/** Metres from a point to a stretch of wall. */
+function toEdge(e, x, y) {
+	const dx = e.x1 - e.x0, dy = e.y1 - e.y0, q = dx * dx + dy * dy;
+	const t = q > 0 ? Math.max(0, Math.min(1, ((x - e.x0) * dx + (y - e.y0) * dy) / q)) : 0;
+	const ax = x - e.x0 - dx * t, ay = y - e.y0 - dy * t;
+	return Math.sqrt(ax * ax + ay * ay);
+}
+function build(L, W, H) {
+	const areas = L.areas, set = L.look ?? "solkloster", natural = NATURAL.has(set);
+	const { outlines, portals } = outlinesOf(areas, natural);
+	const own = new Int16Array(W * H).fill(-1), pool = new Int16Array(W * H).fill(-1);
+	areas.forEach((a, i) => {
+		const pts = outlines[i].pts;
+		for (let y = Math.max(0, a.y - 1); y < Math.min(H, a.y + a.h + 1); y++) for (let x = Math.max(0, a.x - 1); x < Math.min(W, a.x + a.w + 1); x++) if (insideLoop(pts, x + .5, y + .5)) own[y * W + x] = i;
+	});
+	const CELL = 2, CW = Math.ceil(W / CELL) + 1;
+	const wallBin = /* @__PURE__ */ new Map();
+	const cells = (x0, y0, x1, y1, m, fn) => {
+		for (let j = Math.floor((Math.min(y0, y1) - m) / CELL); j <= Math.floor((Math.max(y0, y1) + m) / CELL); j++) for (let i = Math.floor((Math.min(x0, x1) - m) / CELL); i <= Math.floor((Math.max(x0, x1) + m) / CELL); i++) fn(j * CW + i);
+	};
+	for (const o of outlines) for (const e of o.edges) if (e.other < 0) cells(e.x0, e.y0, e.x1, e.y1, 1.6, (k) => {
+		const l = wallBin.get(k);
+		if (l) l.push(e);
+		else wallBin.set(k, [e]);
+	});
+	const NOTHING = [];
+	const wallsAt = (tx, ty) => wallBin.get(Math.floor(ty / CELL) * CW + Math.floor(tx / CELL)) ?? NOTHING;
+	const far = new Float32Array((W + 1) * (H + 1)).fill(0), FAR = 9;
+	areas.forEach((a, i) => {
+		const o = outlines[i], w = o.edges.filter((e) => e.other < 0);
+		for (let y = a.y; y <= a.y + a.h; y++) for (let x = a.x; x <= a.x + a.w; x++) {
+			if (x < 0 || y < 0 || x > W || y > H) continue;
+			if (!insideLoop(o.pts, x + .001, y + .001)) continue;
+			let d = FAR;
+			for (const e of w) {
+				const q = toEdge(e, x, y);
+				if (q < d) d = q;
+			}
+			const k = y * (W + 1) + x;
+			if (d > far[k]) far[k] = d;
+		}
+	});
+	const farAt = (x, y) => {
+		const i = Math.max(0, Math.min(W - 1, Math.floor(x))), j = Math.max(0, Math.min(H - 1, Math.floor(y))), u = x - i, v = y - j;
+		const a = far[j * (W + 1) + i], b = far[j * (W + 1) + i + 1], c = far[(j + 1) * (W + 1) + i], d = far[(j + 1) * (W + 1) + i + 1];
+		return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+	};
+	const spots = [[
+		L.start.x,
+		L.start.y,
+		5
+	], [
+		L.vault.x,
+		L.vault.y,
+		4.5
+	]];
+	for (const p of L.placements) spots.push([
+		p.tile.x,
+		p.tile.y,
+		p.kind === "trap" ? 2.6 : 2.4
+	]);
+	for (const p of L.decor ?? []) spots.push([
+		p.tile.x,
+		p.tile.y,
+		2.2
+	]);
+	for (const p of L.pillars ?? []) spots.push([
+		p.x + .5,
+		p.y + .5,
+		3
+	]);
+	for (const f of L.folk ?? []) spots.push([
+		f.x - .5,
+		f.y - .5,
+		2.6
+	]);
+	const doors = portals.map((p) => [
+		(p.x0 + p.x1) / 2,
+		(p.y0 + p.y1) / 2,
+		Math.max(p.x1 - p.x0, p.y1 - p.y0) / 2 + 2.6
+	]);
+	const clearOf = (x, y, m, withDoors = true) => {
+		for (const [sx, sy, r] of spots) if ((sx + .5 - x) * (sx + .5 - x) + (sy + .5 - y) * (sy + .5 - y) < (r + m) * (r + m)) return false;
+		if (withDoors) {
+			for (const [sx, sy, r] of doors) if ((sx - x) * (sx - x) + (sy - y) * (sy - y) < (r + m) * (r + m)) return false;
+		}
+		return true;
+	};
+	const poolKind = POOL[set] ?? null;
+	if (poolKind) areas.forEach((a, i) => {
+		if (a.rise || a.open || a.kind === "gang" || Math.min(a.w, a.h) < 16) return;
+		const seed = a.seed ?? i, tiles = [];
+		const most = a.kind === "bossrom" ? .62 : .55;
+		for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
+			if (own[y * W + x] !== i || !clearOf(x + .5, y + .5, .4)) continue;
+			const n = noise(x / 7.5 + 11, y / 7.5, seed + 900) * .8 + noise(x / 3.1, y / 3.1, seed + 901) * .2, near = Math.max(0, 1 - farAt(x + .5, y + .5) / 7);
+			const mid = a.kind === "bossrom" ? Math.max(0, 1 - (((x - a.x - a.w / 2) / (a.w / 2)) ** 2 + ((y - a.y - a.h / 2) / (a.h / 2)) ** 2) * 1.6) : 0;
+			if (n + near * .13 - mid * .5 > most + .08) tiles.push(y * W + x);
+		}
+		for (const t of tiles) {
+			own[t] = -1;
+			pool[t] = i;
+		}
+		for (let r = 0; r < 2; r++) for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
+			const t = y * W + x, wet = pool[t] === i;
+			if (!wet && own[t] !== i) continue;
+			let n = 0;
+			for (const d of [
+				1,
+				-1,
+				W,
+				-W
+			]) if (pool[t + d] === i) n++;
+			if (wet && n < 2) {
+				pool[t] = -1;
+				own[t] = i;
+			} else if (!wet && n >= 3 && clearOf(x + .5, y + .5, .4)) {
+				own[t] = -1;
+				pool[t] = i;
+			}
+		}
+		const seeds = portals.filter((p) => p.a === i || p.b === i).map((p) => {
+			const inX = p.side === "E" || p.side === "W" ? p.a === i === (p.side === "E") ? -1 : 0 : 0, inY = p.side === "N" || p.side === "S" ? p.a === i === (p.side === "S") ? -1 : 0 : 0;
+			return (Math.floor((p.y0 + p.y1) / 2) + inY) * W + Math.floor((p.x0 + p.x1) / 2) + inX;
+		});
+		for (const [sx, sy] of spots) if (own[sy * W + sx] === i) seeds.push(sy * W + sx);
+		if (seeds.length) {
+			const seen = new Uint8Array(W * H), wide = (t) => own[t] === i && [
+				1,
+				-1,
+				W,
+				-W
+			].every((d) => pool[t + d] !== i);
+			const q = [seeds[0]];
+			seen[seeds[0]] = 1;
+			while (q.length) {
+				const t = q.pop();
+				for (const d of [
+					1,
+					-1,
+					W,
+					-W
+				]) if (!seen[t + d] && (wide(t + d) || own[t + d] === i && seeds.includes(t + d))) {
+					seen[t + d] = 1;
+					q.push(t + d);
+				}
+			}
+			if (seeds.some((s) => own[s] === i && !seen[s] && ![
+				1,
+				-1,
+				W,
+				-W
+			].some((d) => seen[s + d]))) {
+				for (let t = 0; t < pool.length; t++) if (pool[t] === i) {
+					pool[t] = -1;
+					own[t] = i;
+				}
+			}
+		}
+	});
+	const calm = new Float32Array((W + 1) * (H + 1)).fill(1);
+	const hush = (x, y, r) => {
+		const R = Math.ceil(r);
+		for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
+			const X = x + i, Y = y + j;
+			if (X < 0 || Y < 0 || X > W || Y > H) continue;
+			const v = Math.sqrt(i * i + j * j) / r, k = Y * (W + 1) + X;
+			if (v < calm[k]) calm[k] = v < .34 ? 0 : (v - .34) / .66;
+		}
+	};
+	for (let t = 0; t < pool.length; t++) if (pool[t] >= 0 && [
+		1,
+		-1,
+		W,
+		-W
+	].some((d) => own[t + d] >= 0)) for (const [i, j] of [
+		[0, 0],
+		[1, 0],
+		[0, 1],
+		[1, 1]
+	]) hush(t % W + i, Math.floor(t / W) + j, 2.4);
+	areas.forEach((a) => {
+		if (a.rise && a.steps) {
+			for (let x = a.x - 1; x <= a.x + a.w + 1; x++) for (let y = a.y - 1; y <= a.y + a.h + 1; y++) calm[y * (W + 1) + x] = 0;
+			for (let x = a.x; x <= a.x + a.w; x += 2) {
+				hush(x, a.y, 4);
+				hush(x, a.y + a.h, 4);
+			}
+			for (let y = a.y; y <= a.y + a.h; y += 2) {
+				hush(a.x, y, 4);
+				hush(a.x + a.w, y, 4);
+			}
+		}
+	});
+	hush(L.vault.x, L.vault.y, 4);
+	hush(L.vault.x + 1, L.vault.y + 1, 4);
+	for (const p of L.pillars ?? []) hush(p.x + 1, p.y + 1, 3);
+	for (const p of L.placements) if (p.kind === "trap") hush(p.tile.x, p.tile.y, 3);
+	const yard = areas.some((a) => a.open);
+	const big = natural ? .85 : yard ? .2 : .13, small = natural ? .24 : yard ? .05 : .04;
+	const wave = (x, y) => {
+		const n = noise(x / 6.3, y / 6.3, 4001) - .5, m = noise(x / 2.4, y / 2.4, 4002) - .5;
+		const near = natural ? Math.max(0, 1 - farAt(x, y) / 2.6) : 0;
+		return n * 2 * big + m * 2 * small + near * near * .5;
+	};
+	const bump = (x, y) => {
+		const i = Math.max(0, Math.min(W - 1, Math.floor(x))), j = Math.max(0, Math.min(H - 1, Math.floor(y))), u = x - i, v = y - j;
+		const p = j * (W + 1) + i, q = p + W + 1;
+		const c = (calm[p] + (calm[p + 1] - calm[p]) * u) * (1 - v) + (calm[q] + (calm[q + 1] - calm[q]) * u) * v;
+		return c > 0 ? wave(x, y) * c : 0;
+	};
+	/** The area a point belongs to; just outside the outline, the nearest one. */
+	const areaAt = (x, y) => {
+		const tx = Math.floor(x), ty = Math.floor(y);
+		if (tx < 0 || ty < 0 || tx >= W || ty >= H) return -1;
+		const t = ty * W + tx, a = own[t] >= 0 ? own[t] : pool[t];
+		if (a >= 0) return a;
+		let best = -1, bd = 9;
+		for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+			const X = tx + i, Y = ty + j;
+			if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+			const o = own[Y * W + X] >= 0 ? own[Y * W + X] : pool[Y * W + X];
+			const d = (X + .5 - x) * (X + .5 - x) + (Y + .5 - y) * (Y + .5 - y);
+			if (o >= 0 && d < bd) {
+				bd = d;
+				best = o;
+			}
+		}
+		return best;
+	};
+	const lie = (i, x, y) => areaHeight(areas[i], x, y) + bump(x, y);
+	const ground = (x, y) => {
+		const i = areaAt(x, y);
+		if (i < 0) return 0;
+		const a = areas[i], t = Math.floor(y) * W + Math.floor(x);
+		if (pool[t] === i) return (a.floor ?? 0) - POOL_BED;
+		return areaHeight(a, x, y) + bump(x, y);
+	};
+	const daises = [];
+	if (!natural && !yard) areas.forEach((a, i) => {
+		if (a.rise || a.kind === "gang" || Math.min(a.w, a.h) < 20) return;
+		const cx = a.x + a.w / 2, cy = a.y + a.h / 2, seed = a.seed ?? i;
+		if (a.kind !== "bossrom" && dice(seed, 31) < .45) return;
+		const R = a.kind === "bossrom" ? Math.min(a.w, a.h) * .2 : 4.4 + dice(seed, 32) * 1.6;
+		if (farAt(cx, cy) < Math.min(8.9, R + 2.5) || (L.pillars ?? []).some((p) => (p.x + 1 - cx) ** 2 + (p.y + 1 - cy) ** 2 < (R + 2) ** 2)) return;
+		daises.push({
+			x: cx,
+			y: cy,
+			r: R,
+			h: .34
+		});
+		if (a.kind === "bossrom" || dice(seed, 33) < .6) daises.push({
+			x: cx,
+			y: cy,
+			r: R - 1,
+			h: .34
+		});
+	});
+	const rise = (x, y) => {
+		let h = 0;
+		for (const d of daises) if ((x - d.x) * (x - d.x) + (y - d.y) * (y - d.y) < d.r * d.r) h += d.h;
+		return h;
+	};
+	const height_ = (x, y) => ground(x, y) + (daises.length ? rise(x, y) : 0);
+	const solids = [], solidBin = /* @__PURE__ */ new Map(), brittle = [], pieces = [], ledges = [];
+	const addSolid = (s) => {
+		solids.push(s);
+		const r = s.hy ? Math.sqrt(s.hx * s.hx + s.hy * s.hy) : s.hx;
+		cells(s.x - r, s.y - r, s.x + r, s.y + r, 1.4, (k) => {
+			const l = solidBin.get(k);
+			if (l) l.push(s);
+			else solidBin.set(k, [s]);
+		});
+	};
+	/** The solid parts of a sculpted piece where it stands. */
+	const place = (p, x, y, z, yaw, size, of) => {
+		const [kit, part, k0] = p, k = k0 * size;
+		if (SOFT.has(part)) return;
+		const trunk = TRUNK[part];
+		if (trunk) {
+			addSolid({
+				x,
+				y,
+				ux: 1,
+				uy: 0,
+				hx: trunk * k,
+				hy: 0,
+				lo: z - 1,
+				hi: z + 7 * k,
+				of
+			});
+			return;
+		}
+		const C = cosine(yaw), S = sine(yaw);
+		for (const [lx, lz, hx, hy, deg, lo, hi] of SOLIDS[`${kit}/${part}`] ?? []) {
+			if (hi * k < .3) continue;
+			const c = cosine(deg * 3.141592653589793 / 180), s = sine(deg * 3.141592653589793 / 180);
+			addSolid({
+				x: x + (lx * C + lz * S) * k,
+				y: y + (-lx * S + lz * C) * k,
+				ux: c * C + s * S,
+				uy: -c * S + s * C,
+				hx: hx * k,
+				hy: hy * k,
+				lo: z + lo * k,
+				hi: z + hi * k,
+				of
+			});
+		}
+	};
+	const breakable = (part, x, y, z, r, prize = false) => {
+		brittle.push({
+			id: brittle.length,
+			x,
+			y,
+			z,
+			r,
+			part,
+			prize
+		});
+		return brittle.length - 1;
+	};
+	for (const p of L.pillars ?? []) {
+		const x = p.x + 1, y = p.y + 1, z = ground(x, y);
+		if (own[p.y * W + p.x] < 0) continue;
+		addSolid({
+			x,
+			y,
+			ux: 1,
+			uy: 0,
+			hx: natural ? 1.05 : .98,
+			hy: 0,
+			lo: z - 1,
+			hi: z + 60,
+			of: -1
+		});
+	}
+	{
+		const x = L.vault.x + .5, y = L.vault.y + .5;
+		place([
+			"felles",
+			"kiste",
+			1
+		], x, y, ground(x, y), 0, 1.35, -1);
+	}
+	for (const f of L.folk ?? []) {
+		const z = height_(f.x, f.y);
+		addSolid({
+			x: f.x,
+			y: f.y,
+			ux: 1,
+			uy: 0,
+			hx: .42,
+			hy: 0,
+			lo: z,
+			hi: z + 1.9,
+			of: -1
+		});
+	}
+	const decor = (L.decor ?? []).map((d, index) => {
+		const x = d.tile.x + .5, y = d.tile.y + .5;
+		if (own[d.tile.y * W + d.tile.x] < 0) return {
+			index,
+			brittle: -1
+		};
+		const z = height_(x, y), yaw = -d.rotation * 3.141592653589793 / 180, C = cosine(yaw), S = sine(yaw);
+		let last = -1;
+		for (const q of partsOf(set, d.piece, index * 37 + 5)) {
+			const px = x + q.dx * C + q.dz * S, py = y - q.dx * S + q.dz * C;
+			const of = BRITTLE.has(q.p[1]) && d.piece !== "esse" ? q.dy > .3 && last >= 0 ? last : last = breakable(q.p[1], px, py, z, .5 * q.p[2] * q.size) : -1;
+			pieces.push({
+				p: q.p,
+				x: px,
+				y: py,
+				z: z + q.dy,
+				yaw: yaw + q.yaw,
+				size: q.size,
+				of
+			});
+			place(q.p, px, py, z + q.dy, yaw + q.yaw, q.size, of);
+		}
+		for (const [lx, lz, hx, hy, lo, hi] of SOLID_DECOR[d.piece] ?? []) addSolid({
+			x: x + lx * C + lz * S,
+			y: y - lx * S + lz * C,
+			ux: C,
+			uy: -S,
+			hx,
+			hy,
+			lo: z + lo,
+			hi: z + hi,
+			of: -1
+		});
+		return {
+			index,
+			brittle: last
+		};
+	});
+	for (const p of portals) {
+		const flat = p.side === "N" || p.side === "S", s = p.side === "S" || p.side === "E" ? 1 : -1, mx = (p.x0 + p.x1) / 2, my = (p.y0 + p.y1) / 2;
+		const ha = areaHeight(areas[p.a], mx, my), hb = areaHeight(areas[p.b], mx, my);
+		if (Math.abs(ha - hb) < .7) continue;
+		const back = (ha > hb ? -s : s) * .35, len = Math.max(p.x1 - p.x0, p.y1 - p.y0), z = Math.max(ha, hb);
+		addSolid({
+			x: mx + (flat ? 0 : back),
+			y: my + (flat ? back : 0),
+			ux: flat ? 1 : 0,
+			uy: flat ? 0 : 1,
+			hx: len / 2,
+			hy: .2,
+			lo: z,
+			hi: z + .95,
+			of: -1
+		});
+	}
+	const busy = (x, y, r) => solids.some((s) => (s.x - x) * (s.x - x) + (s.y - y) * (s.y - y) < (r + Math.max(s.hx, s.hy)) * (r + Math.max(s.hx, s.hy)));
+	areas.forEach((a, i) => {
+		if (a.rise || a.kind === "gang" || Math.min(a.w, a.h) < 18) return;
+		const seed = a.seed ?? i, o = outlines[i], c = a.ceiling ?? 5;
+		const room = a.open ? 5.5 : natural ? c - 3.4 : c * .62 - 2.2, steps = Math.max(0, Math.min(5, Math.floor(room / 1.05)));
+		if (steps < 2) return;
+		const walls = o.edges.filter((e) => e.other < 0);
+		const count = a.w * a.h > 1500 ? 2 : 1;
+		let made = 0;
+		for (let t = 0; t < 26 && made < count; t++) {
+			let k = Math.floor(dice(seed, t, 41) * walls.length), at = dice(seed, t, 42);
+			const way = [];
+			let good = true;
+			for (let s = 0; s <= steps && good; s++) {
+				const top = s === steps, w = top ? 3.4 : 1.7 - s * .05, d = top ? 2.3 : 1.55;
+				const e = walls[k];
+				if (!e) {
+					good = false;
+					break;
+				}
+				const len = Math.sqrt((e.x1 - e.x0) ** 2 + (e.y1 - e.y0) ** 2);
+				const px = e.x0 + (e.x1 - e.x0) * at, py = e.y0 + (e.y1 - e.y0) * at, back = d / 2 - (natural ? .5 : .12);
+				const x = px + e.nx * back, y = py + e.ny * back;
+				const q = own[Math.floor(py + e.ny * d) * W + Math.floor(px + e.nx * d)];
+				if (len < .6 || q !== i || !clearOf(x, y, top ? 1.8 : .9) || busy(x, y, w / 2 + .2) || way.some((v) => (v.x - x) ** 2 + (v.y - y) ** 2 < 4)) {
+					good = false;
+					break;
+				}
+				way.push({
+					x,
+					y,
+					yaw: 0,
+					w,
+					d
+				});
+				const v = way[way.length - 1];
+				v.nx = e.nx;
+				v.ny = e.ny;
+				let go = s === steps - 1 ? 3.5 : 2.55 + s * .1, u = at * len;
+				for (let n = 0; n < 8 && go > 0; n++) {
+					const f = walls[k], l = Math.sqrt((f.x1 - f.x0) ** 2 + (f.y1 - f.y0) ** 2);
+					if (u + go <= l) {
+						at = (u + go) / l;
+						go = 0;
+						break;
+					}
+					go -= l - u;
+					u = 0;
+					const next = walls[(k + 1) % walls.length];
+					if (Math.abs(next.x0 - f.x1) + Math.abs(next.y0 - f.y1) > .1) {
+						good = false;
+						break;
+					}
+					k = (k + 1) % walls.length;
+					at = 0;
+				}
+			}
+			if (!good || way.length !== steps + 1) continue;
+			const base = Math.min(...way.map((v) => ground(v.x, v.y)));
+			way.forEach((v, s) => {
+				const n = v, top = s === steps;
+				const hi = base + (s + 1) * 1.05, lo = top && steps > 2 ? hi - .55 : ground(v.x, v.y) - .6;
+				ledges.push({
+					x: v.x,
+					y: v.y,
+					yaw: angle(n.nx, n.ny),
+					w: v.w,
+					d: v.d,
+					lo,
+					hi,
+					kind: top ? "hylle" : "blokk"
+				});
+				addSolid({
+					x: v.x,
+					y: v.y,
+					ux: n.ny,
+					uy: -n.nx,
+					hx: v.w / 2,
+					hy: v.d / 2,
+					lo,
+					hi,
+					of: -1
+				});
+				if (top) for (const [q, part, size] of [
+					[
+						-.95,
+						"kiste",
+						.62
+					],
+					[
+						.35,
+						"krukke",
+						.8
+					],
+					[
+						1.15,
+						"krukke",
+						.62
+					]
+				]) {
+					const x = v.x + n.ny * q - n.nx * .35, y = v.y - n.nx * q - n.ny * .35, id = breakable(part, x, y, hi, .5, part === "kiste");
+					pieces.push({
+						p: [
+							"felles",
+							part,
+							1
+						],
+						x,
+						y,
+						z: hi,
+						yaw: angle(n.nx, n.ny) + (part === "kiste" ? 0 : q),
+						size,
+						of: id
+					});
+					place([
+						"felles",
+						part,
+						1
+					], x, y, hi, angle(n.nx, n.ny) + (part === "kiste" ? 0 : q), size, id);
+				}
+			});
+			made++;
+		}
+	});
+	for (const o of outlines) for (const e of o.edges) {
+		const a = areas[e.area];
+		if (e.other >= 0 || a.rise && a.steps) continue;
+		const len = Math.sqrt((e.x1 - e.x0) ** 2 + (e.y1 - e.y0) ** 2), n = e.cleft ? 0 : Math.round(len / 2.7);
+		for (let j = 0; j < n; j++) {
+			const t = (j + .5) / n, wx = e.x0 + (e.x1 - e.x0) * t, wy = e.y0 + (e.y1 - e.y0) * t, s = dice(Math.round(wx * 9), Math.round(wy * 9), 7);
+			if (s > (a.kind === "gang" || a.rise ? .34 : .5)) continue;
+			const list = EDGES[set], sum = list.reduce((q, l) => q + l[0], 0);
+			let pick = dice(Math.round(wx * 9), Math.round(wy * 9), 8) * sum;
+			const p = (list.find((l) => (pick -= l[0]) < 0) ?? list[0])[1], size = .8 + dice(Math.round(wx * 9), Math.round(wy * 9), 9) * .4;
+			const wood = BRITTLE.has(p[1]), many = wood && s < .24 ? 3 : 1;
+			for (let m = 0; m < many; m++) {
+				const off = .62 + (m === 2 ? .75 : 0), slide = m === 1 ? .95 : m === 2 ? .45 : 0, k = size * (m ? .82 : 1);
+				const x = wx + e.nx * off + (e.x1 - e.x0) / len * slide, y = wy + e.ny * off + (e.y1 - e.y0) / len * slide;
+				if (own[Math.floor(y) * W + Math.floor(x)] !== e.area || !clearOf(x, y, .2, true) || busy(x, y, .35)) continue;
+				const z = height_(x, y), yaw = dice(Math.round(x * 9), Math.round(y * 9), 10) * 6.28;
+				const id = wood ? breakable(p[1], x, y, z, .5 * p[2] * k) : -1;
+				pieces.push({
+					p,
+					x,
+					y,
+					z,
+					yaw,
+					size: k,
+					of: id
+				});
+				place(p, x, y, z, yaw, k, id);
+			}
+		}
+	}
+	const solidsAt = (tx, ty) => solidBin.get(Math.floor(ty / CELL) * CW + Math.floor(tx / CELL)) ?? NOTHING;
+	return {
+		width: W,
+		height: H,
+		natural,
+		outlines,
+		portals,
+		own,
+		pool,
+		poolKind,
+		far,
+		solids,
+		pieces,
+		decor,
+		ledges,
+		daises,
+		brittle,
+		lie,
+		ground,
+		height_,
+		wallsAt,
+		solidsAt
+	};
+}
+/** The yaw that looks along (x, y): atan2(x, y), worked out by hand so every machine gets the same. */
+function angle(x, y) {
+	const ax = Math.abs(x), ay = Math.abs(y), q = Math.max(ax, ay) > 0 ? Math.min(ax, ay) / Math.max(ax, ay) : 0, s = q * q;
+	let r = ((-.0464964749 * s + .15931422) * s - .327622764) * s * q + q;
+	if (ax > ay) r = 1.57079637 - r;
+	if (y < 0) r = 3.14159274 - r;
+	return x < 0 ? -r : r;
+}
+/** Room for a body of this size, clear of the walls. */
+function roomFor(outline, x, y, r) {
+	if (!insideLoop(outline.pts, x, y)) return false;
+	for (const e of outline.edges) if (e.other < 0 && toEdge(e, x, y) < r) return false;
+	return true;
+}
+/** The tile nearest (x, y) with that much room round it (which is not taken), or null. */
+function nearestRoom(outline, at, r, taken) {
+	for (let ring = 0; ring < 26; ring++) {
+		let best = null, bd = 1e9;
+		for (let j = -ring; j <= ring; j++) for (let i = -ring; i <= ring; i++) {
+			if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+			const x = at.x + i, y = at.y + j, d = i * i + j * j;
+			if (d < bd && !taken(x, y) && roomFor(outline, x + .5, y + .5, r)) {
+				bd = d;
+				best = {
+					x,
+					y
+				};
+			}
+		}
+		if (best) return best;
+	}
+	return null;
+}
 // src/core/types.ts
 /** Floors of a castle: the cellar, the castle floor and the tower. */
 var FLOORS = [
@@ -1017,10 +4944,26 @@ function buildCastleMap(input, opts = {}) {
 		const L = castle.layout;
 		const x0 = origin(0);
 		const inside = (x, y) => x >= 0 && y >= 0 && x < MAP_TILES && y < MAP_TILES;
-		for (const a of L.areas) for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) {
-			if (!inside(x, y)) continue;
-			tiles[idx(x0 + x, y)] = 0;
-			roomOf[idx(x0 + x, y)] = a.room;
+		const relief = reliefOf(L, MAP_TILES, MAP_TILES);
+		for (let y = 0; y < MAP_TILES; y++) for (let x = 0; x < MAP_TILES; x++) {
+			const t = y * MAP_TILES + x, o = relief.own[t], wet = relief.pool[t];
+			if (o < 0 && wet < 0) continue;
+			tiles[idx(x0 + x, y)] = o >= 0 ? 0 : 4;
+			roomOf[idx(x0 + x, y)] = L.areas[o >= 0 ? o : wet].room;
+			if (o < 0) continue;
+			const z = relief.height_(x + .5, y + .5);
+			if (relief.wallsAt(x, y).some((e) => toEdge(e, x + .5, y + .5) < .4)) {
+				tiles[idx(x0 + x, y)] = 5;
+				continue;
+			}
+			for (const s of relief.solidsAt(x, y)) {
+				if (s.of >= 0 || s.hi <= z + .44 || s.lo >= z + 1.75) continue;
+				const dx = x + .5 - s.x, dy = y + .5 - s.y;
+				if (s.hy === 0 ? dx * dx + dy * dy < (s.hx + .28) ** 2 : Math.abs(dx * s.ux + dy * s.uy) < s.hx + .28 && Math.abs(-dx * s.uy + dy * s.ux) < s.hy + .28) {
+					tiles[idx(x0 + x, y)] = 5;
+					break;
+				}
+			}
 		}
 		for (const p of L.pillars ?? []) for (const [dx, dy] of [
 			[0, 0],
@@ -1043,11 +4986,10 @@ function buildCastleMap(input, opts = {}) {
 			const t = idx(x0 + i % MAP_TILES, Math.floor(i / MAP_TILES));
 			if (tiles[t] === 0) tiles[t] = 5;
 		}
-		for (const p of L.decor ?? []) if (DECOR[p.piece]?.solid && tiles[idx(x0 + p.tile.x, p.tile.y)] === 0) tiles[idx(x0 + p.tile.x, p.tile.y)] = 5;
 		for (const pl of L.placements) {
 			const wx = x0 + pl.tile.x;
 			const wy = pl.tile.y;
-			if (tiles[idx(wx, wy)] !== 0) {
+			if (tiles[idx(wx, wy)] !== 0 && tiles[idx(wx, wy)] !== 5) {
 				errors.push(`${pl.id} står ikke på gulvet.`);
 				continue;
 			}
@@ -1188,12 +5130,14 @@ function buildCastleMap(input, opts = {}) {
 		const dist = floodDistances(walkMask(tiles), width, height, Math.floor(start.x), Math.floor(start.y), jumps);
 		const gx = Math.floor(goal.x);
 		const gy = Math.floor(goal.y);
-		if (![
+		const near = [
 			[gx + 1, gy],
 			[gx - 1, gy],
 			[gx, gy + 1],
 			[gx, gy - 1]
-		].some(([x, y]) => (dist[idx(x, y)] ?? -1) >= 0)) errors.push(secretDoors.length > 0 ? "Det finnes ingen vei fra inngangen til skattkammeret (hemmelige dører teller ikke)." : "Det finnes ingen vei fra inngangen til skattkammeret.");
+		];
+		if (castle.layout) near.push([gx + 2, gy], [gx - 2, gy], [gx, gy + 2], [gx, gy - 2]);
+		if (!near.some(([x, y]) => (dist[idx(x, y)] ?? -1) >= 0)) errors.push(secretDoors.length > 0 ? "Det finnes ingen vei fra inngangen til skattkammeret (hemmelige dører teller ikke)." : "Det finnes ingen vei fra inngangen til skattkammeret.");
 	}
 	return {
 		width,
@@ -2312,7 +6256,8 @@ function transparent(g, tx, ty) {
 	return g.sight[ty * g.width + tx] === 1;
 }
 /** True if a circle at (x, y) with radius r overlaps any non-walkable tile. */
-function circleHitsWall(g, x, y, r) {
+function circleHitsWall(g, x, y, r, z) {
+	if (g.world) return overlaps(g, g.world, x, y, r, z);
 	const minX = Math.floor(x - r);
 	const maxX = Math.floor(x + r);
 	const minY = Math.floor(y - r);
@@ -2333,6 +6278,10 @@ function circleHitsWall(g, x, y, r) {
 * Large moves are split into steps of at most 0.25 tiles so nothing tunnels.
 */
 function moveBody(g, body, dx, dy, r) {
+	if (g.world) {
+		slide(g, g.world, body, dx, dy, r);
+		return;
+	}
 	if (g.smooth) {
 		glideBody(g, body, dx, dy, r);
 		return;
@@ -2440,6 +6389,180 @@ function hasClearPath(g, ax, ay, bx, by, r) {
 		if (circleHitsWall(g, ax + dx * t, ay + dy * t, r)) return false;
 	}
 	return true;
+}
+/** How tall a hero is, for walking in under things. */
+var TALL = 1.75;
+/** The deepest overlap of a circle with anything solid, as a push out of it: written into `out`, 0 when clear. */
+var out = {
+	depth: 0,
+	x: 0,
+	y: 0,
+	of: -1
+};
+function deepest(g, w, x, y, r, z, bold) {
+	const R = w.relief, tx = Math.floor(x), ty = Math.floor(y);
+	out.depth = 1e-9;
+	out.of = -1;
+	const hit = (depth, nx, ny, of = -1) => {
+		if (depth <= out.depth) return;
+		out.depth = depth;
+		out.x = nx;
+		out.y = ny;
+		out.of = of;
+	};
+	for (const e of R.wallsAt(tx, ty)) {
+		const ex = e.x1 - e.x0, ey = e.y1 - e.y0, q = ex * ex + ey * ey;
+		const t = ((x - e.x0) * ex + (y - e.y0) * ey) / q, k = t < 0 ? 0 : t > 1 ? 1 : t;
+		const ax = x - e.x0 - ex * k, ay = y - e.y0 - ey * k, d = Math.sqrt(ax * ax + ay * ay);
+		if (d >= r) continue;
+		const side = ax * e.nx + ay * e.ny;
+		if (t > 0 && t < 1) hit(side >= 0 ? r - d : r + d, e.nx, e.ny);
+		else if (d > 1e-6) hit(r - d, ax / d, ay / d);
+	}
+	for (const s of R.solidsAt(tx, ty)) {
+		if (s.hi <= z + .5 || s.lo >= z + 1.75 || s.of >= 0 && w.gone[s.of] === 1) continue;
+		solidPush(s, x, y, r, hit);
+	}
+	const own = R.own, W = R.width, here = own[ty * W + tx];
+	for (let j = Math.floor(y - r); j <= Math.floor(y + r); j++) for (let i = Math.floor(x - r); i <= Math.floor(x + r); i++) {
+		if (i < 0 || j < 0 || i >= W || j >= R.height) continue;
+		const t = j * W + i, o = own[t];
+		let shut = g.walk[t] === 0 && w.open[t] === 1;
+		if (!shut && !bold && R.pool[t] >= 0) shut = true;
+		if (!shut && o >= 0 && o !== here && here >= 0) {
+			const px = x < i ? i + .02 : x > i + 1 ? i + .98 : x, py = y < j ? j + .02 : y > j + 1 ? j + .98 : y, h = R.height_(px, py);
+			if (h > z + .5 || !bold && h < z - .7) shut = true;
+		}
+		if (!shut) continue;
+		const cx = x < i ? i : x > i + 1 ? i + 1 : x, cy = y < j ? j : y > j + 1 ? j + 1 : y, ex = x - cx, ey = y - cy, d = Math.sqrt(ex * ex + ey * ey);
+		if (d > 1e-9 && d < r) hit(r - d, ex / d, ey / d);
+	}
+	return out.depth > 1e-9;
+}
+function solidPush(s, x, y, r, hit) {
+	const dx = x - s.x, dy = y - s.y;
+	if (s.hy === 0) {
+		const d = Math.sqrt(dx * dx + dy * dy);
+		if (d >= r + s.hx) return;
+		if (d > 1e-6) hit(r + s.hx - d, dx / d, dy / d, s.of);
+		else hit(r + s.hx, 1, 0, s.of);
+		return;
+	}
+	const a = dx * s.ux + dy * s.uy, b = -dx * s.uy + dy * s.ux;
+	const ca = a < -s.hx ? -s.hx : a > s.hx ? s.hx : a, cb = b < -s.hy ? -s.hy : b > s.hy ? s.hy : b;
+	const ea = a - ca, eb = b - cb, d = Math.sqrt(ea * ea + eb * eb);
+	if (d >= r) return;
+	if (d > 1e-6) {
+		const na = ea / d, nb = eb / d;
+		hit(r - d, na * s.ux - nb * s.uy, na * s.uy + nb * s.ux, s.of);
+		return;
+	}
+	const pa = s.hx - Math.abs(a), pb = s.hy - Math.abs(b);
+	if (pa < pb) {
+		const q = a < 0 ? -1 : 1;
+		hit(r + pa, q * s.ux, q * s.uy, s.of);
+	} else {
+		const q = b < 0 ? -1 : 1;
+		hit(r + pb, -q * s.uy, q * s.ux, s.of);
+	}
+}
+function overlaps(g, w, x, y, r, z) {
+	const t = Math.floor(y) * g.width + Math.floor(x);
+	if ((w.relief.own[t] ?? -1) < 0 && (z === void 0 || (w.relief.pool[t] ?? -1) < 0) && !insideAny(w.relief, x, y)) return true;
+	return deepest(g, w, x, y, r, z ?? w.relief.height_(x, y), z !== void 0);
+}
+/** Inside some room's outline (tiles only know about their middles). */
+function insideAny(R, x, y) {
+	const tx = Math.floor(x), ty = Math.floor(y);
+	for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+		const t = (ty + j) * R.width + tx + i, o = R.own[t] ?? -1;
+		if (o >= 0 && insideLoop(R.outlines[o].pts, x, y)) return true;
+	}
+	return false;
+}
+/** The breakable a body ran into on its last move, −1 = none. */
+var touched = -1;
+function slide(g, w, body, dx, dy, r) {
+	touched = -1;
+	const len = Math.sqrt(dx * dx + dy * dy);
+	if (len === 0) return;
+	const bold = body.z !== void 0, steps = Math.max(1, Math.ceil(len / .2));
+	const reach = bold ? r : Math.min(r, .75);
+	for (let i = 0; i < steps; i++) {
+		const ox = body.x, oy = body.y;
+		body.x += dx / steps;
+		body.y += dy / steps;
+		let clear = false;
+		for (let k = 0; k < 6; k++) {
+			const z = bold ? body.z : w.relief.height_(body.x, body.y);
+			if (!deepest(g, w, body.x, body.y, reach, z, bold)) {
+				clear = true;
+				break;
+			}
+			if (out.of >= 0) touched = out.of;
+			body.x += out.x * (out.depth + 1e-6);
+			body.y += out.y * (out.depth + 1e-6);
+		}
+		if (!clear || !fine(w.relief, body.x, body.y, bold)) {
+			if (!fine(w.relief, body.x, body.y, bold) || out.depth > .12) {
+				body.x = ox;
+				body.y = oy;
+				return;
+			}
+		}
+	}
+}
+function fine(R, x, y, bold) {
+	const t = Math.floor(y) * R.width + Math.floor(x);
+	return (R.own[t] ?? -1) >= 0 || bold && (R.pool[t] ?? -1) >= 0 || insideAny(R, x, y);
+}
+/** What is under the feet at (x, y) for someone at height z: the ground, or the highest top they stand over. */
+function floorUnder(w, x, y, z) {
+	let h = w.relief.height_(x, y);
+	for (const s of w.relief.solidsAt(Math.floor(x), Math.floor(y))) {
+		if (s.hi <= h || s.hi > z + .5 || s.of >= 0 && w.gone[s.of] === 1) continue;
+		const dx = x - s.x, dy = y - s.y;
+		if (s.hy === 0) {
+			if (dx * dx + dy * dy > (s.hx + .16) * (s.hx + .16)) continue;
+		} else if (Math.abs(dx * s.ux + dy * s.uy) > s.hx + .16 || Math.abs(-dx * s.uy + dy * s.ux) > s.hy + .16) continue;
+		h = s.hi;
+	}
+	return h;
+}
+/** Is there room over someone's head to rise to z? The lowest underside above them, or Infinity. */
+function roofOver(w, x, y, z) {
+	let h = 1e400;
+	for (const s of w.relief.solidsAt(Math.floor(x), Math.floor(y))) {
+		if (s.lo < z + 1.75 - .3 || s.lo >= h || s.of >= 0 && w.gone[s.of] === 1) continue;
+		const dx = x - s.x, dy = y - s.y;
+		if (s.hy === 0 ? dx * dx + dy * dy < s.hx * s.hx : Math.abs(dx * s.ux + dy * s.uy) < s.hx && Math.abs(-dx * s.uy + dy * s.ux) < s.hy) h = s.lo;
+	}
+	return h;
+}
+var JUMP = 8.35;
+function fall(w, b, dt) {
+	const floor = floorUnder(w, b.x, b.y, b.z);
+	if (b.vz <= 0 && b.z - floor < .5700000000000001 && b.vz > -.001) {
+		b.z = floor;
+		b.vz = 0;
+		return true;
+	}
+	b.vz -= 21 * dt;
+	let z = b.z + b.vz * dt;
+	if (b.vz > 0) {
+		const roof = roofOver(w, b.x, b.y, b.z);
+		if (z + 1.75 > roof) {
+			z = Math.max(b.z, roof - TALL);
+			b.vz = 0;
+		}
+	}
+	if (b.vz <= 0 && z <= floor) {
+		b.z = floor;
+		b.vz = 0;
+		return true;
+	}
+	b.z = z;
+	return false;
 }
 // src/core/combat/loadout.ts
 /** Multiplies every amount in a list of effects. */
@@ -2568,269 +6691,199 @@ function levelMods(classId, level) {
 	return mods;
 }
 // src/core/run/cards.ts
+var TIERS = [
+	{
+		id: "vanlig",
+		name: "Vanlig",
+		weight: 52,
+		mult: 1,
+		rolls: 1
+	},
+	{
+		id: "uvanlig",
+		name: "Uvanlig",
+		weight: 27,
+		mult: 1.5,
+		rolls: 1
+	},
+	{
+		id: "sjelden",
+		name: "Sjelden",
+		weight: 13,
+		mult: 1.5,
+		rolls: 2
+	},
+	{
+		id: "episk",
+		name: "Episk",
+		weight: 6,
+		mult: 1.8,
+		rolls: 2
+	},
+	{
+		id: "legendarisk",
+		name: "Legendarisk",
+		weight: 2.2,
+		mult: 2.2,
+		rolls: 3
+	}
+];
+var pct = (v) => `${Math.round(v * 100)} %`;
 var LIFTS = {
 	styrke: {
 		name: "Rå styrke",
-		text: "+22 % skade med alt",
 		mods: {
-			damage: .22,
-			spellPower: .22
+			damage: .12,
+			spellPower: .12
 		},
-		max: 3
+		text: (k) => `+${pct(.12 * k)} skade med alt`
 	},
 	hurtighet: {
 		name: "Raske hender",
-		text: "+18 % angreps- og kastefart",
-		mods: { attackSpeed: .18 },
-		max: 3
+		mods: { attackSpeed: .1 },
+		text: (k) => `+${pct(.1 * k)} angreps- og kastefart`
 	},
 	blikk: {
 		name: "Falkeblikk",
-		text: "+12 % sjanse for kritisk treff",
-		mods: { crit: .12 },
-		max: 3
+		mods: { crit: .07 },
+		text: (k) => `+${pct(.07 * k)} sjanse for kritisk treff`
 	},
 	hud: {
 		name: "Jernhud",
-		text: "12 % mindre skade",
-		mods: { armor: .12 },
-		max: 3
+		mods: { armor: .07 },
+		text: (k) => `${pct(.07 * k)} mindre skade`
 	},
 	hjerte: {
 		name: "Stort hjerte",
-		text: "+22 % liv, og fyller på like mye",
-		mods: { health: .22 },
-		max: 3
+		mods: { health: .13 },
+		text: (k) => `+${pct(.13 * k)} liv, og fyller på like mye`
 	},
 	fot: {
 		name: "Lette føtter",
-		text: "+10 % løpefart",
-		mods: { speed: .1 },
-		max: 2
+		mods: { speed: .06 },
+		text: (k) => `+${pct(.06 * k)} løpefart`
 	},
 	torst: {
 		name: "Blodtørst",
-		text: "7 % av skaden blir til liv",
-		mods: { lifesteal: .07 },
-		max: 2
+		mods: { lifesteal: .035 },
+		text: (k) => `${(3.5 * k).toFixed(1).replace(".0", "").replace(".", ",")} % av skaden blir til liv`
 	},
 	flyt: {
 		name: "Klart hode",
-		text: "Evnene er klare 14 % fortere",
-		mods: { cooldown: .14 },
-		max: 3
+		mods: { cooldown: .08 },
+		text: (k) => `Evnene er klare ${pct(.08 * k)} fortere`
 	}
 };
-var AUTOS = {
-	kniver: {
-		name: "Svirrende kniver",
-		text: "Kniver går i ring rundt deg. Flere for hvert kort.",
-		school: "physical",
-		max: 3,
-		partner: "fot",
-		evo: {
-			name: "Knivstormen",
-			text: "Dobbelt så mange, i to ringer."
-		},
-		classes: [
-			"warrior",
-			"rogue",
-			"hunter",
-			"paladin"
-		]
-	},
-	lyn: {
-		name: "Kjedelyn",
-		text: "Slår ned i en fiende og hopper videre. Flere hopp for hvert kort.",
-		school: "nature",
-		max: 3,
-		partner: "blikk",
-		evo: {
-			name: "Uvær",
-			text: "Tre lyn om gangen."
-		},
-		classes: [
-			"shaman",
-			"druid",
-			"mage",
-			"paladin"
-		]
-	},
-	frostpuls: {
-		name: "Frostpuls",
-		text: "En kald ring som skader og sinker alle nær deg.",
-		school: "frost",
-		max: 3,
-		partner: "hud",
-		evo: {
-			name: "Fimbulvinter",
-			text: "Ringen fryser dem fast."
-		},
-		classes: [
-			"mage",
-			"deathknight",
-			"shaman",
-			"priest"
-		]
-	},
-	ildregn: {
-		name: "Ildregn",
-		text: "Glødende stein faller på fiendene. Flere for hvert kort.",
-		school: "fire",
-		max: 3,
-		partner: "styrke",
-		evo: {
-			name: "Dommedag",
-			text: "Dobbelt så mange, dobbelt så store."
-		},
-		classes: [
-			"mage",
-			"warlock",
-			"shaman",
-			"warrior"
-		]
-	},
-	aander: {
-		name: "Hjelpende ånder",
-		text: "Ånder flyr ut og finner fiendene selv. Flere for hvert kort.",
-		school: "shadow",
-		max: 3,
-		partner: "hurtighet",
-		evo: {
-			name: "Åndetoget",
-			text: "De kommer dobbelt så ofte."
-		},
-		classes: [
-			"warlock",
-			"priest",
-			"deathknight",
-			"hunter",
-			"druid"
-		]
-	},
-	torner: {
-		name: "Tornerustning",
-		text: "Den som slår deg, stikker seg. Alle rundt også.",
-		school: "nature",
-		max: 3,
-		partner: "hjerte",
-		evo: {
-			name: "Pinnsvinet",
-			text: "Tornene skyter ut hvert andre sekund."
-		},
-		classes: [
-			"druid",
-			"warrior",
-			"paladin",
-			"deathknight"
-		]
-	},
-	lysbronn: {
-		name: "Lysbrønn",
-		text: "En puls som leger deg og svir de andre.",
-		school: "holy",
-		max: 3,
-		partner: "torst",
-		evo: {
-			name: "Soloppgang",
-			text: "Dobbelt så stor, dobbelt så sterk."
-		},
-		classes: [
-			"paladin",
-			"priest",
-			"druid"
-		]
-	},
-	glodspor: {
-		name: "Glødende spor",
-		text: "Det brenner der du har løpt.",
-		school: "fire",
-		max: 3,
-		partner: "flyt",
-		evo: {
-			name: "Ildvei",
-			text: "Sporet er dobbelt så bredt."
-		},
-		classes: [
-			"rogue",
-			"hunter",
-			"warlock",
-			"warrior"
-		]
-	},
-	giftsky: {
-		name: "Giftsky",
-		text: "Alle nær deg puster inn noe de burde latt være.",
-		school: "nature",
-		max: 3,
-		partner: "torst",
-		evo: {
-			name: "Pesten",
-			text: "Skyen er dobbelt så stor."
-		},
-		classes: [
-			"rogue",
-			"warlock",
-			"deathknight",
-			"hunter"
-		]
-	},
-	hammer: {
-		name: "Tordenhammer",
-		text: "En hammer slår ned foran deg og bedøver.",
-		school: "holy",
-		max: 3,
-		partner: "hud",
-		evo: {
-			name: "Smiens dom",
-			text: "Tre hammere i vifte."
-		},
-		classes: [
-			"paladin",
-			"shaman",
-			"warrior"
-		]
-	}
-};
-var AUTO_IDS = Object.keys(AUTOS);
 var LIFT_IDS = Object.keys(LIFTS);
-var TWEAKS = {
+var w = (classId, engine, school, partner, name, text, evoName, evoText) => ({
+	classId,
+	engine,
+	school,
+	partner,
+	name,
+	text,
+	evo: {
+		name: evoName,
+		text: evoText
+	}
+});
+var POWERS = {
+	oksevirvel: w("warrior", "kniver", "physical", "styrke", "Øksevirvel", "Kasteøkser går i ring rundt deg", "Øksestormen", "Dobbelt så mange, i to ringer"),
+	jordskjelv: w("warrior", "hammer", "physical", "hud", "Jordskjelv", "Bakken sprekker foran deg og slår dem over ende", "Landskredet", "Tre sprekker i vifte"),
+	stridsnag: w("warrior", "torner", "physical", "hjerte", "Stridsnag", "Den som slår deg, får igjen med renter", "Berserkens nag", "Slår ut av seg selv hvert andre sekund"),
+	dommens: w("paladin", "hammer", "holy", "hud", "Dommens hammer", "En hammer av lys faller og bedøver", "Den siste dom", "Tre hammere i vifte"),
+	vigslet: w("paladin", "lysbronn", "holy", "hjerte", "Vigslet grunn", "Jorda under deg legger deg og svir de andre", "Hellig mark", "Dobbelt så stor, dobbelt så sterk"),
+	lysskjold: w("paladin", "kniver", "holy", "hurtighet", "Vernende skjold", "Skjold av lys kretser rundt deg", "Skjoldborgen", "Dobbelt så mange, i to ringer"),
+	rimstorm: w("deathknight", "frostpuls", "frost", "hud", "Rimstorm", "En ring av rim skader og sinker alle nær deg", "Fimbulvinter", "Ringen fryser dem fast"),
+	pestsky: w("deathknight", "giftsky", "shadow", "torst", "Pestsky", "Alle nær deg råtner på rot", "Svartedauden", "Skyen er dobbelt så stor"),
+	runeblad: w("deathknight", "kniver", "frost", "styrke", "Dansende runeblad", "Runesverd slåss ved siden av deg", "De dødes dans", "Dobbelt så mange, i to ringer"),
+	kjedelyn: w("shaman", "lyn", "nature", "blikk", "Kjedelyn", "Slår ned i en fiende og hopper videre", "Uvær", "Tre lyn om gangen"),
+	jordstoet: w("shaman", "hammer", "nature", "hjerte", "Jordstøt", "Et totem slår i bakken og bedøver", "Jordens vrede", "Tre støt i vifte"),
+	lavautbrudd: w("shaman", "ildregn", "fire", "styrke", "Lavautbrudd", "Glødende stein faller på fiendene", "Vulkanen", "Dobbelt så mange, dobbelt så store"),
+	haukeflokk: w("hunter", "aander", "physical", "hurtighet", "Haukeflokk", "Hauker stuper på fiendene helt selv", "Ørnenes konge", "De stuper dobbelt så ofte"),
+	pilregn: w("hunter", "ildregn", "physical", "blikk", "Pilregn", "Piler hagler ned over dem", "Himmelen formørkes", "Dobbelt så mange, dobbelt så tett"),
+	snarespor: w("hunter", "glodspor", "nature", "fot", "Snarespor", "Tornefeller blir liggende der du har løpt", "Tornekrattet", "Sporet er dobbelt så bredt"),
+	knivvifte: w("rogue", "kniver", "physical", "fot", "Knivvifte", "Kniver virvler rundt deg", "Knivstormen", "Dobbelt så mange, i to ringer"),
+	giftdunst: w("rogue", "giftsky", "nature", "torst", "Giftdunst", "Alle nær deg puster inn noe de burde latt være", "Dødens pust", "Skyen er dobbelt så stor"),
+	skyggesteg: w("rogue", "glodspor", "shadow", "flyt", "Skyggesteg", "Skyggen din skjærer i dem som følger etter", "Nattens kappe", "Skyggen er dobbelt så bred"),
+	tornekaape: w("druid", "torner", "nature", "hjerte", "Tornekåpe", "Den som slår deg, stikker seg", "Villrosen", "Tornene skyter ut hvert andre sekund"),
+	skogsaander: w("druid", "aander", "nature", "hurtighet", "Skogsånder", "Små lys fra skogen finner fiendene selv", "Skogens hær", "De kommer dobbelt så ofte"),
+	stjernefall: w("druid", "ildregn", "arcane", "styrke", "Stjernefall", "Stjerner faller på fiendene", "Stjernenatt", "Dobbelt så mange, dobbelt så store"),
+	boennboelge: w("priest", "lysbronn", "holy", "torst", "Bønnens bølge", "En bølge av lys leger deg og svir de andre", "Soloppgang", "Dobbelt så stor, dobbelt så sterk"),
+	skyggevesen: w("priest", "aander", "shadow", "hurtighet", "Skyggevesener", "Skygger flyr ut og finner fiendene selv", "Skyggetoget", "De kommer dobbelt så ofte"),
+	lysnova: w("priest", "frostpuls", "holy", "flyt", "Blendende lys", "En ring av lys skader og sinker alle nær deg", "Åpenbaringen", "Ringen holder dem fast"),
+	frostnova: w("mage", "frostpuls", "frost", "hud", "Frostnova", "En kald ring som skader og sinker alle nær deg", "Istiden", "Ringen fryser dem fast"),
+	meteorregn: w("mage", "ildregn", "fire", "styrke", "Meteorregn", "Brennende stein faller på fiendene", "Dommedag", "Dobbelt så mange, dobbelt så store"),
+	arkane: w("mage", "aander", "arcane", "flyt", "Arkane gnister", "Gnister flyr ut og finner fiendene selv", "Arkant fyrverkeri", "De kommer dobbelt så ofte"),
+	sjelejegere: w("warlock", "aander", "shadow", "hurtighet", "Sjelejegere", "Bundne sjeler jager fiendene for deg", "Den ville jakt", "De kommer dobbelt så ofte"),
+	felild: w("warlock", "glodspor", "fire", "fot", "Felild", "Det brenner grønt der du har løpt", "Helvetesveien", "Sporet er dobbelt så bredt"),
+	forbannelse: w("warlock", "giftsky", "shadow", "torst", "Forbannelsen", "Alle nær deg visner", "Undergangen", "Skyen er dobbelt så stor")
+};
+var POWER_IDS = Object.keys(POWERS);
+/** One point; the text for so many. */
+var BUFFS = {
 	kraft: {
-		name: "Sterkere",
-		max: 2
+		step: .2,
+		text: (v) => `+${pct(v)} virkning`
 	},
-	ekko: {
-		name: "Ekko",
-		max: 2
+	krit: {
+		step: .1,
+		text: (v) => `+${pct(v)} sjanse for kritisk`
 	},
-	spredning: {
-		name: "Spredning",
-		max: 2
+	fart: {
+		step: .1,
+		text: (v) => `Klar ${pct(v)} fortere`
 	},
 	bredde: {
-		name: "Bredere",
-		max: 2
+		step: .16,
+		text: (v) => `+${pct(v)} større område`
 	},
-	hurtig: {
-		name: "Hurtigere",
-		max: 2
+	ekko: {
+		step: .14,
+		text: (v) => `${pct(v)} sjanse for at den går av to ganger`
 	},
-	mester: {
-		name: "Mesterlig",
-		max: 1
+	flere: {
+		step: 1,
+		text: (v) => v < 1.5 ? "Treffer én fiende til" : `Treffer ${Math.round(v)} fiender til`
+	},
+	etter: {
+		step: .25,
+		text: (v) => `Skader ${pct(v)} til over fire sekunder`
+	},
+	liv: {
+		step: .06,
+		text: (v) => `${pct(v)} av skaden blir til liv`
+	},
+	smell: {
+		step: 1,
+		special: true,
+		text: () => "Hvert treff smeller i alle innen fire meter"
+	},
+	dobbel: {
+		step: 1,
+		special: true,
+		text: () => "Går alltid av en gang til, med halv kraft"
+	},
+	frys: {
+		step: 1,
+		special: true,
+		text: () => "Lammer den som blir truffet i et sekund"
+	},
+	gratis: {
+		step: 1,
+		special: true,
+		text: () => "Koster ingenting"
 	}
 };
-var has = (c, id) => c[id] ?? 0;
-/** The mods of all lifts together. */
-function liftMods(c) {
-	const out = {};
-	for (const id of LIFT_IDS) {
-		const n = has(c, `l:${id}`);
-		if (n === 0) continue;
-		for (const [k, v] of Object.entries(LIFTS[id].mods)) out[k] = (out[k] ?? 0) + v * n;
-	}
-	return out;
-}
+/** Most of it a spell can have. */
+var CAP = {
+	fart: .5,
+	ekko: .8,
+	krit: .6,
+	bredde: 1.2,
+	flere: 5,
+	liv: .3
+};
 var flat = (s) => s.effects.flatMap((f) => f.k === "missile" ? [f, ...f.then] : [f]);
 var HURTS = /* @__PURE__ */ new Set([
 	"strike",
@@ -2838,176 +6891,371 @@ var HURTS = /* @__PURE__ */ new Set([
 	"dot",
 	"meteor"
 ]);
-/** Which tweaks make sense for a spell. */
-function tweaksFor(s) {
+var schoolOfSpell = (s) => flat(s).find((f) => "school" in f && !!f.school)?.school ?? "physical";
+/** What can be made better about a spell: [plain, special]. */
+function buffsFor(s) {
 	const fx = flat(s);
 	const hurts = fx.some((f) => HURTS.has(f.k) || f.k === "aoe" && !!(f.amount || f.weapon));
 	const heals = fx.some((f) => f.k === "heal" || f.k === "hot" || f.k === "absorb");
-	const single = s.range !== "self" && fx.some((f) => HURTS.has(f.k));
-	const wide = fx.some((f) => f.k === "aoe" || f.k === "meteor");
-	const out = [];
-	if (hurts || heals) out.push("kraft");
-	if (hurts) out.push("ekko");
-	if (single && !wide) out.push("spredning");
-	if (wide) out.push("bredde");
-	if (s.cooldown >= 5) out.push("hurtig");
+	const single = s.range !== "self" && fx.some((f) => HURTS.has(f.k)), wide = fx.some((f) => f.k === "aoe" || f.k === "meteor");
+	const plain = [], special = [];
+	if (hurts || heals) plain.push("kraft");
+	if (hurts) plain.push("krit", "ekko", "liv");
+	if (hurts && single) plain.push("etter", "flere");
+	if (wide) plain.push("bredde");
+	if (s.cooldown >= 4 || s.cast > 0) plain.push("fart");
+	if (hurts) special.push("dobbel");
+	if (hurts && single) special.push("smell", "frys");
+	if (Object.values(s.cost).some((v) => typeof v === "number" && v > 0)) special.push("gratis");
+	return [plain, special];
+}
+var RELICS = {
+	blodring: {
+		slot: "ring",
+		name: "Blodring",
+		icon: "🩸",
+		mods: { lifesteal: .05 },
+		text: (k) => `${pct(.05 * k)} av skaden blir til liv`
+	},
+	gnistring: {
+		slot: "ring",
+		name: "Gnistring",
+		icon: "⚡",
+		mods: { attackSpeed: .12 },
+		text: (k) => `+${pct(.12 * k)} angreps- og kastefart`
+	},
+	steinring: {
+		slot: "ring",
+		name: "Steinring",
+		icon: "🔰",
+		mods: { armor: .1 },
+		text: (k) => `${pct(.1 * k)} mindre skade`
+	},
+	rovring: {
+		slot: "ring",
+		name: "Rovdyrets ring",
+		icon: "👁️",
+		mods: {
+			crit: .09,
+			critDamage: .2
+		},
+		text: (k) => `+${pct(.09 * k)} kritisk, og kritiske treff slår hardere`
+	},
+	hjertestein: {
+		slot: "amulett",
+		name: "Hjertestein",
+		icon: "❤️",
+		mods: { health: .2 },
+		text: (k) => `+${pct(.2 * k)} liv`
+	},
+	solstein: {
+		slot: "amulett",
+		name: "Solstein",
+		icon: "💠",
+		mods: {
+			damage: .15,
+			spellPower: .15
+		},
+		text: (k) => `+${pct(.15 * k)} skade med alt`
+	},
+	timeglass: {
+		slot: "smykke",
+		name: "Lommetimeglass",
+		icon: "⏳",
+		mods: { cooldown: .12 },
+		text: (k) => `Evnene er klare ${pct(.12 * k)} fortere`
+	},
+	vindfjaer: {
+		slot: "brosje",
+		name: "Vindfjær",
+		icon: "🥾",
+		mods: { speed: .1 },
+		does: "hopp",
+		text: (k) => `+${pct(.1 * k)} løpefart, og du hopper høyere`
+	},
+	kloever: {
+		slot: "smykke",
+		name: "Firkløver",
+		icon: "🍀",
+		does: "hell",
+		text: (k) => `Mer hell: bedre kort resten av hulen (+${Math.round(k)})`
+	},
+	ugle: {
+		slot: "brosje",
+		name: "Uglebrosje",
+		icon: "🦉",
+		does: "laering",
+		text: (k) => `Gløden vokser ${pct(.2 * k)} fortere`
+	},
+	beger: {
+		slot: "smykke",
+		name: "Bunnløst beger",
+		icon: "🍷",
+		does: "beger",
+		text: (k) => `${1 + Math.floor(k / 1.5)} drikker med en gang, og de virker bedre`,
+		mods: { potionHeal: .15 }
+	},
+	foniks: {
+		slot: "smykke",
+		name: "Fønikspust",
+		icon: "🔥",
+		does: "foniks",
+		text: () => "Faller du, reiser du deg igjen med halvt liv. Én gang."
+	},
+	goldgaas: {
+		slot: "smykke",
+		name: "Gullgåsa",
+		icon: "🪙",
+		does: "gull",
+		text: (k) => `Alt du knuser, har ${pct(.6 * k)} mer gull i seg`
+	}
+};
+var RELIC_IDS = Object.keys(RELICS);
+var SLOT_ICON = {
+	halskjede: "slot-neck",
+	ring: "slot-ring",
+	smykke: "slot-trinket",
+	brosje: "🎖️",
+	amulett: "📿"
+};
+var SLOT_NAME = {
+	halskjede: "Halskjede",
+	ring: "Ring",
+	smykke: "Klenodium",
+	brosje: "Brosje",
+	amulett: "Amulett"
+};
+var parse = (id) => {
+	const [kind = "", what = "", tier = "0", rolled = ""] = id.split(":");
+	return {
+		kind,
+		what,
+		tier: Math.max(0, Math.min(4, Number(tier) || 0)),
+		buffs: rolled ? rolled.split(",").map((b) => {
+			const [n, v] = b.split("=");
+			return [n, Number(v) || 0];
+		}).filter(([n]) => n in BUFFS) : []
+	};
+};
+function sumOf(cards) {
+	const out = {
+		mods: {},
+		spells: {},
+		powers: {},
+		evos: {},
+		lifts: {},
+		relics: {},
+		taken: {}
+	};
+	const mods = (m, k) => {
+		for (const [q, v] of Object.entries(m)) out.mods[q] = (out.mods[q] ?? 0) + v * k;
+	};
+	for (const [id, n] of Object.entries(cards)) for (let i = 0; i < n; i++) {
+		const c = parse(id), k = TIERS[c.tier].mult;
+		const spell = () => {
+			const b = out.spells[c.what] ??= {};
+			for (const [q, v] of c.buffs) b[q] = Math.min(CAP[q] ?? 99, (b[q] ?? 0) + v);
+		};
+		if (c.kind === "s") {
+			spell();
+			out.taken[c.what] = (out.taken[c.what] ?? 0) + 1;
+		} else if (c.kind === "n") spell();
+		else if (c.kind === "l" && c.what in LIFTS) {
+			mods(LIFTS[c.what].mods, k);
+			out.lifts[c.what] = (out.lifts[c.what] ?? 0) + 1;
+		} else if (c.kind === "p" && c.what in POWERS) out.powers[c.what] = Math.min(5, (out.powers[c.what] ?? 0) + (c.tier >= 2 ? 2 : 1));
+		else if (c.kind === "e" && c.what in POWERS) out.evos[c.what] = true;
+		else if (c.kind === "j" && c.what in RELICS) {
+			const r = RELICS[c.what];
+			if (r.mods) mods(r.mods, k);
+			out.relics[c.what] = (out.relics[c.what] ?? 0) + k;
+		}
+	}
 	return out;
 }
-var TEXT = {
-	kraft: () => "+50 % virkning",
-	ekko: (r) => `${r * 35} % sjanse for at den går av to ganger`,
-	spredning: (r) => `Treffer ${r * 2} fiender til i nærheten, med 60 % styrke`,
-	bredde: () => "+40 % rekkevidde på området",
-	hurtig: () => "Klar 25 % fortere, og koster mindre",
-	mester: () => "Hvert treff smeller i alle innen 4 meter"
-};
-/** Points put into one spell. */
-function spellRanks(c, spell) {
-	return [
-		"kraft",
-		"ekko",
-		"spredning",
-		"bredde",
-		"hurtig"
-	].reduce((n, t) => n + has(c, `s:${spell}:${t}`), 0);
-}
+var lines = (buffs) => buffs.map(([b, v]) => ({
+	text: BUFFS[b].text(v),
+	...BUFFS[b].special ? { star: true } : {}
+}));
 /** One card as it would look now. Null if it can't be taken (any more). */
-function cardOf(id, c, bar) {
-	const [kind, a, b] = id.split(":");
-	const rank = has(c, id) + 1;
-	if (kind === "l") {
-		const l = LIFTS[a];
-		if (!l || rank > l.max) return null;
+function cardOf(id, cards, bar) {
+	const c = parse(id), sum = sumOf(cards), t = TIERS[c.tier], base = {
+		id,
+		tier: c.tier,
+		rarity: t.id
+	};
+	if (c.kind === "s" || c.kind === "n") {
+		const s = bar.find((q) => q.id === c.what);
+		if (!s || !c.buffs.length) return null;
+		if (c.kind === "s") return {
+			...base,
+			kind: "spell",
+			sort: "Evne",
+			name: s.name,
+			lines: lines(c.buffs),
+			rank: (sum.taken[s.id] ?? 0) + 1,
+			icon: s.icon,
+			school: schoolOfSpell(s)
+		};
+		const had = Object.keys(cards).filter((q) => q.startsWith(`n:${s.id}:`)).length;
 		return {
-			id,
-			kind: "stat",
-			name: l.name,
-			text: l.text,
-			rarity: rank >= 2 ? "sjelden" : "vanlig",
-			rank,
-			max: l.max,
-			icon: `lift-${a}`
+			...base,
+			kind: "jewel",
+			sort: "Halskjede",
+			name: `${s.name}s kjede`.replace("ss kjede", "s kjede"),
+			lines: lines(c.buffs),
+			rank: had + 1,
+			icon: SLOT_ICON.halskjede,
+			badge: s.icon,
+			school: schoolOfSpell(s)
 		};
 	}
-	if (kind === "a") {
-		const x = AUTOS[a];
-		if (!x || rank > x.max) return null;
+	if (c.kind === "l") {
+		const l = LIFTS[c.what], had = sum.lifts[c.what] ?? 0;
+		if (!l || had >= 6) return null;
 		return {
-			id,
-			kind: "auto",
+			...base,
+			kind: "stat",
+			sort: "Styrke",
+			name: l.name,
+			lines: [{ text: l.text(t.mult) }],
+			rank: had + 1,
+			max: 6,
+			icon: `lift-${c.what}`
+		};
+	}
+	if (c.kind === "p") {
+		const x = POWERS[c.what], had = sum.powers[c.what] ?? 0;
+		if (!x || had >= 5) return null;
+		const rank = Math.min(5, had + (c.tier >= 2 ? 2 : 1));
+		return {
+			...base,
+			kind: "power",
+			sort: "Kraft",
 			name: x.name,
-			text: x.text,
-			rarity: rank === 1 ? "episk" : "sjelden",
+			lines: [{ text: had ? `Sterkere: fra trinn ${had} til ${rank}` : x.text }, ...had ? [] : [{ text: "Går av seg selv mens du slåss" }]],
 			rank,
-			max: x.max,
-			icon: `auto-${a}`,
+			max: 5,
+			icon: `auto-${x.engine}`,
 			school: x.school,
 			hint: `Full, og med ${LIFTS[x.partner].name}: ${x.evo.name}`
 		};
 	}
-	if (kind === "e") {
-		const x = AUTOS[a];
-		if (!x || rank > 1 || has(c, `a:${a}`) < x.max || has(c, `l:${x.partner}`) === 0) return null;
+	if (c.kind === "e") {
+		const x = POWERS[c.what];
+		if (!x || sum.evos[c.what] || (sum.powers[c.what] ?? 0) < 5 || !sum.lifts[x.partner]) return null;
 		return {
-			id,
+			...base,
+			tier: 4,
+			rarity: "legendarisk",
 			kind: "evo",
+			sort: "Forvandling",
 			name: x.evo.name,
-			text: x.evo.text,
-			rarity: "legende",
+			lines: [{
+				text: x.evo.text,
+				star: true
+			}, { text: `${x.name} blir til noe nytt` }],
 			rank: 1,
 			max: 1,
-			icon: `auto-${a}`,
+			icon: `auto-${x.engine}`,
 			school: x.school
 		};
 	}
-	if (kind === "s" && b) {
-		const s = bar.find((q) => q.id === a);
-		const t = TWEAKS[b];
-		if (!s || !t || rank > t.max) return null;
-		const school = flat(s).find((f) => "school" in f && !!f.school)?.school ?? "physical";
-		if (b === "mester") {
-			if (spellRanks(c, a) < 3) return null;
-			return {
-				id,
-				kind: "spell",
-				name: `Mesterlig ${s.name.toLowerCase()}`,
-				text: TEXT.mester(1),
-				rarity: "legende",
-				rank: 1,
-				max: 1,
-				icon: s.icon,
-				school
-			};
-		}
+	if (c.kind === "j") {
+		const r = RELICS[c.what];
+		if (!r || r.does === "foniks" && sum.relics.foniks) return null;
+		const had = Object.keys(cards).filter((q) => q.startsWith(`j:${c.what}:`)).reduce((n, q) => n + (cards[q] ?? 0), 0);
 		return {
-			id,
-			kind: "spell",
-			name: `${s.name}: ${t.name.toLowerCase()}`,
-			text: TEXT[b](rank),
-			rarity: rank === 2 ? "episk" : spellRanks(c, a) > 0 ? "sjelden" : "vanlig",
-			rank,
-			max: t.max,
-			icon: s.icon,
-			school
+			...base,
+			kind: "jewel",
+			sort: SLOT_NAME[r.slot],
+			name: r.name,
+			lines: [{
+				text: r.text(t.mult),
+				...r.does ? { star: true } : {}
+			}],
+			rank: had + 1,
+			icon: SLOT_ICON[r.slot],
+			badge: r.icon
 		};
 	}
 	return null;
 }
-/** Everything that could be offered, with how likely it is. */
-function deck(c, bar, classId) {
-	const out = [];
-	const add = (id, weight) => {
-		if (cardOf(id, c, bar)) out.push([id, weight]);
-	};
-	const autos = AUTO_IDS.filter((a) => has(c, `a:${a}`) > 0);
-	for (const a of AUTO_IDS) {
-		if (has(c, `e:${a}`)) continue;
-		add(`e:${a}`, 60);
-		const mine = AUTOS[a].classes.includes(classId);
-		if (has(c, `a:${a}`) > 0) add(`a:${a}`, 9);
-		else if (autos.length < 4) add(`a:${a}`, mine ? 5 : 1.4);
-	}
-	for (const l of LIFT_IDS) add(`l:${l}`, autos.some((a) => AUTOS[a].partner === l) && !has(c, `l:${l}`) ? 7 : 3.2);
-	for (const s of bar) {
-		for (const t of tweaksFor(s)) add(`s:${s.id}:${t}`, 1.5 + .7 * spellRanks(c, s.id));
-		add(`s:${s.id}:mester`, 40);
-	}
-	return out;
+/** Every point of luck lifts the odds of the good ones. */
+function tier(rng, luck, least = 0) {
+	const odds = TIERS.map((t, i) => i < least ? 0 : t.weight * (1 + luck * .22 * i));
+	let pick = rng.next() * odds.reduce((a, b) => a + b, 0);
+	for (let i = 0; i < odds.length; i++) if ((pick -= odds[i]) < 0) return i;
+	return least;
 }
-/** Three cards (four with luck), always the same for the same run, hero and moment. */
-function drawCards(c, bar, classId, seed, moment, count = 3) {
-	const rng = createRng(hashString(`kort:${seed}:${moment}`));
-	const pool = deck(c, bar, classId);
+var round$1 = (v) => Math.round(v * 100) / 100;
+/** The lines on a spell's card: as many as the tier gives, never the same twice. */
+function roll(rng, s, t, had) {
+	const [plain, special] = buffsFor(s), T = TIERS[t], out = [];
+	const pool = plain.filter((b) => (had[b] ?? 0) < (CAP[b] ?? 99) - .01);
+	if (t >= 3) {
+		const fresh = special.filter((b) => !had[b]);
+		if (fresh.length) out.push(`${fresh[Math.floor(rng.next() * fresh.length)]}=1`);
+	}
+	for (let i = 0; i < T.rolls && pool.length; i++) {
+		const heavy = pool.includes("kraft") && rng.next() < .3 ? pool.indexOf("kraft") : Math.floor(rng.next() * pool.length);
+		const [b] = pool.splice(heavy, 1);
+		out.push(`${b}=${b === "flere" ? Math.max(1, Math.round(T.mult)) : round$1(BUFFS[b].step * T.mult)}`);
+	}
+	return out.join(",");
+}
+/** Three cards, always the same for the same run, hero and moment. */
+function drawCards(cards, bar, classId, seed, moment, kind = "evner", least = 0, count = 3) {
+	const rng = createRng(hashString(`kort:${seed}:${moment}`)), sum = sumOf(cards), luck = sum.relics.kloever ?? 0;
 	const out = [];
-	while (out.length < count && pool.length > 0) {
-		let pick = rng.next() * pool.reduce((n, p) => n + p[1], 0);
-		let i = 0;
-		while (i < pool.length - 1 && (pick -= pool[i][1]) >= 0) i++;
-		const [id] = pool.splice(i, 1)[0];
-		const group = id.startsWith("s:") ? id.split(":")[1] : null;
-		if (group && out.some((o) => o.startsWith(`s:${group}:`))) continue;
+	const able = bar.filter((s) => buffsFor(s)[0].length > 0);
+	const add = (id) => {
+		const what = id.split(":").slice(0, 2).join(":");
+		if (out.some((o) => o.startsWith(`${what}:`)) || !cardOf(id, cards, bar)) return false;
 		out.push(id);
+		return true;
+	};
+	if (kind === "smykker") {
+		for (let i = 0; i < 40 && out.length < count; i++) {
+			const t = tier(rng, luck + 1, least);
+			if (rng.next() < .4 && able.length) {
+				const s = able[Math.floor(rng.next() * able.length)];
+				add(`n:${s.id}:${t}:${roll(rng, s, t, sum.spells[s.id] ?? {})}`);
+			} else {
+				const r = RELIC_IDS[Math.floor(rng.next() * RELIC_IDS.length)];
+				add(`j:${r}:${r === "foniks" ? 4 : t}`);
+			}
+		}
+		return out;
+	}
+	for (const p of POWER_IDS) if (POWERS[p].classId === classId && sum.powers[p] === 5) add(`e:${p}:4`);
+	const powers = POWER_IDS.filter((p) => POWERS[p].classId === classId);
+	let lifts = 0;
+	for (let i = 0; i < 60 && out.length < count; i++) {
+		const t = tier(rng, luck, least), q = rng.next();
+		if (q < .27) {
+			const started = powers.filter((p) => sum.powers[p]);
+			add(`p:${started.length && rng.next() < .55 ? started[Math.floor(rng.next() * started.length)] : powers[Math.floor(rng.next() * powers.length)]}:${t}`);
+		} else if (q < .45 && lifts === 0) {
+			const wanted = powers.filter((p) => (sum.powers[p] ?? 0) >= 3 && !sum.lifts[POWERS[p].partner]).map((p) => POWERS[p].partner);
+			if (add(`l:${wanted.length && rng.next() < .6 ? wanted[0] : LIFT_IDS[Math.floor(rng.next() * LIFT_IDS.length)]}:${t}`)) lifts++;
+		} else if (able.length) {
+			const s = able[Math.floor(rng.next() * able.length)];
+			add(`s:${s.id}:${t}:${roll(rng, s, t, sum.spells[s.id] ?? {})}`);
+		}
 	}
 	return out;
 }
-/**
-* «Glød»: what fills the bar during a run. It starts at 1 in every dungeon and
-* goes out when the run ends. About seven steps in a full clear, each with one card.
-*/
-var runXpFor = (level) => 30 + level * 14;
+/** «Glød»: what fills the bar during a run. It starts at 1 in every dungeon and goes out when the run ends. */
+var runXpFor = (level) => 26 + level * 8;
 /** Each step also makes the hero a little stronger by itself. */
 var PER_GLOW = {
-	damage: .05,
-	spellPower: .05,
-	health: .04
+	damage: .035,
+	spellPower: .035,
+	health: .03
 };
-/** Powers have three ranks; what each is worth in the old five. */
-var autoRank = (n) => [
-	0,
-	2,
-	3,
-	5
-][Math.min(3, n)];
+/** Which hand a step brings: every third is jewellery. */
+var handFor = (level) => level % 3 === 0 ? "smykker" : "evner";
 var KILL_XP = {
 	small: 9,
 	mid: 13,
@@ -3020,6 +7268,9 @@ var newRun = (x, y) => ({
 	level: 0,
 	xp: 0,
 	waiting: 0,
+	queue: [],
+	sum: sumOf({}),
+	risen: false,
 	hand: null,
 	redraws: 2,
 	dealt: 0,
@@ -3033,10 +7284,15 @@ var newRun = (x, y) => ({
 function deal(sim, h) {
 	const r = h.run;
 	const lo = h.loadouts[h.spec];
-	r.hand = drawCards(r.cards, lo.bar, lo.classId, sim.seed, `${h.id}:${r.dealt++}`);
+	const next = r.queue[0] ?? {
+		kind: "evner",
+		least: 0
+	};
+	r.hand = drawCards(r.cards, lo.bar, lo.classId, sim.seed, `${h.id}:${r.dealt++}`, next.kind, next.least);
 	if (r.hand.length === 0) {
 		r.hand = null;
-		r.waiting = 0;
+		r.queue.shift();
+		r.waiting = r.queue.length;
 	}
 }
 /** Everyone in the run learns from every kill. */
@@ -3047,11 +7303,15 @@ function gainRunXp(sim, m, events) {
 	const xp = m.boss ? KILL_XP.boss : (big ? KILL_XP.big : kind === "guard" || kind === "archer" || kind === "healer" ? KILL_XP.mid : KILL_XP.small) * (m.elite ? KILL_XP.elite : 1);
 	for (const h of sim.heroes) {
 		const r = h.run;
-		r.xp += xp;
+		r.xp += xp * (1 + .2 * (r.sum.relics.ugle ?? 0));
 		while (r.xp >= runXpFor(r.level)) {
 			r.xp -= runXpFor(r.level);
 			r.level++;
-			r.waiting++;
+			r.queue.push({
+				kind: handFor(r.level),
+				least: 0
+			});
+			r.waiting = r.queue.length;
 			events.push({
 				type: "runLevel",
 				level: r.level,
@@ -3060,9 +7320,15 @@ function gainRunXp(sim, m, events) {
 		}
 	}
 }
-/** A bonus chest holds a hand of cards too. */
+/** A chest holds jewellery: one of three, and never the plainest. */
 function gainHand(sim) {
-	if (sim.wow) sim.hero.run.waiting++;
+	if (!sim.wow) return;
+	const r = sim.hero.run;
+	r.queue.push({
+		kind: "smykker",
+		least: 1
+	});
+	r.waiting = r.queue.length;
 }
 function pick$1(sim, i, events) {
 	const h = sim.hero, r = h.run;
@@ -3070,9 +7336,12 @@ function pick$1(sim, i, events) {
 	if (!id || !cardOf(id, r.cards, sim.loadout.bar)) return;
 	r.cards[id] = (r.cards[id] ?? 0) + 1;
 	r.hand = null;
-	r.waiting--;
+	r.queue.shift();
+	r.waiting = r.queue.length;
+	r.sum = sumOf(r.cards);
+	if (id.startsWith("j:beger:")) h.potions = Math.min(9, h.potions + 1 + Math.floor((r.sum.relics.beger ?? 1) / 1.5));
 	const before = r.mods.health ?? 0;
-	r.mods = addMods(liftMods(r.cards), PER_GLOW, r.level);
+	r.mods = addMods(r.sum.mods, PER_GLOW, r.level);
 	const more = (r.mods.health ?? 0) - before;
 	if (more > 0) {
 		const add = Math.round(sim.loadout.stats.maxHp * more);
@@ -3084,45 +7353,90 @@ function pick$1(sim, i, events) {
 		id
 	});
 }
+/** How much of something this run has given a spell. */
+var spellCard = (sim, s, buff) => sim.hero.run.sum.spells[s.id]?.[buff] ?? 0;
 /** How a spell's effects look with this run's cards on it. */
 function tuned(sim, s) {
-	const c = sim.hero.run.cards;
-	const kraft = c[`s:${s.id}:kraft`] ?? 0, bredde = c[`s:${s.id}:bredde`] ?? 0;
-	if (kraft === 0 && bredde === 0) return s.effects;
-	let fx = kraft > 0 ? scaleFx$1(s.effects, 1 + .5 * kraft, true) : s.effects;
-	if (kraft > 0) fx = fx.map((f) => f.k === "heal" || f.k === "hot" || f.k === "absorb" ? {
-		...f,
-		fraction: f.fraction * (1 + .5 * kraft)
-	} : f);
-	if (bredde > 0) {
-		const wide = (list) => list.map((f) => f.k === "aoe" || f.k === "meteor" ? {
-			...f,
-			radius: f.radius * (1 + .4 * bredde)
-		} : f.k === "missile" ? {
-			...f,
-			then: wide(f.then)
-		} : f);
-		fx = wide(fx);
-	}
-	return fx;
+	const b = sim.hero.run.sum.spells[s.id];
+	if (!b) return s.effects;
+	const kraft = 1 + (b.kraft ?? 0), wide = 1 + (b.bredde ?? 0);
+	const one = (list) => list.flatMap((f) => {
+		switch (f.k) {
+			case "heal":
+			case "hot":
+			case "absorb": return [{
+				...f,
+				fraction: f.fraction * kraft
+			}];
+			case "missile": return [{
+				...f,
+				then: one(f.then)
+			}];
+			case "meteor": return [{
+				...f,
+				amount: f.amount * kraft,
+				radius: f.radius * wide
+			}];
+			case "aoe": return [{
+				...scaleFx$1([f], kraft, true)[0],
+				radius: f.radius * wide,
+				...b.krit ? { crit: b.krit } : {},
+				...b.liv ? { leech: b.liv } : {}
+			}];
+			case "strike":
+			case "damage": {
+				const hit = {
+					...scaleFx$1([f], kraft, true)[0],
+					...b.krit ? { crit: b.krit } : {},
+					...b.liv ? { leech: b.liv } : {}
+				};
+				const more = [];
+				if (b.etter) {
+					const all = (f.k === "strike" ? sim.auto.damage * f.weapon + (f.flat ?? 0) : f.amount) * kraft * b.etter;
+					more.push({
+						k: "dot",
+						id: `etter-${s.id}`,
+						amount: all / 4,
+						seconds: 4,
+						every: 1,
+						school: f.school ?? "physical"
+					});
+				}
+				if (b.frys) more.push({
+					k: "debuff",
+					stun: 1
+				});
+				return [hit, ...more];
+			}
+			case "dot": return [{
+				...f,
+				amount: f.amount * kraft
+			}];
+			default: return [f];
+		}
+	});
+	return one(s.effects);
 }
-var spellCard = (sim, s, tweak) => sim.hero.run.cards[`s:${s.id}:${tweak}`] ?? 0;
 /** What happens on top of a spell: more targets, a repeat, and the master's bang. */
 function afterSpell(sim, s, target, again, events) {
-	const spread = spellCard(sim, s, "spredning");
+	const spread = Math.round(spellCard(sim, s, "flere"));
 	if (spread > 0 && target?.kind === "monster") {
 		const m = sim.monsters[target.id];
-		if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread * 2)) again({
+		if (m) for (const o of awake(sim, m.x, m.y, 8).filter((q) => q.id !== m.id).slice(0, spread)) again({
 			kind: "monster",
 			id: o.id
 		}, .6);
 	}
 	const echo = spellCard(sim, s, "ekko");
-	if (echo > 0 && sim.rng.next() < .35 * echo) {
+	if (spellCard(sim, s, "dobbel") > 0) {
+		again(target, .5);
+		events.push({ type: "echo" });
+	}
+	if (echo > 0 && sim.rng.next() < echo) {
 		again(target, .7);
 		events.push({ type: "echo" });
 	}
-	if (spellCard(sim, s, "mester") > 0) {
+	if (spellCard(sim, s, "smell") > 0) {
 		const m = target?.kind === "monster" ? sim.monsters[target.id] : null;
 		const h = sim.hero;
 		burst(sim, m?.x ?? h.x, m?.y ?? h.y, 4, power(sim) * 1.1, schoolOf(s), events, false);
@@ -3165,9 +7479,9 @@ function burst(sim, x, y, radius, amount, school, events, show = true, fx) {
 }
 /** Where the knives are right now: the simulation and the screen agree. */
 function knives(h, tick) {
-	const n = autoRank(h.run.cards["a:kniver"] ?? 0);
-	if (n === 0) return [];
-	const evo = (h.run.cards["e:kniver"] ?? 0) > 0;
+	const id = Object.keys(h.run.sum.powers).find((p) => POWERS[p].engine === "kniver");
+	if (!id) return [];
+	const n = h.run.sum.powers[id], evo = !!h.run.sum.evos[id];
 	const out = [];
 	const ring = (count, radius, spin) => {
 		for (let i = 0; i < count; i++) {
@@ -3183,7 +7497,7 @@ function knives(h, tick) {
 	if (evo) ring(n + 3, 4.6, -.13);
 	return out;
 }
-function fire$1(sim, id, rank, evo, events) {
+function fire$1(sim, id, rank, school, evo, events) {
 	const h = sim.hero;
 	const P = power(sim) * (evo ? 1.35 : 1);
 	switch (id) {
@@ -3200,20 +7514,21 @@ function fire$1(sim, id, rank, evo, events) {
 					heroHit(sim, {
 						kind: "monster",
 						id: at.id
-					}, P * .95 * .9 ** i, "nature", true, events);
+					}, P * .95 * .9 ** i, school, true, events);
 					const from = at;
 					at = awake(sim, from.x, from.y, 8).find((m) => !hit.has(m.id));
 				}
 				events.push({
 					type: "chain",
-					line
+					line,
+					school
 				});
 			}
 			return 3.2;
 		}
 		case "frostpuls":
 			if (awake(sim, h.x, h.y, 6).length === 0) return .4;
-			burst(sim, h.x, h.y, 5 + rank * .4, P * (.6 + .18 * rank), "frost", events, true, evo ? {
+			burst(sim, h.x, h.y, 5 + rank * .4, P * (.6 + .18 * rank), school, events, true, evo ? {
 				root: 1.6,
 				slow: 4
 			} : { slow: 2 + rank * .3 });
@@ -3239,7 +7554,8 @@ function fire$1(sim, id, rank, evo, events) {
 					x: m.x,
 					y: m.y,
 					radius,
-					delay: total / 20
+					delay: total / 20,
+					school
 				});
 			}
 			return 4.5;
@@ -3253,11 +7569,11 @@ function fire$1(sim, id, rank, evo, events) {
 					k: "missile",
 					speed: 11 + i % 3,
 					look: "bolt",
-					school: "shadow",
+					school,
 					then: [{
 						k: "damage",
 						amount: P * (.62 + .06 * rank),
-						school: "shadow"
+						school
 					}]
 				}, {
 					target: {
@@ -3267,14 +7583,14 @@ function fire$1(sim, id, rank, evo, events) {
 					mult: 1,
 					combo: 1,
 					spell: true,
-					school: "shadow"
+					school
 				}, events);
 			}
 			return evo ? 1.7 : 3.4;
 		}
 		case "torner":
 			if (!evo || awake(sim, h.x, h.y, 5).length === 0) return .5;
-			burst(sim, h.x, h.y, 5, P * (.5 + .12 * rank), "nature", events);
+			burst(sim, h.x, h.y, 5, P * (.5 + .12 * rank), school, events);
 			return 2;
 		case "lysbronn": {
 			if (awake(sim, h.x, h.y, 7).length === 0 && h.hp >= h.maxHp) return .5;
@@ -3287,7 +7603,7 @@ function fire$1(sim, id, rank, evo, events) {
 					target: h.id
 				});
 			}
-			burst(sim, h.x, h.y, evo ? 8 : 4.5, P * (.45 + .12 * rank) * (evo ? 1.5 : 1), "holy", events);
+			burst(sim, h.x, h.y, evo ? 8 : 4.5, P * (.45 + .12 * rank) * (evo ? 1.5 : 1), school, events);
 			return 5;
 		}
 		case "glodspor": {
@@ -3316,7 +7632,8 @@ function fire$1(sim, id, rank, evo, events) {
 					type: "ember",
 					x: r.trailX,
 					y: r.trailY,
-					radius
+					radius,
+					school
 				});
 			}
 			r.trailX = h.x;
@@ -3330,12 +7647,13 @@ function fire$1(sim, id, rank, evo, events) {
 			for (const m of near) heroHit(sim, {
 				kind: "monster",
 				id: m.id
-			}, P * (.16 + .05 * rank), "nature", true, events, { noCrit: true });
+			}, P * (.16 + .05 * rank), school, true, events, { noCrit: true });
 			events.push({
 				type: "cloud",
 				x: h.x,
 				y: h.y,
-				radius
+				radius,
+				school
 			});
 			return 1;
 		}
@@ -3353,9 +7671,10 @@ function fire$1(sim, id, rank, evo, events) {
 				events.push({
 					type: "hammer",
 					x,
-					y
+					y,
+					school
 				});
-				burst(sim, x, y, 3.4, P * (.8 + .22 * rank), "holy", events, true, { stun: .5 + .12 * rank });
+				burst(sim, x, y, 3.4, P * (.8 + .22 * rank), school, events, true, { stun: .5 + .12 * rank });
 			}
 			return 6;
 		}
@@ -3371,7 +7690,7 @@ function fire$1(sim, id, rank, evo, events) {
 				heroHit(sim, {
 					kind: "monster",
 					id: m.id
-				}, P * (.34 + .05 * rank), "physical", false, events);
+				}, P * (.34 + .05 * rank), school, school !== "physical", events);
 			}
 			return 0;
 		}
@@ -3379,10 +7698,10 @@ function fire$1(sim, id, rank, evo, events) {
 }
 /** Being hit with thorns on. */
 function thorns(sim, events) {
-	const h = sim.hero, rank = autoRank(h.run.cards["a:torner"] ?? 0);
-	if (rank === 0 || h.dead || (h.run.timers.hurt ?? 0) > sim.tick) return;
+	const h = sim.hero, id = Object.keys(h.run.sum.powers).find((p) => POWERS[p].engine === "torner"), rank = id ? h.run.sum.powers[id] : 0;
+	if (!id || rank === 0 || h.dead || (h.run.timers.hurt ?? 0) > sim.tick) return;
 	h.run.timers.hurt = sim.tick + ticks(.4);
-	burst(sim, h.x, h.y, 3.2, power(sim) * (.45 + .16 * rank), "nature", events);
+	burst(sim, h.x, h.y, 3.2, power(sim) * (.45 + .16 * rank), POWERS[id].school, events);
 }
 /** One tick for the active hero. */
 function stepRun(sim, ability, events) {
@@ -3397,18 +7716,16 @@ function stepRun(sim, ability, events) {
 		}
 	}
 	if (h.dead) return;
-	for (const id of Object.keys(AUTOS)) {
-		const rank = autoRank(r.cards[`a:${id}`] ?? 0);
-		if (rank === 0) continue;
+	for (const id of Object.keys(r.sum.powers)) {
 		const left = (r.timers[id] ?? ticks(.6)) - 1;
 		r.timers[id] = left;
 		if (left > 0) continue;
-		r.timers[id] = Math.max(1, ticks(fire$1(sim, id, rank, (r.cards[`e:${id}`] ?? 0) > 0, events)));
+		r.timers[id] = Math.max(1, ticks(fire$1(sim, POWERS[id].engine, r.sum.powers[id], POWERS[id].school, !!r.sum.evos[id], events)));
 	}
 }
 // src/core/sim/combat.ts
 /** Pressing an ability this close to the end of the GCD or a cast queues it. */
-var QUEUE_WINDOW = .4;
+var QUEUE_WINDOW = .5;
 var SWAP = {
 	castSeconds: 3,
 	calmSeconds: 3,
@@ -3445,12 +7762,12 @@ function targetableTrap(t) {
 	return t.mode !== "gone" && t.hp > 0 && (t.type === "barricade" || t.type === "powder_barrel");
 }
 /** The nearest enemy in front of the hero within a range (for auto-targeting). */
-function nearestEnemy(sim, range) {
+function nearestEnemy(sim, range, only) {
 	const h = sim.hero;
 	let best = null;
 	let bestScore = 1e400;
 	for (const m of sim.monsters) {
-		if (m.mode === "dead" || m.reserve || m.mode === "dormant") continue;
+		if (m.mode === "dead" || m.reserve || m.mode === "dormant" || only && !only(m)) continue;
 		const dx = m.x - h.x;
 		const dy = m.y - h.y;
 		const d = Math.sqrt(dx * dx + dy * dy);
@@ -3473,6 +7790,26 @@ function setTarget(sim, ref, events) {
 	h.target = ref;
 	h.swingTimer = Math.max(h.swingTimer, ticks(.3));
 	events.push({ type: "targetChanged" });
+}
+/**
+* Keeps the fight flowing: when nobody is chosen, or the one you fought has
+* fallen, the nearest enemy that is after you is next; a swordsman turns to
+* whoever has come close; and the weapon swings by itself as long as there is
+* someone to swing at.
+*/
+function assist(sim, moving, events) {
+	const h = sim.hero;
+	if (h.picked > 0) h.picked--;
+	const ranged = sim.auto.ranged, reach = ranged ? Math.min(26, sim.auto.range) : 7;
+	const spot = targetSpot(sim, h.target);
+	const far = !!spot && !ranged && Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > sim.distances.melee + 1.5;
+	if (h.picked === 0 && !h.cast && !h.charge && (!spot || far && h.chase === 0)) {
+		const after = (m) => m.aware;
+		const near = nearestEnemy(sim, spot ? sim.distances.melee : reach, after);
+		if (near) setTarget(sim, near, events);
+	}
+	const m = monsterOf(sim, h.target);
+	if (m && m.aware && !h.autoAttack && (!moving || ranged || !far)) h.autoAttack = true;
 }
 /** Input target byte: 0 = keep, 1..199 = monster id + 1, 200..254 = trap index + 200, 255 = clear. */
 function decodeTarget(sim, v) {
@@ -3537,21 +7874,6 @@ function pay(sim, s) {
 		r.runic = Math.min(100, r.runic + 10 * c.runes);
 	}
 }
-/** The same spell at a lower price (runes and shards are whole things and stay). */
-function cheaper(s, k) {
-	const c = s.cost;
-	return {
-		...s,
-		cost: {
-			...c,
-			...c.rage ? { rage: c.rage * k } : {},
-			...c.energy ? { energy: c.energy * k } : {},
-			...c.focus ? { focus: c.focus * k } : {},
-			...c.runic ? { runic: c.runic * k } : {},
-			...c.mana ? { mana: c.mana * k } : {}
-		}
-	};
-}
 function addGain(sim, g) {
 	if (!g) return;
 	const r = sim.hero.res;
@@ -3599,7 +7921,7 @@ function heroHit(sim, ref, base, school, spell, events, opts = {}) {
 			auto: !!opts.auto,
 			behind: isBehind(m.x, m.y, m.fx, m.fy, opts.fromX ?? h.x, opts.fromY ?? h.y),
 			defense: monsterDefense(m.type, m.boss),
-			crit: sim.loadout.stats.crit + sim.buffSum("crit")
+			crit: sim.loadout.stats.crit + sim.buffSum("crit") + (opts.crit ?? 0)
 		});
 		if (outcome === "miss" || outcome === "dodge" || outcome === "parry") {
 			events.push({
@@ -3646,6 +7968,7 @@ function heroHit(sim, ref, base, school, spell, events, opts = {}) {
 			amount: dealt,
 			crit
 		});
+		if (opts.leech && dealt > 0 && !h.dead) h.hp = Math.min(h.maxHp, h.hp + dealt * opts.leech);
 		if (crit) procs(sim, "crit", events);
 		if (wasAlive && m.mode === "dead") procs(sim, "kill", events);
 		return dealt;
@@ -3719,7 +8042,11 @@ function applyFx(sim, fx, ctx, events) {
 		case "strike": {
 			if (!ctx.target || !spot) return;
 			const amount = (sim.auto.damage * fx.weapon + (fx.flat ?? 0)) * ctx.mult;
-			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events, { auto: ctx.auto });
+			heroHit(sim, ctx.target, amount, fx.school ?? "physical", false, events, {
+				auto: ctx.auto,
+				crit: fx.crit,
+				leech: fx.leech
+			});
 			if (fx.cleave) {
 				let n = 0;
 				for (const m of monstersNear(sim, spot.x, spot.y, sim.distances.cleave)) {
@@ -3736,7 +8063,10 @@ function applyFx(sim, fx, ctx, events) {
 			return;
 		}
 		case "damage":
-			if (ctx.target) heroHit(sim, ctx.target, fx.amount * ctx.mult, fx.school, ctx.spell, events);
+			if (ctx.target) heroHit(sim, ctx.target, fx.amount * ctx.mult, fx.school, ctx.spell, events, {
+				crit: fx.crit,
+				leech: fx.leech
+			});
 			return;
 		case "missile": {
 			if (!ctx.target || !spot) return;
@@ -3782,13 +8112,16 @@ function applyFx(sim, fx, ctx, events) {
 				frost: fx.school === "frost",
 				school: fx.school
 			});
+			sim.smash(c.x, c.y, fx.radius * .8, h.z, events);
 			for (const m of monstersNear(sim, c.x, c.y, fx.radius)) {
 				if (base > 0) heroHit(sim, {
 					kind: "monster",
 					id: m.id
 				}, base * ctx.mult, fx.school, ctx.spell, events, {
 					fromX: c.x,
-					fromY: c.y
+					fromY: c.y,
+					crit: fx.crit,
+					leech: fx.leech
 				});
 				if (m.mode === "dead") continue;
 				control$1(m, fx);
@@ -4054,7 +8387,7 @@ function inRange(sim, s, ref) {
 	const spot = targetSpot(sim, ref);
 	if (!spot) return false;
 	const h = sim.hero;
-	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (s.range === "melee" ? sim.distances.melee : s.range)) return false;
+	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (s.range === "melee" ? sim.distances.melee : s.range) || s.range === "melee" && sim.outOfReach(spot)) return false;
 	return s.range === "melee" || hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y);
 }
 function needsTarget(s) {
@@ -4070,7 +8403,7 @@ function spellBlocked(sim, slot) {
 	if (!s) return "Tom plass.";
 	if (h.dead) return "Du er død.";
 	if ((h.cooldowns[slot] ?? 0) > 0) return "Ikke klar.";
-	return cantPay(sim, s);
+	return spellCard(sim, s, "gratis") > 0 ? null : cantPay(sim, s);
 }
 /** Is this spell's target in range and sight? */
 function spellInRange(sim, slot, ref) {
@@ -4086,13 +8419,9 @@ function tryStart(sim, slot, events, quiet, moving) {
 	if (h.cast || !s.offGcd && h.gcd > 0) return "later";
 	const wait = h.cooldowns[slot] ?? 0;
 	if (wait > 0) {
-		if (wait <= ticks(.4)) return "later";
+		if (wait <= ticks(.5)) return "later";
 		if (!quiet) events.push({ type: "notReady" });
 		return "failed";
-	}
-	if (sim.wow && moving && s.cast > 0 && !s.mobile) {
-		if (!quiet) events.push({ type: "needStill" });
-		return "later";
 	}
 	if (s.forms && !s.forms.includes(h.form)) {
 		const want = s.forms[0];
@@ -4113,17 +8442,23 @@ function tryStart(sim, slot, events, quiet, moving) {
 			return "failed";
 		}
 		if (!inRange(sim, s, target)) {
+			const spot = targetSpot(sim, target);
+			if (sim.wow && s.range === "melee" && spot && (spot.x - h.x) ** 2 + (spot.y - h.y) ** 2 < 225) {
+				if (!moving) h.chase = ticks(2.2);
+				h.autoAttack = true;
+				return "later";
+			}
 			if (!quiet) events.push({ type: "outOfRange" });
 			return "failed";
 		}
 	}
-	if (cantPay(sim, s)) {
+	if (spellCard(sim, s, "gratis") === 0 && cantPay(sim, s)) {
 		if (!quiet) events.push({ type: "noKraft" });
 		return "failed";
 	}
-	pay(sim, spellCard(sim, s, "hurtig") > 0 ? cheaper(s, 1 - .25 * spellCard(sim, s, "hurtig")) : s);
+	if (spellCard(sim, s, "gratis") === 0) pay(sim, s);
 	if (!s.offGcd) h.gcd = ticks(Math.max(.75, sim.loadout.gcd / sim.heroAttackSpeed()));
-	h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - .25 * spellCard(sim, s, "hurtig")) * Math.max(.5, 1 - (h.run.mods.cooldown ?? 0)));
+	h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - spellCard(sim, s, "fart")) * Math.max(.5, 1 - (h.run.mods.cooldown ?? 0)));
 	if (needsTarget(s) && target) h.autoAttack = true;
 	events.push({ type: "skill" });
 	events.push({
@@ -4132,7 +8467,7 @@ function tryStart(sim, slot, events, quiet, moving) {
 		slot
 	});
 	if (s.cast > 0) {
-		const total = Math.max(1, ticks(s.cast / sim.heroAttackSpeed()));
+		const total = Math.max(1, ticks(s.cast * (1 - spellCard(sim, s, "fart")) / sim.heroAttackSpeed()));
 		h.cast = {
 			slot,
 			ticks: total,
@@ -4157,7 +8492,7 @@ function stepCast(sim, moving, events) {
 		h.cast = null;
 		return;
 	}
-	if (moving && !s.mobile) {
+	if (moving && !s.mobile && !sim.wow) {
 		h.cast = null;
 		events.push({ type: "castInterrupted" });
 		return;
@@ -4199,7 +8534,12 @@ function stepAutoAttack(sim, events) {
 	const spot = targetSpot(sim, h.target);
 	if (!spot) return;
 	const a = sim.auto;
-	if (Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r > (a.ranged ? a.range : sim.distances.melee) || a.ranged && !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y)) return;
+	const d = Math.sqrt((spot.x - h.x) ** 2 + (spot.y - h.y) ** 2) - spot.r;
+	const reach = a.ranged ? a.range : sim.distances.melee;
+	if (d > reach || (a.ranged ? !hasLineOfSight(sim.grid, h.x, h.y, spot.x, spot.y) : sim.outOfReach(spot))) {
+		if (sim.wow && !a.ranged && d < reach + 4 && h.chase === 0 && !sim.outOfReach(spot)) h.chase = ticks(.4);
+		return;
+	}
 	const target = h.target;
 	const speed = ticks(a.speed / sim.heroAttackSpeed());
 	if (a.dual && !a.ranged && h.offTimer <= 0 && h.swingTimer > 0) {
@@ -4238,18 +8578,47 @@ function stepAutoAttack(sim, events) {
 		school: a.school,
 		auto: true
 	}, events);
-	else applyFx(sim, {
-		k: "strike",
-		weapon: 1,
-		school: a.school
-	}, {
-		target,
-		mult: 1,
-		combo: 1,
-		spell: false,
-		school: a.school,
-		auto: true
-	}, events);
+	else {
+		applyFx(sim, {
+			k: "strike",
+			weapon: 1,
+			school: a.school
+		}, {
+			target,
+			mult: 1,
+			combo: 1,
+			spell: false,
+			school: a.school,
+			auto: true
+		}, events);
+		if (sim.wow) {
+			let left = 2;
+			const fx = spot.x - h.x, fy = spot.y - h.y, fl = Math.sqrt(fx * fx + fy * fy) || 1;
+			for (const m of sim.monsters) {
+				if (left === 0) break;
+				if (m.mode === "dead" || m.reserve || m.mode === "dormant" || !m.aware || target.kind === "monster" && target.id === m.id) continue;
+				const dx = m.x - h.x, dy = m.y - h.y, q = Math.sqrt(dx * dx + dy * dy) || 1;
+				if (q - sim.defs[m.type].radius > sim.distances.melee || (dx * fx + dy * fy) / (q * fl) < .35 || sim.outOfReach(m)) continue;
+				applyFx(sim, {
+					k: "strike",
+					weapon: .35,
+					school: a.school
+				}, {
+					target: {
+						kind: "monster",
+						id: m.id
+					},
+					mult: 1,
+					combo: 1,
+					spell: false,
+					school: a.school,
+					auto: true
+				}, events);
+				left--;
+			}
+			sim.smash(h.x + fx / fl * 1.5, h.y + fy / fl * 1.5, 1.3, h.z, events);
+		}
+	}
 	if (activeResource(sim) === "rage") h.res.rage = Math.min(100, h.res.rage + 9 * a.speed);
 	procs(sim, "auto", events);
 }
@@ -4275,7 +8644,11 @@ function stepCombat(sim, input, moving, events) {
 	stepRun(sim, input.ability, events);
 	if (h.dead) return;
 	const t = decodeTarget(sim, input.target);
-	if (t !== void 0) setTarget(sim, t, events);
+	if (t !== void 0) {
+		setTarget(sim, t, events);
+		h.picked = ticks(t ? 2.5 : 1.5);
+	}
+	if (sim.wow) assist(sim, moving, events);
 	if (h.target && !targetSpot(sim, h.target)) {
 		h.target = null;
 		h.autoAttack = false;
@@ -4286,7 +8659,15 @@ function stepCombat(sim, input, moving, events) {
 			const near = nearestEnemy(sim, Math.max(sim.auto.range, sim.distances.meleeSeek));
 			if (near) setTarget(sim, near, events);
 		}
-		if (h.target) h.autoAttack = true;
+		if (h.target) {
+			h.autoAttack = true;
+			const spot = targetSpot(sim, h.target);
+			if (sim.wow && spot && !sim.auto.ranged && !moving && (spot.x - h.x) ** 2 + (spot.y - h.y) ** 2 < 225) h.chase = ticks(2.2);
+		} else if (sim.wow && h.swingTimer === 0) {
+			h.swingTimer = ticks(.45);
+			events.push({ type: "swungAir" });
+			sim.smash(h.x + h.fx * 1.4, h.y + h.fy * 1.4, 1.5, h.z, events);
+		}
 	}
 	const spot = targetSpot(sim, h.target);
 	if (spot && !h.charge && !(sim.wow && moving)) {
@@ -4300,7 +8681,10 @@ function stepCombat(sim, input, moving, events) {
 	}
 	if (h.charge) {
 		const c = h.charge;
+		const z = h.z;
+		h.z += 1.1;
 		moveBody(sim.grid, h, c.stepX, c.stepY, HERO_RADIUS);
+		h.z = z;
 		if (--c.ticks <= 0) {
 			h.charge = null;
 			const m = monsterOf(sim, h.target);
@@ -4317,9 +8701,9 @@ function stepCombat(sim, input, moving, events) {
 	const pressed = input.ability > 10 ? -1 : input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
 	if (pressed >= 0 && h.swapTicks === 0) {
 		if (tryStart(sim, pressed, events, false, moving) === "later") {
-			if (Math.max(h.gcd, h.cast ? h.cast.ticks : 0, h.cooldowns[pressed] ?? 0) <= ticks(.4)) {
+			if (Math.max(h.gcd, h.cast ? h.cast.ticks : 0, h.cooldowns[pressed] ?? 0) <= ticks(.5)) {
 				h.queued = pressed;
-				h.queuedTicks = ticks(QUEUE_WINDOW) + 2;
+				h.queuedTicks = Math.max(ticks(QUEUE_WINDOW) + 2, h.chase);
 			}
 		}
 	}
@@ -4553,6 +8937,7 @@ var NO_INPUT = {
 	skill: false,
 	dash: false,
 	sprint: false,
+	jump: false,
 	potion: false,
 	ability: 0,
 	swap: false,
@@ -4579,6 +8964,7 @@ function makeInput(moveX, moveY, aimX, aimY, flags = {}) {
 		swap: flags.swap ?? false,
 		dash: flags.dash ?? false,
 		sprint: flags.sprint ?? false,
+		jump: flags.jump ?? false,
 		potion: flags.potion ?? false
 	};
 }
@@ -4588,6 +8974,7 @@ var FLAG_DASH = 4;
 var FLAG_POTION = 8;
 var FLAG_SWAP = 16;
 var FLAG_SPRINT = 32;
+var FLAG_JUMP = 64;
 var RECORD = 8;
 function decodeInputs(data) {
 	const bin = atob(data);
@@ -4606,6 +8993,7 @@ function decodeInputs(data) {
 			skill: (flags & FLAG_SKILL) !== 0,
 			dash: (flags & FLAG_DASH) !== 0,
 			sprint: (flags & FLAG_SPRINT) !== 0,
+			jump: (flags & FLAG_JUMP) !== 0,
 			potion: (flags & FLAG_POTION) !== 0,
 			swap: (flags & FLAG_SWAP) !== 0,
 			ability: Math.min(15, bin.charCodeAt(i + 6)),
@@ -5161,6 +9549,1005 @@ var Bot = class {
 		return null;
 	}
 };
+// src/core/hero/look.ts
+var RACE_IDS = [
+	"menneske",
+	"dverg",
+	"skogalv",
+	"solalv",
+	"gnom",
+	"ork",
+	"troll",
+	"gjenganger",
+	"hornfolk",
+	"goblin"
+];
+var HAIR = [
+	1511951,
+	2825493,
+	4861727,
+	7029543,
+	9067056,
+	0xa8743c,
+	0xc79a56,
+	0xe0c07a,
+	0xf0dfae,
+	8007190,
+	0xa3441c,
+	0xc9652c,
+	7236200,
+	0xa8a6a4,
+	0xe6e4e0
+];
+var EYES = [
+	5913120,
+	8016424,
+	9075258,
+	5208639,
+	4160120,
+	4159672,
+	8036544,
+	8028040
+];
+var RACES = {
+	menneske: {
+		name: "Menneske",
+		blurb: "Litt av alt, og sikker på at det er nok.",
+		size: 1,
+		wide: 1,
+		head: 1,
+		heavy: 0,
+		stoop: 0,
+		shape: {
+			kjeve: .25,
+			bryn_fram: .3
+		},
+		shapeK: {
+			kjeve: -.2,
+			bryn_fram: -.3
+		},
+		ears: "person",
+		skins: [
+			0xf2cdb0,
+			0xe8b894,
+			0xdba47c,
+			0xc98d64,
+			0xb0744c,
+			9722170,
+			7619372,
+			5583138,
+			4138267
+		],
+		hair: HAIR,
+		eyes: EYES,
+		beards: true
+	},
+	dverg: {
+		name: "Dverg",
+		blurb: "Kort i bena, lang i minnet.",
+		size: .8,
+		wide: 1.16,
+		head: 1.2,
+		heavy: .75,
+		stoop: 0,
+		bones: {
+			legs: .8,
+			arms: .98,
+			hands: 1.12,
+			shoulders: 1.08
+		},
+		shape: {
+			bredde: .45,
+			nese_volum: .7,
+			nese_bredde: .6,
+			nese_dybde: .35,
+			bryn_fram: .7,
+			kjeve: .5,
+			kinnbein: .4,
+			hals: .7,
+			rund: .25,
+			oye_apent: -.15
+		},
+		shapeK: {
+			nese_volum: -.35,
+			kjeve: -.35,
+			bryn_fram: -.55,
+			kinn: .4
+		},
+		ears: "person",
+		skins: [
+			0xf0c4a4,
+			0xe6ae88,
+			0xd89870,
+			0xc4845c,
+			0xa86c48,
+			9065784
+		],
+		hair: HAIR,
+		eyes: EYES,
+		beards: true
+	},
+	skogalv: {
+		name: "Skogalv",
+		blurb: "Eldre enn trærne, og sier det gjerne.",
+		size: 1.07,
+		wide: .97,
+		head: 1,
+		heavy: 0,
+		stoop: 0,
+		bones: { legs: 1.03 },
+		shape: {
+			spiss: .45,
+			kinnbein: .7,
+			oye_krok: .65,
+			hoyde: .2,
+			nese_rygg: -.3,
+			nese_hoyde: .2,
+			hake_bredde: -.3,
+			bryn_vinkel: .6,
+			oye: .35
+		},
+		ears: "lang",
+		skins: [
+			0xcbb8dc,
+			0xb39ccc,
+			0x9a86bc,
+			8426692,
+			6978224,
+			0xa8c0d4,
+			8152212
+		],
+		hair: [
+			2046556,
+			3107434,
+			3963466,
+			0xe4e8f0,
+			0x9ab0d0,
+			5914752,
+			8010346,
+			2105388
+		],
+		eyes: [
+			0xf0d860,
+			0xd8f0ff,
+			0x9af0b0,
+			0xf0b050
+		],
+		glow: true,
+		beards: true
+	},
+	solalv: {
+		name: "Solalv",
+		blurb: "Vakker, og har allerede lagt merke til det.",
+		size: 1,
+		wide: .93,
+		head: .99,
+		heavy: 0,
+		stoop: 0,
+		shape: {
+			spiss: .55,
+			kinnbein: .55,
+			oye_krok: .5,
+			nese_rygg: -.45,
+			nese_tipp: .25,
+			hake_bredde: -.35,
+			oye: .3,
+			bryn_vinkel: .4,
+			overleppe: .2
+		},
+		ears: "lang",
+		skins: [
+			0xfbe0cc,
+			0xf4d0b4,
+			0xe8bc98,
+			0xdca880,
+			0xc8906a
+		],
+		hair: [
+			0xf4e0a0,
+			0xe8c468,
+			0xd09a40,
+			0xc0542a,
+			9056028,
+			3810328,
+			1578010,
+			0xf4f0e8
+		],
+		eyes: [
+			6348938,
+			5818608,
+			0xf0c850,
+			4889194
+		],
+		glow: true,
+		beards: true
+	},
+	gnom: {
+		name: "Gnom",
+		blurb: "Har en plan. Den ryker litt.",
+		size: .66,
+		wide: 1.06,
+		head: 1.5,
+		heavy: .3,
+		stoop: 0,
+		bones: {
+			legs: .82,
+			arms: .94,
+			hands: 1.15,
+			shoulders: .92
+		},
+		shape: {
+			rund: .6,
+			oye: .9,
+			nese_volum: .75,
+			nese_tipp: .5,
+			nese_hoyde: -.3,
+			kinn: .7,
+			hake_hoyde: -.35,
+			panne: .3,
+			ore: .8,
+			bryn_hoyde: .5,
+			smil: .35
+		},
+		ears: "stor",
+		skins: [
+			0xf8d4bc,
+			0xf0c09c,
+			0xe2ac84,
+			0xcc946c,
+			0xb07a54
+		],
+		hair: [
+			0xe85a9a,
+			5812448,
+			6340720,
+			0xf0903c,
+			0xf4e8f0,
+			0xb0382a,
+			5913124,
+			0xe8c468
+		],
+		eyes: EYES,
+		beards: true
+	},
+	ork: {
+		name: "Ork",
+		blurb: "Snill mot dyr. Mindre snill mot dører.",
+		size: 1.04,
+		wide: 1.13,
+		head: 1.04,
+		heavy: .55,
+		stoop: .1,
+		bones: {
+			arms: 1.05,
+			hands: 1.15,
+			shoulders: 1.08
+		},
+		shape: {
+			underbitt: 1,
+			kjeve: .9,
+			bred_kjeve: .5,
+			hake_bredde: .6,
+			bryn_fram: 1,
+			nese_flat: .5,
+			nese_bredde: .65,
+			nese_hoyde: -.35,
+			panne: -.3,
+			hals: .8,
+			underleppe: .3,
+			oye: -.15,
+			munn_bredde: .35,
+			kinnbein: .4
+		},
+		shapeK: {
+			underbitt: -.55,
+			kjeve: -.6,
+			bryn_fram: -.65,
+			hals: -.5,
+			nese_bredde: -.35
+		},
+		ears: "lang",
+		tusks: 1,
+		skins: [
+			8362574,
+			6982212,
+			9087080,
+			5928e3,
+			0x9a8a5a,
+			8022604,
+			9067080
+		],
+		hair: [
+			1315087,
+			2825493,
+			4861727,
+			7236200,
+			8007190,
+			0xc9c6c0
+		],
+		eyes: [
+			0xd8a030,
+			0xb84a20,
+			8016424,
+			0xe0d070
+		],
+		beards: true
+	},
+	troll: {
+		name: "Troll",
+		blurb: "Høy, bøyd og alltid på vei et annet sted.",
+		size: 1.13,
+		wide: .98,
+		head: 1,
+		heavy: 0,
+		stoop: .24,
+		bones: {
+			legs: 1.04,
+			arms: 1.12,
+			hands: 1.2
+		},
+		shape: {
+			hoyde: .5,
+			nese_hoyde: .9,
+			nese_dybde: .9,
+			nese_volum: .8,
+			nese_tipp: -.5,
+			nese_kul: .6,
+			underbitt: .55,
+			kantet: .5,
+			bryn_fram: .7,
+			kinnbein: .6,
+			hake_hoyde: .4,
+			kinn_inn: -.5,
+			panne: .2,
+			munn_bredde: .45
+		},
+		shapeK: {
+			nese_hoyde: -.45,
+			nese_volum: -.45,
+			nese_dybde: -.4,
+			bryn_fram: -.45,
+			underbitt: -.3
+		},
+		ears: "lang",
+		tusks: 1.9,
+		skins: [
+			6063268,
+			4878480,
+			6986394,
+			5937786,
+			8034906,
+			8024736,
+			0x9ab0b8
+		],
+		hair: [
+			0xd8482a,
+			0xf07a28,
+			2775744,
+			3715232,
+			0xe0e0e4,
+			9058992,
+			1710624
+		],
+		eyes: [
+			0xf0a030,
+			0xe04a28,
+			0xf0e060,
+			0xe8f0f0
+		],
+		beards: true
+	},
+	gjenganger: {
+		name: "Gjenganger",
+		blurb: "Døde en gang. Var ikke imponert.",
+		size: 1,
+		wide: .92,
+		head: 1,
+		heavy: 0,
+		stoop: .12,
+		shape: {
+			fett: -1,
+			kinn_inn: -1,
+			kinn: -.8,
+			kinnbein: .7,
+			tinning: -.7,
+			oye_pose: .7,
+			alder: .35,
+			underleppe: -.6,
+			overleppe: -.6,
+			nese_volum: -.5,
+			kjeve_ned: .25,
+			hals: -.5
+		},
+		shapeK: {
+			alder: -.2,
+			kjeve_ned: -.2
+		},
+		ears: "person",
+		skins: [
+			0xb8bca4,
+			0x9aa890,
+			0xa8a0a4,
+			9083548,
+			0xc4b8a0,
+			8030840
+		],
+		hair: [
+			2763308,
+			4868684,
+			8026740,
+			0xd8d8d0,
+			3824202,
+			5913178,
+			3810328
+		],
+		eyes: [
+			0xf0e050,
+			0x9af060,
+			6349040,
+			0xf08040
+		],
+		glow: true,
+		beards: true
+	},
+	hornfolk: {
+		name: "Hornfolk",
+		blurb: "Kom med stjernene og fant ikke parkering.",
+		size: 1.1,
+		wide: 1.06,
+		head: .98,
+		heavy: .2,
+		stoop: 0,
+		shape: {
+			pannebule: .9,
+			panne: .4,
+			panne_fram: .5,
+			kjeve: .35,
+			kinnbein: .6,
+			nese_rygg: .3,
+			bryn_fram: .6,
+			kantet: .4
+		},
+		shapeK: {
+			pannebule: -.5,
+			panne_fram: -.3,
+			bryn_fram: -.45,
+			kjeve: -.5
+		},
+		ears: "lang",
+		horns: true,
+		skins: [
+			8035040,
+			5929672,
+			0x9ab8ec,
+			6970040,
+			0xa8a0dc,
+			4872858,
+			0xb84a4a
+		],
+		hair: [
+			1579050,
+			2763354,
+			0xe8ecf8,
+			5921418,
+			3810328,
+			0xa0b0e0
+		],
+		eyes: [
+			0xa8e8ff,
+			0xfff0a8,
+			0xc8b0ff
+		],
+		glow: true,
+		beards: true
+	},
+	goblin: {
+		name: "Goblin",
+		blurb: "Alt er til salgs. Også denne teksten.",
+		size: .7,
+		wide: 1,
+		head: 1.45,
+		heavy: .1,
+		stoop: .08,
+		bones: {
+			legs: .84,
+			arms: 1.05,
+			hands: 1.25,
+			shoulders: .95
+		},
+		shape: {
+			nese_hoyde: .7,
+			nese_dybde: 1,
+			nese_tipp: -.6,
+			nese_bue: .7,
+			hake_fram: 1,
+			hake_hoyde: .4,
+			spiss: .6,
+			oye: .7,
+			munn_bredde: .9,
+			smil: .6,
+			kinn_inn: -.4,
+			bryn_vinkel: .7,
+			kinnbein: .5
+		},
+		shapeK: {
+			nese_dybde: -.4,
+			nese_hoyde: -.35,
+			hake_fram: -.45
+		},
+		ears: "stor",
+		skins: [
+			9091146,
+			7643196,
+			0xa0c060,
+			6195772,
+			0xb8c070
+		],
+		hair: [
+			1578010,
+			2825493,
+			0xd8482a,
+			5913216,
+			0xe8e0d0,
+			3107402
+		],
+		eyes: [
+			0xf0c030,
+			0xe07028,
+			0xf0f0a0,
+			0xc03828
+		],
+		beards: true
+	}
+};
+/** Hair styles, in the order shown. `sex`: who tends to get it by chance (anyone may pick it). */
+var HAIRS = [
+	{
+		id: "skallet",
+		name: "Skallet",
+		sex: "m"
+	},
+	{
+		id: "snau",
+		name: "Snauklipt",
+		sex: "m"
+	},
+	{
+		id: "kort",
+		name: "Kort",
+		sex: "m"
+	},
+	{
+		id: "bakover",
+		name: "Strøket bakover",
+		sex: "m"
+	},
+	{
+		id: "lugg",
+		name: "Lugg",
+		sex: "b"
+	},
+	{
+		id: "rufsete",
+		name: "Rufsete",
+		sex: "b"
+	},
+	{
+		id: "halvlangt",
+		name: "Halvlangt",
+		sex: "b"
+	},
+	{
+		id: "langt",
+		name: "Langt",
+		sex: "k"
+	},
+	{
+		id: "bob",
+		name: "Bob",
+		sex: "k"
+	},
+	{
+		id: "hestehale",
+		name: "Hestehale",
+		sex: "k"
+	},
+	{
+		id: "hoyhale",
+		name: "Høy hale",
+		sex: "k"
+	},
+	{
+		id: "knute",
+		name: "Knute",
+		sex: "k"
+	},
+	{
+		id: "fletter",
+		name: "To fletter",
+		sex: "k"
+	},
+	{
+		id: "flette",
+		name: "Flette",
+		sex: "k"
+	},
+	{
+		id: "hanekam",
+		name: "Hanekam",
+		sex: "m"
+	},
+	{
+		id: "kriger",
+		name: "Krigertopp",
+		sex: "m"
+	},
+	{
+		id: "krone",
+		name: "Munkekrans",
+		sex: "m"
+	},
+	{
+		id: "krøller",
+		name: "Krøller",
+		sex: "b"
+	}
+];
+var BEARDS = [
+	"Uten",
+	"Skjeggstubb",
+	"Bart",
+	"Fippskjegg",
+	"Kort skjegg",
+	"Helskjegg",
+	"Langt skjegg",
+	"Flettet skjegg",
+	"Kinnskjegg"
+];
+var BROWS = [
+	"Rette",
+	"Buede",
+	"Tykke",
+	"Tynne",
+	"Strenge",
+	"Buskete"
+];
+var MARKS = [
+	"Ingen",
+	"Krigsstripe",
+	"Tårestriper",
+	"Halvmaske",
+	"Runer",
+	"Haketegn",
+	"Klomerker",
+	"Prikker",
+	"Øyering",
+	"Bladranke",
+	"Panneskjold"
+];
+var SCARS = [
+	"Ingen",
+	"Over øyet",
+	"Kinnet",
+	"Leppen",
+	"Nesen",
+	"Klør"
+];
+var EXTRAS = [
+	"Ingen",
+	"Øreringer",
+	"Nesering",
+	"Pannebånd",
+	"Lapp for øyet",
+	"Briller",
+	"Diadem",
+	"Monokkel"
+];
+var MARK_COLORS = [
+	2771594,
+	9052192,
+	1710624,
+	2779722,
+	0xe8e4d8,
+	8010394,
+	3719376,
+	0xd08a20
+];
+/** What the player may bend a little further. */
+var TUNES = [
+	{
+		id: "nese",
+		name: "Nese",
+		lo: {
+			nese_volum: -.7,
+			nese_hoyde: -.35,
+			nese_dybde: -.4
+		},
+		hi: {
+			nese_volum: .8,
+			nese_hoyde: .45,
+			nese_dybde: .5
+		},
+		ends: ["liten", "stor"]
+	},
+	{
+		id: "nesebue",
+		name: "Nesebue",
+		lo: {
+			nese_bue: -.7,
+			nese_tipp: .6
+		},
+		hi: {
+			nese_kul: .8,
+			nese_tipp: -.4
+		},
+		ends: ["oppstopper", "krum"]
+	},
+	{
+		id: "kjeve",
+		name: "Kjeve",
+		lo: {
+			kjeve: -.7,
+			spiss: .5,
+			hake_bredde: -.5
+		},
+		hi: {
+			kjeve: .8,
+			firkant: .4,
+			hake_bredde: .6
+		},
+		ends: ["smal", "bred"]
+	},
+	{
+		id: "hake",
+		name: "Hake",
+		lo: {
+			hake_fram: -.6,
+			hake_hoyde: -.5
+		},
+		hi: {
+			hake_fram: .8,
+			hake_hoyde: .5
+		},
+		ends: ["liten", "tydelig"]
+	},
+	{
+		id: "kinn",
+		name: "Kinn",
+		lo: {
+			kinn_inn: -.8,
+			kinnbein: .5,
+			fett: -.6
+		},
+		hi: {
+			kinn: .9,
+			fett: .7
+		},
+		ends: ["hule", "runde"]
+	},
+	{
+		id: "oyne",
+		name: "Øyne",
+		lo: {
+			oye: -.6,
+			oye_apent: -.4
+		},
+		hi: {
+			oye: .7,
+			oye_apent: .35
+		},
+		ends: ["smale", "store"]
+	},
+	{
+		id: "avstand",
+		name: "Øyeavstand",
+		lo: { oye_bredde: -.7 },
+		hi: { oye_bredde: .7 },
+		ends: ["tett", "vidt"]
+	},
+	{
+		id: "munn",
+		name: "Munn",
+		lo: {
+			munn_bredde: -.6,
+			overleppe: -.5,
+			underleppe: -.5
+		},
+		hi: {
+			munn_bredde: .4,
+			overleppe: .7,
+			underleppe: .7
+		},
+		ends: ["smal", "fyldig"]
+	},
+	{
+		id: "mine",
+		name: "Mine",
+		lo: {
+			smil: -.9,
+			bryn_vinkel: -.4
+		},
+		hi: {
+			smil: .9,
+			bryn_hoyde: .3
+		},
+		ends: ["mutt", "blid"]
+	},
+	{
+		id: "alder",
+		name: "Alder",
+		lo: { alder: -.12 },
+		hi: {
+			alder: 1,
+			oye_pose: .4,
+			furer: .5
+		},
+		ends: ["ung", "gammel"]
+	}
+];
+var DEFAULTS = {
+	warrior: {
+		race: "menneske",
+		sex: "m",
+		face: 2,
+		skin: 2,
+		hair: 15,
+		hairColor: 10,
+		beard: 5,
+		brow: 2
+	},
+	paladin: {
+		race: "menneske",
+		sex: "m",
+		face: 0,
+		skin: 1,
+		hair: 3,
+		hairColor: 6,
+		beard: 1
+	},
+	deathknight: {
+		race: "gjenganger",
+		sex: "m",
+		face: 3,
+		skin: 3,
+		hair: 6,
+		hairColor: 3,
+		eyes: 2,
+		hat: true
+	},
+	shaman: {
+		race: "ork",
+		sex: "m",
+		face: 1,
+		skin: 0,
+		hair: 12,
+		hairColor: 0,
+		beard: 3,
+		mark: 1,
+		markColor: 6
+	},
+	hunter: {
+		race: "skogalv",
+		sex: "k",
+		face: 4,
+		skin: 1,
+		hair: 10,
+		hairColor: 1,
+		mark: 9,
+		markColor: 3
+	},
+	rogue: {
+		race: "menneske",
+		sex: "k",
+		face: 5,
+		skin: 3,
+		hair: 4,
+		hairColor: 0,
+		scar: 1,
+		hat: true
+	},
+	druid: {
+		race: "troll",
+		sex: "m",
+		face: 2,
+		skin: 3,
+		hair: 5,
+		hairColor: 1,
+		hat: true
+	},
+	priest: {
+		race: "menneske",
+		sex: "k",
+		face: 7,
+		skin: 1,
+		hair: 7,
+		hairColor: 7,
+		hat: true
+	},
+	mage: {
+		race: "menneske",
+		sex: "m",
+		face: 6,
+		skin: 1,
+		hair: 6,
+		hairColor: 14,
+		beard: 6,
+		brow: 5,
+		hat: true,
+		tune: [
+			.3,
+			.2,
+			0,
+			0,
+			-.2,
+			0,
+			0,
+			0,
+			.2,
+			.9
+		]
+	},
+	warlock: {
+		race: "gnom",
+		sex: "m",
+		face: 3,
+		skin: 1,
+		hair: 5,
+		hairColor: 5,
+		beard: 3,
+		hat: true
+	}
+};
+var PLAIN = {
+	race: "menneske",
+	sex: "m",
+	face: 0,
+	skin: 1,
+	hair: 2,
+	hairColor: 2,
+	brow: 0,
+	beard: 0,
+	eyes: 0,
+	mark: 0,
+	markColor: 0,
+	scar: 0,
+	extra: 0,
+	hat: false,
+	tune: TUNES.map(() => 0)
+};
+var defaultLook = (c) => ({
+	...PLAIN,
+	tune: TUNES.map(() => 0),
+	...DEFAULTS[c]
+});
+/** Reads a stored or received look; anything odd becomes something that exists. */
+function readLook(raw, c) {
+	const d = defaultLook(c);
+	if (!raw || typeof raw !== "object") return d;
+	const o = raw;
+	const race = RACE_IDS.find((r) => r === o.race) ?? d.race, R = RACES[race];
+	const n = (v, count, or) => typeof v === "number" && Number.isInteger(v) && v >= 0 ? Math.min(v, count - 1) : Math.min(or, count - 1);
+	return {
+		race,
+		sex: o.sex === "k" ? "k" : o.sex === "m" ? "m" : d.sex,
+		face: n(o.face, 12, d.face),
+		skin: n(o.skin, R.skins.length, 0),
+		hair: n(o.hair, HAIRS.length, d.hair),
+		hairColor: n(o.hairColor, R.hair.length, 0),
+		brow: n(o.brow, BROWS.length, 0),
+		beard: n(o.beard, BEARDS.length, 0),
+		eyes: n(o.eyes, R.eyes.length, 0),
+		mark: n(o.mark, MARKS.length, 0),
+		markColor: n(o.markColor, MARK_COLORS.length, 0),
+		scar: n(o.scar, SCARS.length, 0),
+		extra: n(o.extra, EXTRAS.length, 0),
+		hat: typeof o.hat === "boolean" ? o.hat : d.hat,
+		tune: TUNES.map((_, i) => {
+			const v = Array.isArray(o.tune) ? o.tune[i] : 0;
+			return typeof v === "number" && Number.isFinite(v) ? Math.max(-1, Math.min(1, v)) : 0;
+		})
+	};
+}
 // src/core/mobs.ts
 var MOBS = {
 	novise: {
@@ -5572,6 +10959,157 @@ var MOBS = {
 var MOB_IDS = Object.keys(MOBS);
 /** Everyone in the catalogue, with the optional fields readable. */
 var mobDef = (id) => MOBS[id];
+// src/core/dungeon/tilesets.ts
+var PIECES = {
+	gang: {
+		name: "Gang",
+		w: 8,
+		h: 16,
+		ceiling: 6
+	},
+	forrom: {
+		name: "Forrom",
+		w: 16,
+		h: 14,
+		ceiling: 7
+	},
+	kammer: {
+		name: "Kammer",
+		w: 26,
+		h: 26,
+		ceiling: 9
+	},
+	trapp: {
+		name: "Trapp",
+		w: 8,
+		h: 12,
+		ceiling: 7,
+		rise: 5,
+		steps: true
+	},
+	bakke: {
+		name: "Bakke",
+		w: 12,
+		h: 20,
+		ceiling: 8,
+		rise: 5
+	},
+	soylesal: {
+		name: "Søylesal",
+		w: 40,
+		h: 46,
+		ceiling: 13,
+		pillars: true
+	},
+	storsal: {
+		name: "Storsal",
+		w: 46,
+		h: 66,
+		ceiling: 15,
+		pillars: true
+	},
+	bossrom: {
+		name: "Bossrom",
+		w: 48,
+		h: 48,
+		ceiling: 16
+	},
+	skattkammer: {
+		name: "Skattkammer",
+		w: 16,
+		h: 10,
+		ceiling: 7
+	}
+};
+Object.keys(PIECES);
+/** Decoration the builder can place; each set has its own version. `solid` things block the way. */
+var DECOR = {
+	tre: {
+		name: "Tre",
+		solid: true
+	},
+	busk: {
+		name: "Busk",
+		solid: false
+	},
+	stein: {
+		name: "Stein",
+		solid: true
+	},
+	ruin: {
+		name: "Ruin",
+		solid: true
+	},
+	statue: {
+		name: "Statue",
+		solid: true
+	},
+	merke: {
+		name: "Kjennemerke",
+		solid: true
+	},
+	merke2: {
+		name: "Kjennemerke 2",
+		solid: true
+	},
+	fakkel: {
+		name: "Bål",
+		solid: true
+	},
+	lykt: {
+		name: "Lys",
+		solid: true
+	},
+	krystall: {
+		name: "Krystall",
+		solid: true
+	},
+	kasser: {
+		name: "Kasser",
+		solid: true
+	},
+	toenner: {
+		name: "Tønner",
+		solid: true
+	},
+	krukke: {
+		name: "Krukker",
+		solid: true
+	},
+	vaapen: {
+		name: "Våpenstativ",
+		solid: true
+	},
+	benk: {
+		name: "Benk",
+		solid: true
+	},
+	bord: {
+		name: "Bord",
+		solid: true
+	},
+	kiste: {
+		name: "Grav",
+		solid: true
+	},
+	bein: {
+		name: "Knokler",
+		solid: false
+	},
+	teppe: {
+		name: "Teppe",
+		solid: false
+	},
+	bod: {
+		name: "Markedsbod",
+		solid: true
+	},
+	esse: {
+		name: "Esse og ambolt",
+		solid: true
+	}
+};
+Object.keys(DECOR);
 var inRoom = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 /** The topmost room on a tile (later rooms lie on top). */
 function roomAt(d, x, y) {
@@ -5680,8 +11218,53 @@ function roomLevels(d) {
 	}
 	return level.map((v) => v ?? 0);
 }
-function toCastle(d) {
-	const pillars = d.rooms.flatMap((r) => pillarSpots(r).filter((p) => roomAt(d, p.x, p.y)?.id === r.id));
+/** The rooms as the simulation knows them. */
+function areasOf(d) {
+	const levels = roomLevels(d);
+	return d.rooms.map((r, i) => ({
+		x: r.x,
+		y: r.y,
+		w: r.w,
+		h: r.h,
+		room: i,
+		ceiling: r.ceiling,
+		floor: levels[i],
+		kind: r.kind,
+		seed: r.x * 7 + r.y * 13 + r.w,
+		...r.form && r.form !== "auto" ? { form: r.form } : {},
+		...r.pillars ? { pillars: true } : {},
+		...r.rise ? {
+			rise: r.rise,
+			up: r.up ?? "N",
+			steps: r.kind === "trapp"
+		} : {},
+		...r.open ? { open: true } : {}
+	}));
+}
+function toCastle(input) {
+	const areas = areasOf(input), { outlines } = outlinesOf(areas, NATURAL.has(input.tileset));
+	const used = /* @__PURE__ */ new Set();
+	const stand = (p, r, keep = true) => {
+		const i = input.rooms.indexOf(roomAt(input, p.x, p.y)), o = outlines[i];
+		if (!o) return p;
+		const q = nearestRoom(o, p, r, (x, y) => keep && used.has(`${x},${y}`) || roomAt(input, x, y) !== input.rooms[i]) ?? p;
+		if (keep) used.add(`${q.x},${q.y}`);
+		return {
+			...p,
+			x: q.x,
+			y: q.y
+		};
+	};
+	const vault = stand(input.vault, 2), start = stand(input.start, 1.6);
+	const d = {
+		...input,
+		vault,
+		start,
+		mobs: input.mobs.map((m) => MOBS[m.mob] ? stand(m, mobDef(m.mob).boss ? 3 : 1.25) : m),
+		traps: input.traps.map((t) => stand(t, 1.1)),
+		decor: input.decor.map((p) => p.piece === "teppe" ? p : stand(p, DECOR[p.piece].solid ? 1.35 : .8))
+	};
+	const pillars = d.rooms.flatMap((r) => pillarSpots(r).filter((p) => roomAt(d, p.x, p.y)?.id === r.id && roomFor(outlines[d.rooms.indexOf(r)], p.x + 1, p.y + 1, 2.4)));
 	const blocked = /* @__PURE__ */ new Set();
 	for (const p of pillars) for (const [dx, dy] of [
 		[0, 0],
@@ -5695,7 +11278,6 @@ function toCastle(d) {
 	const decor = d.decor.filter((p) => free(p.x, p.y));
 	for (const p of decor) if (DECOR[p.piece].solid) blocked.add(`${p.x},${p.y}`);
 	const groups = new Map(d.groups.map((g) => [g.id, g]));
-	const levels = roomLevels(d);
 	const placements = [];
 	for (const m of d.mobs) {
 		if (!free(m.x, m.y) || !(m.mob in MOBS)) continue;
@@ -5733,21 +11315,7 @@ function toCastle(d) {
 	}
 	const layout = {
 		look: d.tileset,
-		areas: d.rooms.map((r, i) => ({
-			x: r.x,
-			y: r.y,
-			w: r.w,
-			h: r.h,
-			room: i,
-			ceiling: r.ceiling,
-			floor: levels[i],
-			...r.rise ? {
-				rise: r.rise,
-				up: r.up ?? "N",
-				steps: r.kind === "trapp"
-			} : {},
-			...r.open ? { open: true } : {}
-		})),
+		areas,
 		pillars,
 		start: d.start,
 		vault: d.vault,
@@ -20666,7 +26234,14 @@ function newHero(classId = "warrior") {
 */
 function migrateHero(raw) {
 	const h = raw ?? {};
-	if (h.version === 2 && Array.isArray(h.specs)) return h;
+	if (h.version === 2 && Array.isArray(h.specs)) {
+		if (!h.look) return h;
+		const hero = h;
+		return {
+			...hero,
+			look: readLook(hero.look, specClass(hero, hero.specs[hero.activeSpec] ?? hero.specs[0]))
+		};
+	}
 	const fresh = newHero();
 	const oldItems = Array.isArray(h.items) ? h.items : [];
 	const keep = oldItems.filter((it) => it.slot !== "weapon").map((it) => ({
@@ -20841,9 +26416,13 @@ function defaultLoadout(classId, level = 1) {
 }
 /** Loadouts for a raid: the active spec, plus the other one with dual spec. */
 function raidLoadouts(h) {
-	const main = buildLoadout(h, h.activeSpec);
+	const mine = (i) => ({
+		...buildLoadout(h, i),
+		...h.look ? { look: h.look } : {}
+	});
+	const main = mine(h.activeSpec);
 	if (!h.dualSpec || h.specs.length < 2) return [main];
-	return [main, buildLoadout(h, h.activeSpec === 0 ? 1 : 0)];
+	return [main, mine(h.activeSpec === 0 ? 1 : 0)];
 }
 /** What the server checks before trusting a hero. */
 function heroProblems(h, level) {
@@ -20939,6 +26518,8 @@ function stepHero(sim, input, events) {
 			h.hp = h.maxHp;
 			h.x = h.checkpointX;
 			h.y = h.checkpointY;
+			h.z = sim.floorAt(h.x, h.y);
+			h.vz = 0;
 			h.slowTicks = 0;
 			h.rootTicks = 0;
 			h.invulnerableTicks = ticks(RULES.respawnInvulnerableSeconds);
@@ -20959,7 +26540,18 @@ function stepHero(sim, input, events) {
 	}
 	let mx = input.moveX / 127;
 	let my = input.moveY / 127;
-	const mlen = Math.sqrt(mx * mx + my * my);
+	let mlen = Math.sqrt(mx * mx + my * my);
+	if (h.chase > 0) h.chase--;
+	if (sim.wow && (mlen > .1 || !h.grounded || h.z - sim.floorAt(h.x, h.y) > .6)) h.chase = 0;
+	else if (h.chase > 0 && !h.cast && h.rootTicks === 0) {
+		const spot = targetSpot(sim, h.target);
+		const dx = spot ? spot.x - h.x : 0, dy = spot ? spot.y - h.y : 0, d = Math.sqrt(dx * dx + dy * dy);
+		if (spot && d - spot.r > sim.distances.melee * .72) {
+			mx = dx / d;
+			my = dy / d;
+			mlen = 1;
+		} else h.chase = 0;
+	}
 	if (mlen > 1) {
 		mx /= mlen;
 		my /= mlen;
@@ -20983,11 +26575,24 @@ function stepHero(sim, input, events) {
 	}
 	if (input.swap && h.swapTicks === 0) startSwap(sim, events);
 	const swapping = h.swapTicks > 0;
+	const world = sim.grid.world;
+	if (world) {
+		if (input.jump) h.jumpTicks = 3;
+		else if (h.jumpTicks > 0) h.jumpTicks--;
+		if (h.grounded) h.coyote = 2;
+		else if (h.coyote > 0) h.coyote--;
+		if (h.jumpTicks > 0 && h.coyote > 0 && h.rootTicks === 0 && !h.charge && !swapping) {
+			h.vz = JUMP * (h.run.sum.relics.vindfjaer ? 1.12 : 1) * (sim.wading() ? .85 : 1);
+			h.grounded = false;
+			h.jumpTicks = h.coyote = 0;
+			events.push({ type: "jump" });
+		}
+	}
 	let moved = false;
 	const cost = sim.wow ? sim.rollCost() : 0;
 	if (h.sprintLock > 0) h.sprintLock--;
 	if (input.ability > 0 && input.ability <= 10) h.sprintLock = ticks(.5);
-	if (input.dash && h.stamina >= cost && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
+	if (input.dash && h.grounded && h.stamina >= cost && !swapping && !h.charge && h.dashCooldown === 0 && h.dashTicks === 0 && h.rootTicks === 0) {
 		const dx = mlen > .1 ? mx : h.fx;
 		const dy = mlen > .1 ? my : h.fy;
 		const dlen = Math.sqrt(dx * dx + dy * dy);
@@ -21006,16 +26611,43 @@ function stepHero(sim, input, events) {
 		h.dashTicks--;
 		const step = sim.distances.dash / ticks(sim.distances.dashSeconds);
 		moveBody(sim.grid, h, h.dashX * step, h.dashY * step, HERO_RADIUS);
+		if (world && touched >= 0) sim.smash(h.x + h.dashX * .5, h.y + h.dashY * .5, .6, h.z, events);
 		moved = true;
 	} else if (h.rootTicks === 0 && !swapping && !h.charge && mlen > (sim.wow ? .008 : .05)) {
 		let speed = sim.heroSpeed();
-		if (h.slowTicks > 0) speed *= .5;
+		speed *= sim.heroPace();
 		if (h.sprinting) speed *= STAMINA.sprintSpeed;
 		const step = speed * TICK_SECONDS;
 		const ox = h.x;
 		const oy = h.y;
 		moveBody(sim.grid, h, mx * step, my * step, HERO_RADIUS);
 		moved = h.x !== ox || h.y !== oy || mlen > .3;
+	}
+	if (world) {
+		const was = h.grounded, speed = -h.vz;
+		h.grounded = fall(world, h, TICK_SECONDS);
+		if (h.grounded && !was) {
+			events.push({
+				type: "land",
+				speed
+			});
+			const pool = sim.wading();
+			if (pool) events.push({
+				type: "splash",
+				pool
+			});
+		}
+		if (sim.tick % 10 === 0 && sim.wading() === "lava") sim.damageHero(Math.max(1, h.maxHp * .07 / Math.max(.01, sim.mercy.damage * sim.dangerScale)), "blast", events);
+		if (h.grounded && !circleHitsWall(sim.grid, h.x, h.y, .35 - .02, h.z)) {
+			h.safeX = h.x;
+			h.safeY = h.y;
+			h.wedged = 0;
+		} else if (circleHitsWall(sim.grid, h.x, h.y, .35 - .1, h.z) && ++h.wedged > ticks(.6)) {
+			h.x = h.safeX;
+			h.y = h.safeY;
+			h.z = floorUnder(world, h.x, h.y, h.z);
+			h.wedged = 0;
+		}
 	}
 	if (swapping && mlen > .3) {
 		h.swapTicks = 0;
@@ -21497,6 +27129,32 @@ function stepTo(sim, m, _def, tx, ty, step) {
 function meleeTick(sim, m, def, b, dist, events) {
 	const h = sim.hero;
 	const gap = dist - def.radius - HERO_RADIUS;
+	const high = sim.outOfReach(m);
+	if (high && m.mode === "windup" && m.modeTicks <= 1 && dist < 16) {
+		const v = 17, d = Math.max(.5, dist);
+		sim.spawnProjectile({
+			kind: "bolt",
+			fromHero: false,
+			x: m.x,
+			y: m.y,
+			vx: (h.x - m.x) / d * v,
+			vy: (h.y - m.y) / d * v,
+			damage: sim.monsterDamage(m) * .6,
+			ticksLeft: ticks(1.4),
+			tx: h.x,
+			ty: h.y,
+			blastRadius: 0
+		});
+		events.push({
+			type: "shot",
+			from: "monster",
+			id: m.id
+		});
+		m.attackCooldown = cooldownTicks(m, b.attackCooldown * 1.6) + sim.rng.int(0, 8);
+		m.mode = "recover";
+		m.modeTicks = ticks(.3);
+		return;
+	}
 	if (m.mode === "windup") {
 		if (--m.modeTicks <= 0) {
 			const reach = m.elite ? sim.distances.eliteSlam + HERO_RADIUS : def.radius + HERO_RADIUS + b.attackRange + .3;
@@ -21518,7 +27176,7 @@ function meleeTick(sim, m, def, b, dist, events) {
 		return;
 	}
 	if (h.dead) return;
-	if (gap <= b.attackRange + (m.elite ? .5 : 0)) {
+	if (gap <= b.attackRange + (m.elite ? .5 : 0) || high && dist < 12 && m.attackCooldown === 0 && hasLineOfSight(sim.grid, m.x, m.y, h.x, h.y)) {
 		if (m.attackCooldown === 0) {
 			m.mode = "windup";
 			m.modeTicks = ticks(b.windup);
@@ -21731,6 +27389,7 @@ function home(sim, p, events) {
 	p.vy = dy / d * speed;
 	p.x += dx / d * step;
 	p.y += dy / d * step;
+	if (sim.grid.world) sim.smash(p.x, p.y, .35, sim.hero.z, events);
 	return true;
 }
 // src/core/sim/trapLogic.ts
@@ -22092,6 +27751,7 @@ function wowLoadout(lo) {
 				lifesteal: lo.stats.lifesteal + .025
 			} : {}
 		},
+		gcd: round(lo.gcd * .8),
 		auto: scaleAuto(lo.auto),
 		...lo.formAuto ? { formAuto: Object.fromEntries(Object.entries(lo.formAuto).map(([k, a]) => [k, scaleAuto(a)])) } : {},
 		bar: lo.bar.map((s) => ({
@@ -22276,6 +27936,8 @@ var RaidSim = class {
 	overtimeTicks;
 	deaths = 0;
 	roomGold = 0;
+	/** Nobody fights here and it never ends: your own castle. */
+	peaceful;
 	chestsOpened = 0;
 	specsUsed = /* @__PURE__ */ new Set([0]);
 	leftRoomAt = /* @__PURE__ */ new Map();
@@ -22325,6 +27987,7 @@ var RaidSim = class {
 		this.wow = castle.scale === "wow";
 		this.defs = this.wow ? wowMonsters() : MONSTERS;
 		this.distances = this.wow ? WOW_DISTANCES : OLD_DISTANCES;
+		this.peaceful = !!options.peaceful;
 		this.map = buildCastleMap(castle);
 		if (this.map.errors.length > 0 && !options.peaceful) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(" ")}`);
 		this.seed = options.seed;
@@ -22354,6 +28017,11 @@ var RaidSim = class {
 			sight: sightMask(this.map.tiles),
 			smooth: this.wow
 		};
+		if (castle.layout && this.wow) this.grid.world = {
+			relief: reliefOf(castle.layout, width, height),
+			gone: new Uint8Array(reliefOf(castle.layout, width, height).brittle.length),
+			open: this.baseWalk
+		};
 		this.blockerAt = new Int16Array(width * height);
 		const members = [options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? "warrior")], ...(options.party ?? []).filter((l) => l.length > 0).map((l) => l.slice(0, 2))].slice(0, 5).map((l) => this.wow ? l.map(wowLoadout) : l);
 		const start = options.startRoom !== void 0 ? this.roomStart(options.startRoom) : this.map.heroStart;
@@ -22361,6 +28029,7 @@ var RaidSim = class {
 			const spot = i === 0 ? start : this.freeSpotNear(start.x + Math.cos(i * 1.9) * 1.1, start.y + Math.sin(i * 1.9) * 1.1, start);
 			this.heroes.push(this.newHero(i, loadouts[0], loadouts, spot));
 		});
+		for (const h of this.heroes) h.z = this.floorAt(h.x, h.y);
 		this.groupHpScale = 1 + .8 * (this.heroes.length - 1);
 		this.localHero = this.active = Math.max(0, Math.min(this.heroes.length - 1, options.localHero ?? 0));
 		const sleeping = new Set(castle.validation?.sleepingPlacementIds ?? []);
@@ -22500,7 +28169,7 @@ var RaidSim = class {
 			this.chestsOpened++;
 			this.withHero(e.hero ?? 0, () => gainHand(this));
 		}
-		this.checkEnd(events);
+		if (!this.peaceful) this.checkEnd(events);
 		this.active = this.localHero;
 		return events;
 	}
@@ -22546,6 +28215,16 @@ var RaidSim = class {
 			sprinting: false,
 			winded: false,
 			sprintLock: 0,
+			z: 0,
+			vz: 0,
+			grounded: true,
+			jumpTicks: 0,
+			coyote: 0,
+			chase: 0,
+			picked: 0,
+			safeX: start.x,
+			safeY: start.y,
+			wedged: 0,
 			dashTicks: 0,
 			dashX: 0,
 			dashY: 0,
@@ -22719,6 +28398,11 @@ var RaidSim = class {
 		for (const a of this.allies) parts.push(a.id, a.x, a.y, a.ticksLeft);
 		for (const m of this.monsters) parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(","), m.stunTicks, m.dots.length, m.targetHero);
 		for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
+		if (this.grid.world) {
+			let n = 0;
+			for (const v of this.grid.world.gone) n += v;
+			parts.push(n, this.heroes.map((h) => h.z).join());
+		}
 		for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
 		return hashString(parts.join("|"));
 	}
@@ -22825,6 +28509,8 @@ var RaidSim = class {
 		const dy = y - h.y;
 		h.x = x;
 		h.y = y;
+		h.z = this.floorAt(x, y);
+		h.vz = 0;
 		h.cast = null;
 		h.charge = null;
 		h.portalLock = this.tick + ticks(.6);
@@ -22883,6 +28569,12 @@ var RaidSim = class {
 			source
 		});
 		this.pushBackCast(events);
+		if (h.hp === 0 && h.run.sum.relics.foniks && !h.run.risen) {
+			h.run.risen = true;
+			h.hp = Math.round(h.maxHp / 2);
+			h.invulnerableTicks = ticks(2);
+			events.push({ type: "risen" });
+		}
 		if (h.hp === 0) {
 			h.dead = true;
 			h.respawnTicks = ticks(RULES.respawnDelaySeconds);
@@ -23006,6 +28698,60 @@ var RaidSim = class {
 	heroArmor() {
 		return Math.min(.75, this.loadout.stats.armor + this.buffSum("armor"));
 	}
+	/** Height of the bare ground. */
+	floorAt(x, y) {
+		const w = this.grid.world;
+		return w ? w.relief.height_(x, y) : 0;
+	}
+	/** Too far up or down for a blow to reach. */
+	outOfReach(m, h = this.hero) {
+		return !!this.grid.world && Math.abs(h.z - this.floorAt(m.x, m.y)) > 2.3;
+	}
+	/** Standing in water, ice or lava. */
+	wading(h = this.hero) {
+		const r = this.grid.world?.relief;
+		if (!r?.poolKind || !h.grounded) return null;
+		const i = r.pool[Math.floor(h.y) * r.width + Math.floor(h.x)] ?? -1;
+		return i >= 0 && h.z < (this.castle.layout.areas[i].floor ?? 0) - .2 ? r.poolKind : null;
+	}
+	/** Everything that slows the hero's own steps just now (sprinting not counted). */
+	heroPace(h = this.hero) {
+		let k = h.slowTicks > 0 ? .5 : 1;
+		if (h.cast && this.wow) k *= this.loadout.bar[h.cast.slot]?.mobile ? 1 : .5;
+		if (this.wading(h)) k *= .6;
+		return k;
+	}
+	/** Breaks every barrel, crate and jar within r of a spot, near the hero's own height. */
+	smash(x, y, r, z, events) {
+		const w = this.grid.world;
+		if (!w) return false;
+		let any = false;
+		for (const b of w.relief.brittle) {
+			if (w.gone[b.id] === 1) continue;
+			const dx = b.x - x, dy = b.y - y, q = r + b.r;
+			if (dx * dx + dy * dy > q * q || Math.abs(b.z - z) > 2) continue;
+			w.gone[b.id] = 1;
+			any = true;
+			const s = dice(this.seed | 0, b.id, 19), h = this.hero;
+			const gold = Math.round((b.prize ? 25 + Math.floor(s * 20) : s < .26 ? 1 + Math.floor(s * 15) : 0) * (1 + .6 * (h.run.sum.relics.goldgaas ?? 0)));
+			const potion = (b.prize || s > .9 && s < .98) && h.potions < 6;
+			if (potion) h.potions++;
+			this.roomGold += gold;
+			if (b.prize && !this.peaceful) gainHand(this);
+			events.push({
+				type: "smashed",
+				id: b.id,
+				x: b.x,
+				y: b.y,
+				z: b.z,
+				part: b.part,
+				gold,
+				potion,
+				prize: b.prize
+			});
+		}
+		return any;
+	}
 	heroSpeed() {
 		return this.loadout.stats.speed * (1 + this.buffSum("speed"));
 	}
@@ -23041,6 +28787,7 @@ var RaidSim = class {
 	}
 	/** A monster's normal swing at the hero, through the attack table. True if it landed. */
 	monsterSwing(m, events, factor = 1) {
+		if (this.outOfReach(m)) return false;
 		const h = this.hero;
 		const outcome = rollAttack(this.rng, {
 			attackerLevel: this.monsterLevel,
@@ -23243,7 +28990,21 @@ var RaidSim = class {
 		const cx = Math.floor(x);
 		const cy = Math.floor(y);
 		const here = this.flow[cy * w + cx] ?? -1;
-		if (here < 0) return null;
+		if (here < 0) {
+			let near = 99, out = null;
+			for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+				const d = this.flow[(cy + j) * w + cx + i] ?? -1, q = (cx + i + .5 - x) ** 2 + (cy + j + .5 - y) ** 2;
+				if (d >= 0 && q < near && hasLineOfSight(this.grid, x, y, cx + i + .5, cy + j + .5)) {
+					near = q;
+					out = {
+						x: cx + i,
+						y: cy + j
+					};
+				}
+			}
+			if (!this.grid.world) return null;
+			return out;
+		}
 		let best = null;
 		let bestD = here;
 		const options = [
@@ -23277,7 +29038,7 @@ var RaidSim = class {
 				const dy = b.y - a.y;
 				const d2 = dx * dx + dy * dy;
 				const min = HERO_RADIUS * 2 + .1;
-				if (d2 >= min * min) continue;
+				if (d2 >= min * min || Math.abs(a.z - b.z) > 1.6) continue;
 				const d = Math.sqrt(d2);
 				const nx = d > 1e-6 ? dx / d : Math.cos(j * 2.4);
 				const ny = d > 1e-6 ? dy / d : Math.sin(j * 2.4);
@@ -23304,7 +29065,7 @@ var RaidSim = class {
 				if (b.mode !== "dormant") this.moveMonster(b, dx / d * push, dy / d * push);
 			}
 			for (const h of this.heroes) {
-				if (h.dead) continue;
+				if (h.dead || this.grid.world && Math.abs(h.z - this.floorAt(a.x, a.y)) > .9) continue;
 				const dx = a.x - h.x;
 				const dy = a.y - h.y;
 				const d2 = dx * dx + dy * dy;
@@ -23338,7 +29099,8 @@ var RaidSim = class {
 			if (h.dead || this.overtime) continue;
 			const dx = h.x - this.map.vault.x;
 			const dy = h.y - this.map.vault.y;
-			if (dx * dx + dy * dy <= RULES.treasureReach * RULES.treasureReach) {
+			const near = this.grid.world ? 2.4 : RULES.treasureReach;
+			if (dx * dx + dy * dy <= near * near) {
 				if (!boss) {
 					this.finish("won", "treasure", events);
 					events.push({ type: "won" });

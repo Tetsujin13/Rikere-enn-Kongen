@@ -91,7 +91,8 @@ def warlock():
     with Hold(s) as h: staff(h, 0x3a2838, BZ, FE, 'skull', 1.15)
     return s, dict(style='caster', size=1.03)
 ALL = dict(warrior=warrior, paladin=paladin, deathknight=deathknight, shaman=shaman, hunter=hunter, rogue=rogue, druid=druid, priest=priest, mage=mage, warlock=warlock)
+KEYS = dict(kvinne=dict(female=True, thick=.93), kraftig=dict(weight=.75, thick=1.08))
 if __name__ == '__main__':
     import time
     for n in sys.argv[1:] or ALL:
-        t = time.time(); s, meta = ALL[n](); Q = os.environ.get('QUICK'); figure('hero_' + n, s, s.x, dict(height=1.85, meta=meta, bump=True), tris=(7600, 4200, 3800), size=768 if Q else 2048, **(dict(h=.0075, headh=.0052) if Q else {})); print('  %.0f s, %d shapes' % (time.time() - t, len(s.P)))
+        t = time.time(); s, meta = ALL[n](); Q = os.environ.get('QUICK'); figure('hero_' + n, s, s.x, dict(height=1.85, meta=meta, bump=True, keys=KEYS), tris=(7600, 4200, 3800), size=768 if Q else 2048, **(dict(h=.0075, headh=.0052) if Q else {})); print('  %.0f s, %d shapes' % (time.time() - t, len(s.P)))

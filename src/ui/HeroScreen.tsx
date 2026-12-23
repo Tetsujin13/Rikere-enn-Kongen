@@ -30,16 +30,17 @@ import { addTalent, buyDualSpec, discardItem, equip, moveAbility, removeTalent, 
 import type { Profile } from '../meta/store';
 import { portrait } from '../game/portraits';
 import { Icon, schoolOf } from './icon';
+import { LookTab } from './LookTab';
 import { Bar, Gold, ItemBox, ItemCard, Note, Panel, Tabs } from './parts';
 
-type Tab = 'gear' | 'spells' | 'talents' | 'abilities' | 'trainer';
+type Tab = 'look' | 'gear' | 'spells' | 'talents' | 'abilities' | 'trainer';
 type Say = (m: string | null) => void;
 /** Keys as they are on the bar: 1–4 and Shift + 1–4. */
 const keyName = (i: number): string => (i < 4 ? String(i + 1) : `⇧${i - 3}`);
 
-export function HeroScreen({ profile }: { profile: Profile }) {
+export function HeroScreen({ profile, start }: { profile: Profile; start?: string }) {
   const h = profile.hero;
-  const [tab, setTab] = useState<Tab>('gear');
+  const [tab, setTab] = useState<Tab>(start === 'look' || start === 'first' ? 'look' : 'gear');
   const [specIndex, setSpecIndex] = useState(h.activeSpec);
   const [message, setMessage] = useState<string | null>(null);
   const spec = h.specs[specIndex] ?? h.specs[0]!;
@@ -78,6 +79,7 @@ export function HeroScreen({ profile }: { profile: Profile }) {
           value={tab}
           onChange={setTab}
           list={[
+            ['look', 'Utseende', '👥'],
             ['gear', 'Utstyr', 'slot-chest'],
             ['spells', 'Trolldom', '📖'],
             ['talents', free > 0 ? `Talenter (${free})` : 'Talenter', '🌟'],
@@ -87,6 +89,7 @@ export function HeroScreen({ profile }: { profile: Profile }) {
         />
       </Panel>
       <Note text={message} onClose={() => setMessage(null)} />
+      {tab === 'look' && <LookTab profile={profile} classId={classId} first={start === 'first'} />}
       {tab === 'gear' && <GearTab profile={profile} specIndex={specIndex} say={setMessage} lo={lo} />}
       {tab === 'spells' && <SpellsTab profile={profile} specIndex={specIndex} say={setMessage} />}
       {tab === 'abilities' && <AbilitiesTab profile={profile} specIndex={specIndex} say={setMessage} />}

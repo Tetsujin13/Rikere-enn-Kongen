@@ -19,7 +19,7 @@ import { group } from '../meta/group';
 import type { Difficulty } from '../core/dungeons';
 import { store, type Profile } from '../meta/store';
 import { online, type Ticket } from '../net/online';
-import { settleLocally, type Reward } from '../meta/wallet';
+import { findAtHome, settleLocally, type Reward } from '../meta/wallet';
 import { applyHeroRaid } from '../meta/heroActions';
 import { heroLevel, newHero, raidLoadouts, type HeroGains } from '../core/hero/hero';
 import type { Loadout } from '../core/hero/hero';
@@ -138,7 +138,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   const wantCamp = screen.kind === 'profiles' || screen.kind === 'result', wantHub = screen.kind === 'home' && !!profile;
   const companions = profile ? group.companionHeroes(profile) : [];
   const heroes = profile ? { mine: raidLoadouts(profile.hero), party: companions.map((c) => c.loadouts), names: [profile.name, ...companions.map((c) => c.name.replace(' (bot)', ''))] } : { mine: raidLoadouts(newHero('warrior')), party: [], names: [''] };
-  const heroKey = campKey(heroes);
+  const heroKey = campKey(heroes), hubKey = campKey(heroes, false);
   useEffect(() => {
     if (!wantCamp) return;
     const c = new CampRunner(gl, heroes, () => setCampReady(true));
@@ -160,14 +160,14 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
       setPart(p.tab);
       setTab(p.page);
     };
-    const c = new HubRunner(gl, canvas, heroes, strolling, use, () => setCampReady(true));
+    const c = new HubRunner(gl, canvas, heroes, strolling, use, () => setCampReady(true), (gold) => { const p = store.snapshot.profiles.find((q) => q.id === profile?.id); return p ? findAtHome(p, gold) : 0; });
     hub.current = c;
     return () => {
       c.stop();
       hub.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantHub, heroKey, gl, canvas]);
+  }, [wantHub, hubKey, gl, canvas]);
   useEffect(() => hub.current?.setWalking(strolling), [strolling]);
 
   const startRaid = useCallback(
@@ -369,7 +369,7 @@ export function App({ gl, canvas }: { gl: THREE.WebGLRenderer; canvas: HTMLCanva
   }, []);
 
   if (!profile || screen.kind === 'profiles') {
-    return <ProfileScreen onDone={() => setScreen({ kind: 'home' })} canCancel={!!profile} />;
+    return <ProfileScreen onDone={(fresh) => { if (fresh) { setPart('first'); setTab('hero'); } setScreen({ kind: 'home' }); }} canCancel={!!profile} />;
   }
 
   const back = (plan: RaidPlan) => setScreen(plan.returnTo === 'builder' ? { kind: 'builder', dungeon: plan.building ?? null } : { kind: 'home' });

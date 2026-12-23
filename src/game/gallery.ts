@@ -12,6 +12,7 @@ import { createCastHero, createFolk, createMob, FOLK_IDS, type FolkId, mobFigure
 import { loadFigures } from './cast/figures';
 import { MOB_IDS, type MobId } from '../core/mobs';
 import type { ClassId } from '../core/types';
+import { defaultLook, RACE_IDS, randomLook, type RaceId } from '../core/hero/look';
 import { MOVES, type MoveId } from './cast/moves';
 
 /** #figurer:from:to[:move] – the new cast, close up and evenly lit. */
@@ -46,6 +47,44 @@ async function castGallery(gl: THREE.WebGLRenderer): Promise<void> {
     for (const f of figs) f.update(t);
     gl.render(scene, camera);
   };
+  document.title = 'klar';
+}
+
+/** #galleri-hoder:seed or default:cols:rows:races:turn:class – many faces at once. */
+async function headSheet(gl: THREE.WebGLRenderer): Promise<void> {
+  const [, seed, cols, rows, races, turned, cls, sex] = location.hash.split(':');
+  const nx = Number(cols ?? 5), ny = Number(rows ?? 2), who = (races || RACE_IDS.join()).split(',') as RaceId[], id = (cls || 'shaman') as ClassId;
+  await loadFigures([`hero_${id}`]);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x4a4a58);
+  scene.add(new THREE.HemisphereLight(0xc8d0e8, 0x8a7060, 1.3));
+  const sun = new THREE.DirectionalLight(0xffe2c0, 1.8);
+  sun.position.set(-3, 5, 7);
+  scene.add(sun);
+  gl.setSize(innerWidth, innerHeight);
+  gl.setScissorTest(true);
+  gl.autoClear = true;
+  const w = innerWidth / nx, h = innerHeight / ny, camera = new THREE.PerspectiveCamera(20, w / h, 0.05, 50), head = new THREE.Vector3();
+  for (let i = 0; i < nx * ny; i++) {
+    const race = who[i % who.length]!, look = seed === 'faces' ? { ...defaultLook(id), race, sex: (sex || 'm') as 'm' | 'k', face: i % 12, skin: i % 5, hair: (i * 5 + 3) % 18, hat: false } : seed === 'hair' ? { ...defaultLook(id), race, sex: (sex || 'm') as 'm' | 'k', hair: i % 18, hat: false, mark: 0, beard: 0 } : seed === 'beard' ? { ...defaultLook(id), race, sex: 'm' as const, beard: i % 9, hat: false, mark: 0 } : seed === 'mark' ? { ...defaultLook(id), race, sex: (sex || 'm') as 'm' | 'k', mark: i % 11, scar: i % 6, extra: i % 8, hat: false, beard: 0 } : randomLook(Number(seed) + i * 7919, { race, ...(sex ? { sex: sex as 'm' | 'k' } : {}) });
+    const f = createCastHero(id, look)!;
+    f.root.rotation.y = Number(turned ?? 0.35);
+    f.light?.ambient.value.setRGB(0.35, 0.3, 0.26);
+    f.loop('idle');
+    f.update(0.2);
+    f.update(0.2);
+    scene.add(f.root);
+    f.root.updateMatrixWorld(true);
+    f.root.traverse((o) => { if (o.name === 'Head') o.getWorldPosition(head); });
+    const s = f.height / 1.85;
+    camera.position.set(head.x, head.y + 0.09 * s, head.z + 1.75 * Math.max(0.85, s));
+    camera.lookAt(head.x, head.y + 0.05 * s, head.z);
+    const x = (i % nx) * w, y = innerHeight - (Math.floor(i / nx) + 1) * h;
+    gl.setViewport(x, y, w, h);
+    gl.setScissor(x, y, w, h);
+    gl.render(scene, camera);
+    scene.remove(f.root);
+  }
   document.title = 'klar';
 }
 
@@ -109,6 +148,8 @@ export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
   await loadAssets();
   if (location.hash.startsWith('#galleri-figurer')) return castGallery(gl);
   if (location.hash.startsWith('#galleri-bevegelser')) return moveSheet(gl);
+  if (location.hash.startsWith('#galleri-hoder')) return headSheet(gl);
+  if (location.hash.startsWith('#galleri-sted')) return placeView(gl);
   // #galleri-helter:idle:rx,ry,rz tries another weapon grip on everyone.
   const grip = location.hash.split(':')[2];
   if (grip) (window as unknown as { __REK_GRIP__?: number[] }).__REK_GRIP__ = grip.split(',').map(Number);
@@ -186,4 +227,32 @@ export async function runGallery(gl: THREE.WebGLRenderer): Promise<void> {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+}
+
+/**
+ * #galleri-sted:<dungeon or borg>:<class> – a dungeon to look about in, driven from outside:
+ * __REK_AT__(x, y, yaw, pitch, zoom, z?) puts the hero there and draws one picture.
+ */
+async function placeView(gl: THREE.WebGLRenderer): Promise<void> {
+  const [, id = 'borg', cls = 'warrior'] = location.hash.split(':');
+  const [{ SAMPLES }, { HUB }, { toCastle }, { RaidSim }, { RaidRenderer }, { prepareRaid }, { defaultLoadout }] = await Promise.all([import('../core/dungeon/samples'), import('../core/dungeon/hub'), import('../core/dungeon/dungeon'), import('../core/sim/raidSim'), import('./renderer'), import('./raidArt'), import('../core/hero/hero')]);
+  const d = id === 'borg' ? HUB : SAMPLES.find((s) => s.id === id || s.tileset === id)!;
+  const castle = toCastle(d), lo = defaultLoadout(cls as never, 10);
+  await prepareRaid(castle, [lo]);
+  const sim = new RaidSim(castle, { seed: 1, peaceful: true, profile: 'standard', classId: cls as never, loadouts: [lo] });
+  const view = new RaidRenderer(gl, sim);
+  view.resize();
+  Object.assign(window, {
+    __REK_SIM__: sim, __REK_VIEW__: view,
+    __REK_AT__: (x: number, y: number, yaw = 0, pitch = 0.3, zoom = 7, z?: number, frames = 6) => {
+      Object.assign(sim.hero, { x, y, z: z ?? sim.floorAt(x, y), vz: 0 });
+      view.rig.yaw = yaw;
+      view.rig.pitch = pitch;
+      (view.rig as unknown as { zoom: number; zoomNow: number }).zoom = zoom;
+      (view.rig as unknown as { zoomNow: number }).zoomNow = zoom;
+      view.beforeStep();
+      for (let i = 0; i < frames; i++) view.render(0, 0.1);
+    },
+  });
+  document.title = 'klar';
 }

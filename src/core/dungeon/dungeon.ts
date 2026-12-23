@@ -4,6 +4,8 @@
 
 import { buildCastleMap } from '../castleMap';
 import { areaGrid } from './height';
+import { FORMS, NATURAL, outlinesOf, type FormId } from './outline';
+import { nearestRoom, roomFor } from './relief';
 import { MOBS, mobDef, type MobId } from '../mobs';
 import { TRAPS } from '../content';
 import type { Castle, CastleLayout, Rotation, Side4, TilePos, TrapId } from '../types';
@@ -33,6 +35,8 @@ export interface DungeonRoom {
   up?: Side4;
   /** No roof: open sky over it (your own castle). */
   open?: boolean;
+  /** The shape of its walls (default: the game picks one that suits the place). */
+  form?: FormId;
 }
 
 export interface DungeonGroup {
@@ -177,9 +181,27 @@ export function roomLevels(d: Pick<Dungeon, 'rooms' | 'start'>): number[] {
   return level.map((v) => v ?? 0);
 }
 
-export function toCastle(d: Dungeon): Castle {
+/** The rooms as the simulation knows them. */
+export function areasOf(d: Pick<Dungeon, 'rooms' | 'start'>): CastleLayout['areas'] {
+  const levels = roomLevels(d);
+  return d.rooms.map((r, i) => ({ x: r.x, y: r.y, w: r.w, h: r.h, room: i, ceiling: r.ceiling, floor: levels[i]!, kind: r.kind, seed: r.x * 7 + r.y * 13 + r.w, ...(r.form && r.form !== 'auto' ? { form: r.form } : {}), ...(r.pillars ? { pillars: true } : {}), ...(r.rise ? { rise: r.rise, up: r.up ?? 'N', steps: r.kind === 'trapp' } : {}), ...(r.open ? { open: true } : {}) }));
+}
+
+export function toCastle(input: Dungeon): Castle {
+  const areas = areasOf(input), { outlines } = outlinesOf(areas, NATURAL.has(input.tileset));
+  // Walls are seldom straight: whoever would stand in one takes a step into the room.
+  const used = new Set<string>();
+  const stand = <T extends TilePos>(p: T, r: number, keep = true): T => {
+    const i = input.rooms.indexOf(roomAt(input, p.x, p.y)!), o = outlines[i];
+    if (!o) return p;
+    const q = nearestRoom(o, p, r, (x, y) => (keep && used.has(`${x},${y}`)) || roomAt(input, x, y) !== input.rooms[i]) ?? p;
+    if (keep) used.add(`${q.x},${q.y}`);
+    return { ...p, x: q.x, y: q.y };
+  };
+  const vault = stand(input.vault, 2), start = stand(input.start, 1.6);
+  const d: Dungeon = { ...input, vault, start, mobs: input.mobs.map((m) => (MOBS[m.mob] ? stand(m, mobDef(m.mob).boss ? 3 : 1.25) : m)), traps: input.traps.map((t) => stand(t, 1.1)), decor: input.decor.map((p) => (p.piece === 'teppe' ? p : stand(p, DECOR[p.piece].solid ? 1.35 : 0.8))) };
   // Leave out what no longer stands on a floor (a room was moved away): the builder marks it red.
-  const pillars = d.rooms.flatMap((r) => pillarSpots(r).filter((p) => roomAt(d, p.x, p.y)?.id === r.id));
+  const pillars = d.rooms.flatMap((r) => pillarSpots(r).filter((p) => roomAt(d, p.x, p.y)?.id === r.id && roomFor(outlines[d.rooms.indexOf(r)]!, p.x + 1, p.y + 1, 2.4)));
   const blocked = new Set<string>();
   for (const p of pillars) for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) blocked.add(`${p.x + dx},${p.y + dy}`);
   blocked.add(`${d.vault.x},${d.vault.y}`);
@@ -188,7 +210,6 @@ export function toCastle(d: Dungeon): Castle {
   const decor = d.decor.filter((p) => free(p.x, p.y));
   for (const p of decor) if (DECOR[p.piece].solid) blocked.add(`${p.x},${p.y}`);
   const groups = new Map(d.groups.map((g) => [g.id, g]));
-  const levels = roomLevels(d);
 
   const placements: CastleLayout['placements'] = [];
   for (const m of d.mobs) {
@@ -213,7 +234,7 @@ export function toCastle(d: Dungeon): Castle {
   }
   const layout: CastleLayout = {
     look: d.tileset,
-    areas: d.rooms.map((r, i) => ({ x: r.x, y: r.y, w: r.w, h: r.h, room: i, ceiling: r.ceiling, floor: levels[i]!, ...(r.rise ? { rise: r.rise, up: r.up ?? 'N', steps: r.kind === 'trapp' } : {}), ...(r.open ? { open: true } : {}) })),
+    areas,
     pillars,
     start: d.start,
     vault: d.vault,
@@ -229,6 +250,7 @@ export function dungeonProblems(d: Dungeon): string[] {
   const out: string[] = [];
   if (!roomAt(d, d.start.x, d.start.y)) out.push('Inngangen må stå i et rom.');
   if (!roomAt(d, d.vault.x, d.vault.y)) out.push('Skattkisten må stå i et rom.');
+  if (d.rooms.some((a, i) => d.rooms.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h))) out.push('To rom ligger oppå hverandre. La dem møtes kant i kant.');
   const bosses = d.mobs.filter((m) => mobDef(m.mob).boss).length;
   if (bosses === 0) out.push('Sett ut en boss.');
   if (bosses > 1) out.push('Det kan bare være én boss.');
@@ -266,7 +288,7 @@ export function readDungeon(raw: unknown): Dungeon | null {
     rooms: list<DungeonRoom>(o.rooms, 40).filter((r) => r.kind in PIECES).map((r, i) => {
       const x = pos(r.x);
       const y = pos(r.y);
-      return { id: str(r.id, `r${i}`), kind: r.kind, x, y, w: int(r.w, 4, DUNGEON_SIZE - DUNGEON_MARGIN - x, 8), h: int(r.h, 4, DUNGEON_SIZE - DUNGEON_MARGIN - y, 8), ceiling: int(r.ceiling, 4, 20, 8), pillars: !!r.pillars, ...('rise' in PIECES[r.kind] ? { rise: int(r.rise, 1, RISE_MAX, 5), up: r.up === 'E' || r.up === 'S' || r.up === 'W' ? r.up : ('N' as const) } : {}) };
+      return { id: str(r.id, `r${i}`), kind: r.kind, x, y, w: int(r.w, 4, DUNGEON_SIZE - DUNGEON_MARGIN - x, 8), h: int(r.h, 4, DUNGEON_SIZE - DUNGEON_MARGIN - y, 8), ceiling: int(r.ceiling, 4, 20, 8), pillars: !!r.pillars, ...(typeof r.form === 'string' && r.form in FORMS && r.form !== 'auto' ? { form: r.form } : {}), ...('rise' in PIECES[r.kind] ? { rise: int(r.rise, 1, RISE_MAX, 5), up: r.up === 'E' || r.up === 'S' || r.up === 'W' ? r.up : ('N' as const) } : {}) };
     }),
     groups,
     mobs: list<DungeonMob>(o.mobs, MAX_MOBS).filter((m) => typeof m.mob === 'string' && m.mob in MOBS).map((m, i) => ({ id: str(m.id, `m${i}`), mob: m.mob, x: pos(m.x), y: pos(m.y), group: m.group && known.has(m.group) ? m.group : null, ...(typeof m.aggro === 'number' ? { aggro: int(m.aggro, AGGRO_MIN, AGGRO_MAX, AGGRO_DEFAULT) } : {}), ...(m.elite ? { elite: true } : {}) })),

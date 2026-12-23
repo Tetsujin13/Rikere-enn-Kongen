@@ -39,6 +39,8 @@ export interface Profile {
   tutorial: string[];
   /** Level, equipment, abilities, talents, specs (M7). */
   hero: HeroData;
+  /** Gold found at home today. */
+  finds?: { day: string; gold: number };
   // Town (M8): materials, known weapon plans, smithy level.
   materials: Record<string, number>;
   plans: string[];

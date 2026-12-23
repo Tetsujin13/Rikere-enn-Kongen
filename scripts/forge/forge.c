@@ -17,7 +17,10 @@ typedef struct {
   f metal, glow;
   int type, op, group, relief, aux, naux, paintgroup, pad;
 } Prim;
-enum { CONE, ELL, BOX, TORUS, CYL, LATHE, PLATE, LOFT };
+enum { CONE, ELL, BOX, TORUS, CYL, LATHE, PLATE, LOFT, VOL };
+// Measured bodies: signed distances on a grid (x ≥ 0 half), handed over by flesh.
+static struct { const f *d; int n[3]; f o[3], h; } vols[16];
+void set_volume(int id, const f *d, int nx, int ny, int nz, const f *o, f h) { vols[id].d = d; vols[id].n[0] = nx; vols[id].n[1] = ny; vols[id].n[2] = nz; memcpy(vols[id].o, o, 12); vols[id].h = h; }
 static inline f mx(f a, f b) { return a > b ? a : b; }
 static inline f mn(f a, f b) { return a < b ? a : b; }
 static inline f cl(f x, f a, f b) { return mx(a, mn(b, x)); }
@@ -70,6 +73,18 @@ static f loft(const Prim *P, const f *A, f x, f y, f z) {
   f dy = mx(r[0] - y, y - r[(n - 1) * 7]) + rnd; d += rnd;
   return mn(mx(d, dy), 0) + sqrtf(mx(d, 0) * mx(d, 0) + mx(dy, 0) * mx(dy, 0)) - rnd;
 }
+static f vol(const Prim *P, const f *A, f x, f y, f z) {
+  int id = (int)P->p[0]; const f *D = vols[id].d; const int *n = vols[id].n; f q[3] = { fabsf(x), y, z }, over = 0; int i[3]; f t[3];
+  for (int c = 0; c < 3; c++) { f u = (q[c] - vols[id].o[c]) / vols[id].h, v = cl(u, 0, n[c] - 1.001f); over += (u - v) * (u - v); i[c] = (int)v; t[c] = v - i[c]; }
+  long a = ((long)i[2] * n[1] + i[1]) * n[0] + i[0], dy = n[0], dz = (long)n[0] * n[1];
+  #define LX(k) (D[k] + (D[(k) + 1] - D[k]) * t[0])
+  f lo = LX(a) + (LX(a + dy) - LX(a)) * t[1], hi = LX(a + dz) + (LX(a + dz + dy) - LX(a + dz)) * t[1];
+  #undef LX
+  f d = lo + (hi - lo) * t[2] + sqrtf(over) * vols[id].h - P->p[1];
+  if (P->p[3] != 0) { f g = atan2f(x, z), s = sinf(g * P->p[4] + 1.3f * sinf(g * 3 + y * 7)); d -= P->p[3] * (s > 0 ? s : s * .5f); }
+  if (P->naux >= 6) { const f *b = A + P->aux; f rnd = P->p[2], e = mx(mx(b[0] - x, x - b[3]), mx(mx(b[1] - y, y - b[4]), mx(b[2] - z, z - b[5]))) + rnd; d += rnd; d = mn(mx(d, e), 0) + sqrtf(mx(d, 0) * mx(d, 0) + mx(e, 0) * mx(e, 0)) - rnd; }
+  return d;
+}
 static f shape(const Prim *P, const f *A, f X, f Y, f Z, f *ly) {
   const f *m = P->m, *p = P->p; f x = m[0] * X + m[1] * Y + m[2] * Z + m[3], y = m[4] * X + m[5] * Y + m[6] * Z + m[7], z = m[8] * X + m[9] * Y + m[10] * Z + m[11], d = 0;
   *ly = y;
@@ -95,6 +110,7 @@ static f shape(const Prim *P, const f *A, f X, f Y, f Z, f *ly) {
       f a = q + p[3], b = fabsf(zz) - th + p[3]; d = mn(mx(a, b), 0) + sqrtf(mx(a, 0) * mx(a, 0) + mx(b, 0) * mx(b, 0)) - p[3];
       if (p[2] != 0 || p[4] != 0) d *= .8f; break; }
     case LOFT: d = loft(P, A, x, y, z); break;
+    case VOL: d = vol(P, A, x, y, z); break;
   }
   d *= P->scale;
   if (P->relief && d < .06f + P->d1) {
@@ -221,4 +237,26 @@ void picture(int nt, const int *tri, const f *xyz, const f *uv, const f *nor, co
       f tu = u * uv[v[0] * 2] + w * uv[v[1] * 2] + q * uv[v[2] * 2], tv = u * uv[v[0] * 2 + 1] + w * uv[v[1] * 2 + 1] + q * uv[v[2] * 2 + 1]; int px = cl(tu * S, 0, S - 1), py = cl(tv * S, 0, S - 1); const unsigned char *k = tex + ((long)py * S + px) * 3;
       f n[3]; for (int i = 0; i < 3; i++) n[i] = u * nor[v[0] * 3 + i] + w * nor[v[1] * 3 + i] + q * nor[v[2] * 3 + i]; f l = .72f + .38f * mx(0, n[0] * -.35f + n[1] * .55f + n[2] * .75f); if (msk && msk[((long)py * S + px) * 3 + 1] > 90) l = 1.15f;
       for (int i = 0; i < 3; i++) out[o * 3 + i] = cl(k[i] * l, 0, 255); } }
+}
+// A closed mesh → signed distance on a grid, right within `band` of the surface (1e9 elsewhere).
+static f tdist(const f *p, const f *a, const f *b, const f *c, f *w) { // closest point on a triangle; w: barycentric
+  f ab[3], ac[3], ap[3]; for (int i = 0; i < 3; i++) { ab[i] = b[i] - a[i]; ac[i] = c[i] - a[i]; ap[i] = p[i] - a[i]; }
+  #define D3(u, v) ((u)[0] * (v)[0] + (u)[1] * (v)[1] + (u)[2] * (v)[2])
+  f d1 = D3(ab, ap), d2 = D3(ac, ap), v = 0, q = 0; f bp[3], cp[3]; for (int i = 0; i < 3; i++) { bp[i] = p[i] - b[i]; cp[i] = p[i] - c[i]; } f d3 = D3(ab, bp), d4 = D3(ac, bp), d5 = D3(ab, cp), d6 = D3(ac, cp);
+  f vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+  if (d1 <= 0 && d2 <= 0) {} else if (d3 >= 0 && d4 <= d3) v = 1; else if (vc <= 0 && d1 >= 0 && d3 <= 0) v = d1 / (d1 - d3); else if (d6 >= 0 && d5 <= d6) q = 1; else if (vb <= 0 && d2 >= 0 && d6 <= 0) q = d2 / (d2 - d6);
+  else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { q = (d4 - d3) / ((d4 - d3) + (d5 - d6)); v = 1 - q; } else { f dn = 1 / (va + vb + vc); v = vb * dn; q = vc * dn; }
+  f s = 0; for (int i = 0; i < 3; i++) { f e = p[i] - (a[i] + ab[i] * v + ac[i] * q); s += e * e; } w[0] = 1 - v - q; w[1] = v; w[2] = q; return s;
+}
+void mesh_volume(int nt, const int *tri, const f *V, const f *N, const f *o, f h, int nx, int ny, int nz, f band, f *out) {
+  long total = (long)nx * ny * nz; f *best = malloc(total * sizeof(f)); for (long i = 0; i < total; i++) { best[i] = 1e18f; out[i] = 1e9f; }
+  int n[3] = { nx, ny, nz };
+  #pragma omp parallel
+  { extern int omp_get_thread_num(void), omp_get_num_threads(void); int me = omp_get_thread_num(), all = omp_get_num_threads();
+    for (int t = 0; t < nt; t++) { const f *a = V + tri[t * 3] * 3, *b = V + tri[t * 3 + 1] * 3, *c = V + tri[t * 3 + 2] * 3; int lo[3], hi[3], skip = 0;
+      for (int k = 0; k < 3; k++) { lo[k] = mx(0, floorf((mn(a[k], mn(b[k], c[k])) - band - o[k]) / h)); hi[k] = mn(n[k] - 1, ceilf((mx(a[k], mx(b[k], c[k])) + band - o[k]) / h)); if (lo[k] > hi[k]) skip = 1; } if (skip) continue;
+      for (int z = lo[2]; z <= hi[2]; z++) { if (z % all != me) continue; for (int y = lo[1]; y <= hi[1]; y++) for (int x = lo[0]; x <= hi[0]; x++) {
+        f p[3] = { o[0] + x * h, o[1] + y * h, o[2] + z * h }, w[3], d = tdist(p, a, b, c, w); long i = ((long)z * ny + y) * nx + x; if (d > band * band || d >= best[i]) continue; best[i] = d;
+        f s = 0; for (int k = 0; k < 3; k++) s += (p[k] - (w[0] * a[k] + w[1] * b[k] + w[2] * c[k])) * (w[0] * N[tri[t * 3] * 3 + k] + w[1] * N[tri[t * 3 + 1] * 3 + k] + w[2] * N[tri[t * 3 + 2] * 3 + k]); out[i] = (s < 0 ? -1 : 1) * sqrtf(d); } } } }
+  free(best);
 }

@@ -8,12 +8,15 @@ import { isSharedGeometry } from './models';
 export function disposeTree(root: THREE.Object3D): void {
   root.traverse((o) => {
     if (o instanceof THREE.InstancedMesh) o.dispose();
+    if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+    if (o instanceof THREE.Light) (o as THREE.Light & { dispose?: () => void }).dispose?.();
     if (o instanceof THREE.Mesh || o instanceof THREE.Sprite || o instanceof THREE.LineSegments || o instanceof THREE.Points) {
       // Sprites share one built-in geometry.
-      if (!(o instanceof THREE.Sprite) && !isSharedGeometry(o.geometry) && !isAssetResource(o.geometry)) o.geometry.dispose();
+      if (!(o instanceof THREE.Sprite) && !isSharedGeometry(o.geometry) && !isAssetResource(o.geometry) && !o.geometry.userData.shared) o.geometry.dispose();
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats as THREE.Material[]) {
-        if (isAssetResource(m)) continue;
+        // What the figures and the scenery share is kept: making it anew costs more than it holds.
+        if (isAssetResource(m) || m.userData.keep) continue;
         const map = (m as THREE.MeshBasicMaterial).map;
         if (map && !isAssetResource(map)) map.dispose();
         m.dispose();

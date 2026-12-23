@@ -47,6 +47,17 @@ export async function collectMine(profile: Profile): Promise<number> {
   return amount;
 }
 
+/** Most gold a day from smashing your own barrels. */
+export const FINDS_A_DAY = 25;
+/** Gold from a broken barrel at home. (Online the server keeps the purse, and it does not pay for this yet.) */
+export function findAtHome(profile: Profile, gold: number, now = new Date()): number {
+  const p = latest(profile);
+  if (useServer(p)) return 0;
+  const day = now.toISOString().slice(0, 10), had = p.finds?.day === day ? p.finds.gold : 0, got = Math.max(0, Math.min(gold, FINDS_A_DAY - had));
+  if (got > 0) store.update(p.id, (q) => ({ ...q, gold: q.gold + got, finds: { day, gold: had + got } }));
+  return got;
+}
+
 export async function upgradeHeart(profile: Profile): Promise<void> {
   const p = latest(profile);
   const cost = heartUpgradeCost(p.castle.heartLevel);

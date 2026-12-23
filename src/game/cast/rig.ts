@@ -44,10 +44,12 @@ function factor(name: string, b: Build): [number, number, number] {
   if (name === 'Head') return [b.neck, b.neck, b.neck];
   if (/^clavicle/.test(name)) return [b.spine, b.spine, b.spine];
   if (/^(upperarm|pauld|lame)/.test(name)) return [b.shoulders, b.shoulders, b.shoulders];
-  if (/^(lowerarm|hand)/.test(name)) return [b.arms, b.arms, b.arms];
+  if (/^(lowerarm|hand|ftwist)/.test(name)) return [b.arms, b.arms, b.arms];
   if (/^thigh/.test(name)) return [b.hips, 1, 1];
   if (/^(calf|foot)/.test(name)) return [b.legs, b.legs, b.legs];
   if (/^(index|middle|ring|pinky|thumb)/.test(name)) return [b.hands, b.hands, b.hands];
+  if (name === 'cape_1') return [1, b.spine, b.spine];
+  if (/^(cape|tab)/.test(name)) return [1, /_1$/.test(name) ? 1 : b.legs, 1];
   return [1, 1, 1];
 }
 

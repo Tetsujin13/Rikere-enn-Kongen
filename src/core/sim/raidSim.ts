@@ -14,6 +14,8 @@ import { computeStars, MAX_LEVEL, RULES, TICK_RATE, ticks, timeLimitSeconds, typ
 import { levelScale } from '../hero/stats';
 import type { Castle, ClassId, MonsterId, ProfileType } from '../types';
 import type { MonsterDef } from '../content';
+import { reliefOf } from '../dungeon/relief';
+import { dice } from '../dungeon/outline';
 import { circleHitsWall, hasLineOfSight, moveBody, type Grid } from './geometry';
 import { stepHero } from './heroLogic';
 import { absorbDamage, newResources, onHeroHurt, stepAllies, stepDots, stepStrikes } from './combat';
@@ -102,7 +104,7 @@ export class RaidSim {
   /** Monster level and the health/damage factor it gives. */
   readonly monsterLevel: number;
   readonly dangerScale: number;
-  private readonly mercy: { hp: number; damage: number };
+  readonly mercy: { hp: number; damage: number };
   /**
    * Monsters are tougher for a group (WoW-style scaling): +80 % health per extra
    * hero and +10 % damage, so five heroes don't just walk through a castle built for one.
@@ -118,6 +120,8 @@ export class RaidSim {
   readonly overtimeTicks: number;
   deaths = 0;
   roomGold = 0;
+  /** Nobody fights here and it never ends: your own castle. */
+  readonly peaceful: boolean;
   chestsOpened = 0;
   private specsUsed = new Set<number>([0]);
   private leftRoomAt = new Map<number, number>();
@@ -169,6 +173,7 @@ export class RaidSim {
     this.wow = castle.scale === 'wow';
     this.defs = this.wow ? wowMonsters() : MONSTERS;
     this.distances = this.wow ? WOW_DISTANCES : OLD_DISTANCES;
+    this.peaceful = !!options.peaceful;
     this.map = buildCastleMap(castle);
     if (this.map.errors.length > 0 && !options.peaceful) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(' ')}`);
     this.seed = options.seed;
@@ -189,6 +194,7 @@ export class RaidSim {
     const { width, height } = this.map;
     this.baseWalk = walkMask(this.map.tiles);
     this.grid = { width, height, walk: this.baseWalk.slice(), sight: sightMask(this.map.tiles), smooth: this.wow };
+    if (castle.layout && this.wow) this.grid.world = { relief: reliefOf(castle.layout, width, height), gone: new Uint8Array(reliefOf(castle.layout, width, height).brittle.length), open: this.baseWalk };
     this.blockerAt = new Int16Array(width * height);
 
     const leader = options.loadouts && options.loadouts.length > 0 ? options.loadouts.slice(0, 2) : [defaultLoadout(options.classId ?? 'warrior')];
@@ -200,6 +206,7 @@ export class RaidSim {
       this.heroes.push(this.newHero(i, loadouts[0] as Loadout, loadouts, spot));
     });
 
+    for (const h of this.heroes) h.z = this.floorAt(h.x, h.y);
     this.groupHpScale = 1 + 0.8 * (this.heroes.length - 1);
     this.localHero = this.active = Math.max(0, Math.min(this.heroes.length - 1, options.localHero ?? 0));
 
@@ -340,7 +347,8 @@ export class RaidSim {
       this.chestsOpened++;
       this.withHero(e.hero ?? 0, () => gainHand(this));
     }
-    this.checkEnd(events);
+    // (Your own castle never ends, not even at the treasure.)
+    if (!this.peaceful) this.checkEnd(events);
     this.active = this.localHero;
     return events;
   }
@@ -387,6 +395,16 @@ export class RaidSim {
       sprinting: false,
       winded: false,
       sprintLock: 0,
+      z: 0,
+      vz: 0,
+      grounded: true,
+      jumpTicks: 0,
+      coyote: 0,
+      chase: 0,
+      picked: 0,
+      safeX: start.x,
+      safeY: start.y,
+      wedged: 0,
       dashTicks: 0,
       dashX: 0,
       dashY: 0,
@@ -553,6 +571,7 @@ export class RaidSim {
       parts.push(m.x, m.y, m.hp, m.mode, m.aware, m.modeTicks, m.attackCooldown, m.fx, m.fy, m.pattern, m.chargeTicks, m.enraged, m.cooldowns.join(','), m.stunTicks, m.dots.length, m.targetHero);
     }
     for (const t of this.traps) parts.push(t.hp, t.mode, t.timer, t.wheelPos);
+    if (this.grid.world) { let n = 0; for (const v of this.grid.world.gone) n += v; parts.push(n, this.heroes.map((h) => h.z).join()); }
     for (const p of this.projectiles) parts.push(p.id, p.x, p.y, p.ticksLeft);
     return hashString(parts.join('|'));
   }
@@ -666,6 +685,8 @@ export class RaidSim {
     const dy = y - h.y;
     h.x = x;
     h.y = y;
+    h.z = this.floorAt(x, y);
+    h.vz = 0;
     h.cast = null;
     h.charge = null;
     h.portalLock = this.tick + ticks(0.6);
@@ -722,6 +743,13 @@ export class RaidSim {
     h.invulnerableTicks = ticks(this.distances.hurtGrace);
     events.push({ type: 'heroHit', amount, source });
     this.pushBackCast(events);
+    if (h.hp === 0 && h.run.sum.relics.foniks && !h.run.risen) {
+      // The phoenix: up again, once.
+      h.run.risen = true;
+      h.hp = Math.round(h.maxHp / 2);
+      h.invulnerableTicks = ticks(2);
+      events.push({ type: 'risen' });
+    }
     if (h.hp === 0) {
       h.dead = true;
       h.respawnTicks = ticks(RULES.respawnDelaySeconds);
@@ -845,6 +873,56 @@ export class RaidSim {
     return Math.min(0.75, this.loadout.stats.armor + this.buffSum('armor'));
   }
 
+  /** Height of the bare ground. */
+  floorAt(x: number, y: number): number {
+    const w = this.grid.world;
+    return w ? w.relief.height_(x, y) : 0;
+  }
+
+  /** Too far up or down for a blow to reach. */
+  outOfReach(m: { x: number; y: number }, h: HeroState = this.hero): boolean {
+    return !!this.grid.world && Math.abs(h.z - this.floorAt(m.x, m.y)) > 2.3;
+  }
+
+  /** Standing in water, ice or lava. */
+  wading(h: HeroState = this.hero): 'lava' | 'water' | 'ice' | null {
+    const r = this.grid.world?.relief;
+    if (!r?.poolKind || !h.grounded) return null;
+    const i = r.pool[Math.floor(h.y) * r.width + Math.floor(h.x)] ?? -1;
+    return i >= 0 && h.z < (this.castle.layout!.areas[i]!.floor ?? 0) - 0.2 ? r.poolKind : null;
+  }
+
+  /** Everything that slows the hero's own steps just now (sprinting not counted). */
+  heroPace(h: HeroState = this.hero): number {
+    let k = h.slowTicks > 0 ? 0.5 : 1;
+    if (h.cast && this.wow) k *= this.loadout.bar[h.cast.slot]?.mobile ? 1 : 0.5;
+    if (this.wading(h)) k *= 0.6;
+    return k;
+  }
+
+  /** Breaks every barrel, crate and jar within r of a spot, near the hero's own height. */
+  smash(x: number, y: number, r: number, z: number, events: SimEvent[]): boolean {
+    const w = this.grid.world;
+    if (!w) return false;
+    let any = false;
+    for (const b of w.relief.brittle) {
+      if (w.gone[b.id] === 1) continue;
+      const dx = b.x - x, dy = b.y - y, q = r + b.r;
+      if (dx * dx + dy * dy > q * q || Math.abs(b.z - z) > 2) continue;
+      w.gone[b.id] = 1;
+      any = true;
+      // Now and then there was something in it. The same thing every time you ask, so the server agrees.
+      const s = dice(this.seed | 0, b.id, 19), h = this.hero;
+      const gold = Math.round((b.prize ? 25 + Math.floor(s * 20) : s < 0.26 ? 1 + Math.floor(s * 15) : 0) * (1 + 0.6 * (h.run.sum.relics.goldgaas ?? 0)));
+      const potion = (b.prize || (s > 0.9 && s < 0.98)) && h.potions < 6;
+      if (potion) h.potions++;
+      this.roomGold += gold;
+      if (b.prize && !this.peaceful) gainHand(this);
+      events.push({ type: 'smashed', id: b.id, x: b.x, y: b.y, z: b.z, part: b.part, gold, potion, prize: b.prize });
+    }
+    return any;
+  }
+
   heroSpeed(): number {
     return this.loadout.stats.speed * (1 + this.buffSum('speed'));
   }
@@ -885,6 +963,7 @@ export class RaidSim {
 
   /** A monster's normal swing at the hero, through the attack table. True if it landed. */
   monsterSwing(m: MonsterState, events: SimEvent[], factor = 1): boolean {
+    if (this.outOfReach(m)) return false;
     const h = this.hero;
     const outcome = rollAttack(this.rng, {
       attackerLevel: this.monsterLevel,
@@ -1063,7 +1142,16 @@ export class RaidSim {
     const cx = Math.floor(x);
     const cy = Math.floor(y);
     const here = this.flow[cy * w + cx] ?? -1;
-    if (here < 0) return null;
+    if (here < 0) {
+      // Hard against a wall, where no path runs: out to the nearest tile that has one.
+      let near = 99, out: { x: number; y: number } | null = null;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+        const d = this.flow[(cy + j) * w + cx + i] ?? -1, q = (cx + i + 0.5 - x) ** 2 + (cy + j + 0.5 - y) ** 2;
+        if (d >= 0 && q < near && hasLineOfSight(this.grid, x, y, cx + i + 0.5, cy + j + 0.5)) { near = q; out = { x: cx + i, y: cy + j }; }
+      }
+      if (!this.grid.world) return null;
+      return out;
+    }
     let best: { x: number; y: number } | null = null;
     let bestD = here;
     const options = [
@@ -1096,7 +1184,7 @@ export class RaidSim {
         const dy = b.y - a.y;
         const d2 = dx * dx + dy * dy;
         const min = HERO_RADIUS * 2 + 0.1;
-        if (d2 >= min * min) continue;
+        if (d2 >= min * min || Math.abs(a.z - b.z) > 1.6) continue;
         // Exactly on top of each other: split along a fixed direction (deterministic).
         const d = Math.sqrt(d2);
         const nx = d > 1e-6 ? dx / d : Math.cos(j * 2.4);
@@ -1124,7 +1212,8 @@ export class RaidSim {
         if (b.mode !== 'dormant') this.moveMonster(b, (dx / d) * push, (dy / d) * push);
       }
       for (const h of this.heroes) {
-        if (h.dead) continue;
+        // (Whoever stands over their heads is left alone.)
+        if (h.dead || (this.grid.world && Math.abs(h.z - this.floorAt(a.x, a.y)) > 0.9)) continue;
         const dx = a.x - h.x;
         const dy = a.y - h.y;
         const d2 = dx * dx + dy * dy;
@@ -1165,7 +1254,8 @@ export class RaidSim {
       if (h.dead || this.overtime) continue;
       const dx = h.x - this.map.vault.x;
       const dy = h.y - this.map.vault.y;
-      if (dx * dx + dy * dy <= RULES.treasureReach * RULES.treasureReach) {
+      const near = this.grid.world ? 2.4 : RULES.treasureReach;
+      if (dx * dx + dy * dy <= near * near) {
         if (!boss) {
           this.finish('won', 'treasure', events);
           events.push({ type: 'won' });

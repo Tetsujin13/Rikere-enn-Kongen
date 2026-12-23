@@ -4,12 +4,12 @@ import { useState, useSyncExternalStore } from 'react';
 import { CLASSES } from '../core/content';
 import { heroLevel } from '../core/hero/hero';
 import { CLASS_IDS, type ClassId, type ProfileType } from '../core/types';
-import { portrait } from '../game/portraits';
+import { ownFace, portrait } from '../game/portraits';
 import { store } from '../meta/store';
 import { Icon } from './icon';
 import { Crowns } from './parts';
 
-export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCancel: boolean }) {
+export function ProfileScreen({ onDone, canCancel }: { onDone: (fresh?: boolean) => void; canCancel: boolean }) {
   const save = useSyncExternalStore(
     (l) => store.subscribe(l),
     () => store.snapshot,
@@ -35,7 +35,7 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
                       onDone();
                     }}
                   >
-                    <img src={portrait('hero', p.classId)} alt="" />
+                    <img src={ownFace(p.classId, p.hero.look)} alt="" />
                     <span>
                       <b>{p.name}</b>
                       <small>
@@ -61,7 +61,7 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
                 Ny spiller
               </button>
               {canCancel && (
-                <button className="btn dim" onClick={onDone}>
+                <button className="btn dim" onClick={() => onDone()}>
                   Tilbake
                 </button>
               )}
@@ -75,7 +75,7 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
               const n = name.trim();
               if (!n) return;
               store.createProfile(n, type, cls);
-              onDone();
+              onDone(true);
             }}
           >
             <h2>Hvem er du?</h2>
