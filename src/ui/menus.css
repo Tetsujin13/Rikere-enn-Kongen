@@ -434,4 +434,10 @@ button.item-box:hover { filter: brightness(1.25); z-index: 30; }
 .lk-tunes input { width: 100%; accent-color: #e8b04a; }
 .lk-check { display: flex; align-items: center; gap: 10px; font: 700 16px var(--font); }
 .lk-check input { width: 20px; height: 20px; accent-color: #e8b04a; }
-@media (max-width: 900px) { .look { grid-template-columns: 1fr; height: auto; } .look .hero-gap { height: 44vh; } .lk-races { grid-template-columns: 1fr; } }
+@media (max-width: 900px) and (min-height: 481px) { .look { grid-template-columns: 1fr; height: auto; } .look .hero-gap { height: 30vh; } }
+/* A phone: the hero and the choices at once, the frame round them thin. */
+@media (max-width: 620px) { .hero-page .page-head .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .hero-page .page-head .xp { display: none; } .lk-top { flex-wrap: wrap; } .lk-top h2 { flex-basis: 100%; } .lk-races small { display: none; } }
+@media (max-height: 480px) {
+  .hero-page { height: 100%; } .hero-page .page-head .who, .hero-page .page-head .xp { display: none; } .hero-page .page-head .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .look { grid-template-columns: minmax(180px, 0.7fr) 1fr; height: 100%; } .look .hero-gap { height: auto; } .lk-top h2 { display: none; } .lk-top { order: 3; margin-top: 10px; } .look-panel { overflow-y: auto; } .lk-body { flex: none; overflow: visible; } .lk-parts { margin: 0 0 6px; } .lk-parts button { font-size: 14px; padding: 4px 6px; min-height: 0; } .lk-races small { display: none; }
+}

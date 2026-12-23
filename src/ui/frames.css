@@ -274,3 +274,13 @@ button.secondary, .btn.dim { border-image-source: url('../assets/ui/button_dim.w
 #hud.touch .ability-bar { right: auto; bottom: auto; max-width: none; flex-wrap: nowrap; flex-direction: row; }
 #hud.touch .slot .key { display: none; }
 .action { border: 3px solid var(--brass); background: radial-gradient(circle at 40% 30%, #6a3a2c, #241012); color: #ffecc4; font: 800 16px var(--font); text-shadow: var(--out); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); }
+/* A phone: three cards at once, whichever way it is held. */
+@media (max-width: 820px) and (min-height: 481px) {
+  .hand { padding: 8px 0; gap: 6px; } .hand-title b { font-size: 26px; } .hand-title span { display: none; } .hand-title em { font-size: 17px; margin-bottom: 2px; }
+  .hand-row { zoom: 0.84; gap: 18px; margin-bottom: 8px; } .run-card { padding-bottom: 18px; } .run-card kbd { display: none; } .rc-head { padding: 5px 0 4px; } .rc-name { margin-top: 8px; } .rc-sort { margin: 5px 0 7px; } .rc-lines li { padding-top: 5px; padding-bottom: 5px; } .rc-lines li::before { top: 11px; } .rc-lines li.star::before { top: 3px; }
+}
+@media (max-height: 480px) {
+  .hand { gap: 6px; padding: 6px 0; justify-content: center; overflow: hidden; } .hand-title { display: flex; align-items: center; gap: 12px; } .hand-title b { font-size: 21px; } .hand-title span { display: none; } .hand-title em { margin: 0; padding: 2px 12px; font-size: 15px; }
+  .hand-row { zoom: 0.62; flex-direction: row; width: auto; gap: 24px; margin-bottom: 4px; } .run-card { display: flex; width: 330px; min-height: 380px; } .run-card kbd { display: none; } .rc-pic { width: 84px; height: 84px; margin: 10px 0 8px; } .rc-ico { width: 84px; height: 84px; } .rc-lines li { font-size: 19px; }
+  .hand-again { margin: 0; padding: 4px 16px; min-height: 0; font-size: 15px; }
+}
