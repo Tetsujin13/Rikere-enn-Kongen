@@ -711,7 +711,7 @@ export function createTrap(type: TrapId): TrapModel {
 
 // ----------------------------------------------------------- misc props
 
-export function createVault(): { root: THREE.Group; lid: THREE.Mesh; light: THREE.PointLight; seal: THREE.Group } {
+export function createVault(): { root: THREE.Group; lid: THREE.Object3D; light: THREE.PointLight; seal: THREE.Group } {
   const kit = assets.ready ? createKitVault(() => createSeal(1.2)) : null;
   if (kit) return kit;
   const root = new THREE.Group();

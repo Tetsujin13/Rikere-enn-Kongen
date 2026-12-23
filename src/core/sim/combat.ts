@@ -11,6 +11,7 @@ import { TICK_SECONDS, ticks } from '../rules';
 import { circleHitsWall, hasLineOfSight, moveBody } from './geometry';
 import type { TickInput } from './input';
 import type { RaidSim } from './raidSim';
+import { afterSpell, spellCard, stepRun, tuned } from './runLogic';
 import type { AllyState, HeroState, MonsterState, SimEvent, TargetRef, TrapState } from './state';
 
 /** Pressing an ability this close to the end of the GCD or a cast queues it. */
@@ -145,6 +146,12 @@ function pay(sim: RaidSim, s: BarSpell): void {
     // Spending runes builds runic power.
     r.runic = Math.min(100, r.runic + 10 * c.runes);
   }
+}
+
+/** The same spell at a lower price (runes and shards are whole things and stay). */
+function cheaper(s: BarSpell, k: number): BarSpell {
+  const c = s.cost;
+  return { ...s, cost: { ...c, ...(c.rage ? { rage: c.rage * k } : {}), ...(c.energy ? { energy: c.energy * k } : {}), ...(c.focus ? { focus: c.focus * k } : {}), ...(c.runic ? { runic: c.runic * k } : {}), ...(c.mana ? { mana: c.mana * k } : {}) } };
 }
 
 export function addGain(sim: RaidSim, g: Gain | undefined): void {
@@ -353,7 +360,7 @@ export function applyFx(sim: RaidSim, fx: Fx, ctx: Ctx, events: SimEvent[]): voi
     case 'aoe': {
       const c = fx.at === 'target' && spot ? spot : { x: h.x, y: h.y };
       const base = (fx.amount ?? 0) + (fx.weapon ? sim.auto.damage * fx.weapon : 0);
-      events.push({ type: 'nova', x: c.x, y: c.y, radius: fx.radius, frost: fx.school === 'frost' });
+      events.push({ type: 'nova', x: c.x, y: c.y, radius: fx.radius, frost: fx.school === 'frost', school: fx.school });
       for (const m of monstersNear(sim, c.x, c.y, fx.radius)) {
         if (base > 0) heroHit(sim, { kind: 'monster', id: m.id }, base * ctx.mult, fx.school, ctx.spell, events, { fromX: c.x, fromY: c.y });
         if (m.mode === 'dead') continue;
@@ -524,7 +531,12 @@ function resolve(sim: RaidSim, s: BarSpell, target: TargetRef | null, events: Si
   }
   const first = s.effects.find((f) => 'school' in f && !!f.school) as { school?: string } | undefined;
   const school = first?.school ?? 'physical';
-  for (const f of s.effects) applyFx(sim, f, { target, mult, combo, spell, school }, events);
+  const fx = tuned(sim, s);
+  for (const f of fx) applyFx(sim, f, { target, mult, combo, spell, school }, events);
+  if (Object.keys(h.run.cards).length > 0) {
+    const hits = fx.filter((f) => f.k === 'strike' || f.k === 'damage' || f.k === 'dot' || f.k === 'missile' || f.k === 'aoe' || f.k === 'meteor');
+    afterSpell(sim, s, target, (t, part) => { for (const f of hits) applyFx(sim, f, { target: t, mult: mult * part, combo, spell, school }, events); }, events);
+  }
   if (s.finisher) h.res.combo = 0;
   addGain(sim, s.gain);
   procs(sim, 'cast', events);
@@ -610,9 +622,9 @@ function tryStart(sim: RaidSim, slot: number, events: SimEvent[], quiet: boolean
     if (!quiet) events.push({ type: 'noKraft' });
     return 'failed';
   }
-  pay(sim, s);
+  pay(sim, spellCard(sim, s, 'hurtig') > 0 ? cheaper(s, 1 - 0.15 * spellCard(sim, s, 'hurtig')) : s);
   if (!s.offGcd) h.gcd = ticks(Math.max(0.75, sim.loadout.gcd / sim.heroAttackSpeed()));
-  h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult);
+  h.cooldowns[slot] = ticks(s.cooldown * sim.loadout.stats.cooldownMult * (1 - 0.15 * spellCard(sim, s, 'hurtig')) * Math.max(0.5, 1 - (h.run.mods.cooldown ?? 0)));
   if (needsTarget(s) && target) h.autoAttack = true;
   events.push({ type: 'skill' });
   events.push({ type: 'ability', id: s.id, slot });
@@ -717,6 +729,7 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
   }
   h.hots = h.hots.filter((x) => x.left > 0);
   if (h.swapTicks > 0 && --h.swapTicks === 0) finishSwap(sim, events);
+  stepRun(sim, input.ability, events);
   if (h.dead) return;
 
   // Target from the input.
@@ -763,7 +776,7 @@ export function stepCombat(sim: RaidSim, input: TickInput, moving: boolean, even
   stepCast(sim, moving, events);
 
   // Ability pressed: start now, or queue it if the GCD/cast is nearly done.
-  const pressed = input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
+  const pressed = input.ability > 10 ? -1 : input.ability > 0 ? input.ability - 1 : input.skill ? 0 : -1;
   if (pressed >= 0 && h.swapTicks === 0) {
     const r = tryStart(sim, pressed, events, false, moving);
     if (r === 'later') {
@@ -935,7 +948,7 @@ export function stepStrikes(sim: RaidSim, events: SimEvent[]): void {
       keep.push(s);
       continue;
     }
-    events.push({ type: 'explosion', x: s.x, y: s.y, radius: s.radius });
+    if (!s.quiet) events.push({ type: 'explosion', x: s.x, y: s.y, radius: s.radius });
     if (s.hostile) {
       for (const h of sim.heroes) {
         if (h.dead || (h.x - s.x) ** 2 + (h.y - s.y) ** 2 > (s.radius + 0.3) ** 2) continue;

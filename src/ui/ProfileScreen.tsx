@@ -1,8 +1,13 @@
 // Pick or create a player. Several players can share one device.
 
 import { useState, useSyncExternalStore } from 'react';
-import type { ProfileType } from '../core/types';
+import { CLASSES } from '../core/content';
+import { heroLevel } from '../core/hero/hero';
+import { CLASS_IDS, type ClassId, type ProfileType } from '../core/types';
+import { portrait } from '../game/portraits';
 import { store } from '../meta/store';
+import { Icon } from './icon';
+import { Crowns } from './parts';
 
 export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCancel: boolean }) {
   const save = useSyncExternalStore(
@@ -12,49 +17,55 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
   const [creating, setCreating] = useState(save.profiles.length === 0);
   const [name, setName] = useState('');
   const [type, setType] = useState<ProfileType>('standard');
+  const [cls, setCls] = useState<ClassId>('warrior');
 
   return (
-    <div className="screen-center">
-      <div className="card">
-        <h1>Rikere enn Kongen</h1>
+    <div className="screen-center front">
+      <h1 className="big-logo">Rikere enn Kongen</h1>
+      <div className="panel front-panel">
         {!creating && (
           <>
-            <p>Hvem spiller?</p>
+            <h2>Hvem spiller?</h2>
             <div className="profile-list">
               {save.profiles.map((p) => (
-                <div key={p.id} className="profile-row">
+                <div key={p.id} className={`profile-row ${p.id === save.activeId ? 'on' : ''}`}>
                   <button
-                    className={p.id === save.activeId ? 'selected' : ''}
                     onClick={() => {
                       store.setActive(p.id);
                       onDone();
                     }}
                   >
-                    <b>{p.name}</b>
-                    <small>
-                      {p.type === 'junior' ? 'Junior' : 'Standard'} · {p.castle.name}
-                    </small>
+                    <img src={portrait('hero', p.classId)} alt="" />
+                    <span>
+                      <b>{p.name}</b>
+                      <small>
+                        {CLASSES[p.classId].name}, nivå {heroLevel(p.hero)}
+                      </small>
+                    </span>
+                    <Crowns n={p.crowns} />
                   </button>
                   <button
-                    className="icon-btn small"
+                    className="drop"
                     title={`Slett ${p.name}`}
                     onClick={() => {
-                      if (window.confirm(`Slette ${p.name} og slottet ${p.castle.name}? Dette kan ikke angres.`)) store.deleteProfile(p.id);
+                      if (window.confirm(`Slette ${p.name} med helt, gull og dungeons? Dette kan ikke angres.`)) store.deleteProfile(p.id);
                     }}
                   >
-                    ✕
+                    <Icon sign="nei" bare size={22} />
                   </button>
                 </div>
               ))}
             </div>
-            <button className="secondary" onClick={() => setCreating(true)}>
-              + Ny spiller
-            </button>
-            {canCancel && (
-              <button className="link" onClick={onDone}>
-                Tilbake
+            <div className="row">
+              <button className="btn" onClick={() => setCreating(true)}>
+                Ny spiller
               </button>
-            )}
+              {canCancel && (
+                <button className="btn dim" onClick={onDone}>
+                  Tilbake
+                </button>
+              )}
+            </div>
           </>
         )}
         {creating && (
@@ -63,30 +74,40 @@ export function ProfileScreen({ onDone, canCancel }: { onDone: () => void; canCa
               e.preventDefault();
               const n = name.trim();
               if (!n) return;
-              store.createProfile(n, type);
+              store.createProfile(n, type, cls);
               onDone();
             }}
           >
-            <p>Bygg et slott, fyll det med monstre og feller, og raid slottene til familie og venner.</p>
-            <p className="pick-label">Navnet ditt</p>
-            <input className="text-input" value={name} maxLength={20} autoFocus onChange={(e) => setName(e.target.value)} placeholder="F.eks. Ingrid" />
-            <p className="pick-label">Profil</p>
-            <div className="profile-pick">
-              <button type="button" className={type === 'junior' ? 'selected' : ''} onClick={() => setType('junior')}>
-                Junior<small>9–12 år · mer tid</small>
+            <h2>Hvem er du?</h2>
+            <input className="text-input" value={name} maxLength={20} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Navnet ditt" aria-label="Navnet ditt" />
+            <h3>Velg klasse</h3>
+            <div className="class-row big">
+              {CLASS_IDS.map((c) => (
+                <button type="button" key={c} className={cls === c ? 'on' : ''} onClick={() => setCls(c)}>
+                  <img src={portrait('hero', c)} alt="" />
+                  <small>{CLASSES[c].name}</small>
+                </button>
+              ))}
+            </div>
+            <p className="class-word">{CLASSES[cls].description} Du kan bytte klasse når du vil ved å bytte våpen.</p>
+            <div className="seg">
+              <button type="button" className={type === 'junior' ? 'on' : ''} onClick={() => setType('junior')}>
+                9–12 år, litt mer tid
               </button>
-              <button type="button" className={type === 'standard' ? 'selected' : ''} onClick={() => setType('standard')}>
-                Standard<small>13+ og voksne</small>
+              <button type="button" className={type === 'standard' ? 'on' : ''} onClick={() => setType('standard')}>
+                13 år og eldre
               </button>
             </div>
-            <button className="primary" type="submit" disabled={!name.trim()}>
-              Lag slottet mitt
-            </button>
-            {save.profiles.length > 0 && (
-              <button type="button" className="link" onClick={() => setCreating(false)}>
-                Avbryt
+            <div className="row">
+              <button className="btn go-in" type="submit" disabled={!name.trim()}>
+                Til leiren
               </button>
-            )}
+              {save.profiles.length > 0 && (
+                <button type="button" className="btn dim" onClick={() => setCreating(false)}>
+                  Avbryt
+                </button>
+              )}
+            </div>
           </form>
         )}
       </div>

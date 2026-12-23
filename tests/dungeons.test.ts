@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Bot } from '../src/core/bot';
+import { KiteBot } from '../src/core/kiteBot';
 import { buildCastleMap } from '../src/core/castleMap';
 import { AFFIX_INFO, DIFFICULTIES, DIFFICULTY, DUNGEONS, dungeonCastle, dungeonMonsterLevel, weekKey, weeklyAffixes, type Affix, type Difficulty } from '../src/core/dungeons';
 import { defaultLoadout, rollDrops } from '../src/core/hero/hero';
@@ -7,13 +7,13 @@ import { RARITIES } from '../src/core/hero/items';
 import { RaidSim } from '../src/core/sim/raidSim';
 import type { ClassId } from '../src/core/types';
 
-const elites = (d: Difficulty) => dungeonCastle(DUNGEONS[0]!, d).rooms.flatMap((r) => r.placements).filter((p) => p.kind === 'monster' && p.elite).length;
+const elites = (d: Difficulty) => dungeonCastle(DUNGEONS[0]!, d).layout!.placements.filter((p) => p.kind === 'monster' && p.elite).length;
 
 function run(dungeon = DUNGEONS[0]!, d: Difficulty, classes: ClassId[], level: number, affixes: Affix[] = []) {
   const castle = { ...dungeonCastle(dungeon, d), monsterLevel: dungeonMonsterLevel(dungeon, d, level), difficulty: d, affixes };
   const [lead, ...rest] = classes;
   const sim = new RaidSim(castle, { seed: 5, profile: 'standard', loadouts: [defaultLoadout(lead!, level)], party: rest.map((c) => [defaultLoadout(c, level)]) });
-  const bots = sim.heroes.map((_, i) => new Bot(sim, i, i === 0 ? null : 0));
+  const bots = sim.heroes.map((_, i) => new KiteBot(sim, i));
   for (let t = 0; t < 20 * 60 * 15 && sim.status === 'running'; t++) sim.step(bots.map((b) => b.input()));
   return sim;
 }

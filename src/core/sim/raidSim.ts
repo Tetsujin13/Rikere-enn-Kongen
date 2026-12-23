@@ -3,6 +3,7 @@
 // No rendering, no wall-clock time, no Math.random: the renderer reads the
 // state, the server can replay it, and the bot/AI validation can run it headless.
 
+import { gainHand, gainRunXp, newRun, thorns } from './runLogic';
 import { buildCastleMap, floodDistances, sightMask, walkMask, type CastleMap } from '../castleMap';
 import { ELITE, HERO_RADIUS, MONSTERS, TRAPS } from '../content';
 import { defaultLoadout, type Loadout } from '../hero/hero';
@@ -34,6 +35,8 @@ export interface RaidOptions {
   classId?: ClassId;
   /** Practice from this room (index in castle.rooms) instead of the entrance. */
   startRoom?: number;
+  /** Just a place to stand (the camp): no boss needed. */
+  peaceful?: boolean;
   /** Override the time limit (the owner's validation run gets more time). */
   timeLimitSeconds?: number;
   /** The hero's loadouts (second = dual spec). Without it: the class's plain loadout. */
@@ -99,6 +102,7 @@ export class RaidSim {
   /** Monster level and the health/damage factor it gives. */
   readonly monsterLevel: number;
   readonly dangerScale: number;
+  private readonly mercy: { hp: number; damage: number };
   /**
    * Monsters are tougher for a group (WoW-style scaling): +80 % health per extra
    * hero and +10 % damage, so five heroes don't just walk through a castle built for one.
@@ -166,16 +170,19 @@ export class RaidSim {
     this.defs = this.wow ? wowMonsters() : MONSTERS;
     this.distances = this.wow ? WOW_DISTANCES : OLD_DISTANCES;
     this.map = buildCastleMap(castle);
-    if (this.map.errors.length > 0) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(' ')}`);
+    if (this.map.errors.length > 0 && !options.peaceful) throw new Error(`Slottet kan ikke spilles: ${this.map.errors.join(' ')}`);
     this.seed = options.seed;
     this.rng = createRng(options.seed);
-    this.targetTimeMs = castle.validation?.targetTimeMs ?? (castle.scale === 'wow' ? 180_000 : 60_000);
+    this.targetTimeMs = castle.validation?.targetTimeMs ?? (castle.scale === 'wow' ? 270_000 : 60_000);
     // Dungeons have no tight clock (Mytisk keeps one, like a keystone): 15 or 10 minutes.
     const dungeonLimit = castle.difficulty ? (castle.difficulty === 'mythic' ? 600 : 900) : null;
     this.timeLimitTicks = ticks(options.timeLimitSeconds ?? dungeonLimit ?? timeLimitSeconds(this.targetTimeMs, options.profile));
     this.overtimeTicks = Math.max(ticks(60), Math.round(this.timeLimitTicks * 0.5));
     this.monsterLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(options.monsterLevel ?? castle.monsterLevel ?? 1)));
     this.dangerScale = levelScale(this.monsterLevel);
+    // New heroes have few spells and no gear: the big halls go easy on them for the first levels.
+    const grown = Math.min(1, (this.monsterLevel - 1) / 19);
+    this.mercy = !this.wow ? { hp: 1, damage: 1 } : { hp: 0.85 + 0.3 * grown, damage: 0.56 + 0.5 * grown };
     this.difficulty = options.difficulty ?? castle.difficulty ?? 'normal';
     this.affixes = new Set(options.affixes ?? castle.affixes ?? []);
 
@@ -204,7 +211,7 @@ export class RaidSim {
       // Mythic affixes: Forsterket for the rank and file, Tyrannisk for bosses and elites.
       const affixHp = this.affixes.has('fortified') && !big ? 1.2 : this.affixes.has('tyrannical') && big ? 1.3 : 1;
       const affixDmg = this.affixes.has('fortified') && !big ? 1.2 : this.affixes.has('tyrannical') && big ? 1.15 : 1;
-      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale * diff.hp * affixHp;
+      const maxHp = def.maxHp * (elite ? ELITE.hpFactor : 1) * this.dangerScale * this.groupHpScale * diff.hp * affixHp * this.mercy.hp;
       return {
         id,
         placementId,
@@ -276,7 +283,10 @@ export class RaidSim {
 
     // The wandering merchant: his own random stream, so nothing else shifts.
     const mrng = createRng(hashString(`merchant:${options.seed}`));
-    const rooms = castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && !isBossRoom(x.r.template));
+    const L = castle.layout;
+    const rooms = L
+      ? L.areas.map((_, i) => ({ i })).filter(({ i }) => i !== this.map.bossRoom && i !== this.roomAt(L.start.x + 0.5, L.start.y + 0.5) && !L.areas[i]!.rise)
+      : castle.rooms.map((r, i) => ({ r, i })).filter((x) => x.r.template !== 'entrance' && !isBossRoom(x.r.template));
     if (rooms.length > 0 && mrng.next() < MERCHANT_CHANCE) {
       const pick = rooms[Math.floor(mrng.next() * rooms.length)]!;
       const at = this.roomStart(pick.i);
@@ -322,11 +332,14 @@ export class RaidSim {
     stepStrikes(this, events);
     if (this.affixes.has('volcanic')) this.volcanic(events);
     const mer = this.merchant;
-    if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < 1.6 * 1.6)) {
+    if (mer && !mer.met && this.heroes.some((h) => !h.dead && (mer.x - h.x) ** 2 + (mer.y - h.y) ** 2 < (this.wow ? 9 : 1.6 * 1.6))) {
       mer.met = true;
       events.push({ type: 'merchantMet' });
     }
-    for (const e of events) if (e.type === 'chestOpened') this.chestsOpened++;
+    for (const e of events) if (e.type === 'chestOpened') {
+      this.chestsOpened++;
+      this.withHero(e.hero ?? 0, () => gainHand(this));
+    }
     this.checkEnd(events);
     this.active = this.localHero;
     return events;
@@ -382,6 +395,7 @@ export class RaidSim {
       slowTicks: 0,
       rootTicks: 0,
       portalLock: 0,
+      run: newRun(start.x, start.y),
     };
   }
 
@@ -525,6 +539,7 @@ export class RaidSim {
     for (const h of this.heroes) {
       const r = h.res;
       parts.push(h.x, h.y, h.fx, h.fy, h.hp, h.swingTimer, h.gcd, h.cooldowns.join(','), h.cast?.ticks ?? -1, h.target?.kind ?? '', h.target?.id ?? -1, h.autoAttack, h.form, h.absorb, h.spec, h.swapTicks, h.dashCooldown, h.dashTicks, h.invulnerableTicks, h.dead, h.potions, h.slowTicks, h.rootTicks);
+      parts.push(h.run.level, h.run.xp, h.run.waiting, h.run.hand?.join(',') ?? '', Object.entries(h.run.cards).join(';'));
       parts.push(r.rage, r.energy, r.mana, r.focus, r.runic, r.runes.join(','), r.combo, r.shards);
     }
     for (const a of this.allies) parts.push(a.id, a.x, a.y, a.ticksLeft);
@@ -569,7 +584,7 @@ export class RaidSim {
    */
   moveMonster(m: MonsterState, dx: number, dy: number): void {
     const r = this.defs[m.type].radius;
-    if (!m.elite && !m.boss) {
+    if ((!m.elite || this.wow) && !m.boss) {
       moveBody(this.grid, m, dx, dy, r);
       return;
     }
@@ -682,11 +697,12 @@ export class RaidSim {
   damageHero(amount: number, source: 'monster' | 'trap' | 'blast', events: SimEvent[]): boolean {
     const h = this.hero;
     if (h.dead || h.invulnerableTicks > 0 || amount <= 0) return false;
-    amount = Math.round(amount * this.dangerScale * (1 + 0.1 * (this.heroes.length - 1)) * DIFFICULTY[this.difficulty].damage);
+    amount = Math.round(amount * this.mercy.damage * this.dangerScale * (1 + 0.1 * (this.heroes.length - 1)) * DIFFICULTY[this.difficulty].damage);
     const armor = this.heroArmor();
     if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor)));
     h.lastHurtTick = this.tick;
     onHeroHurt(this, amount, events);
+    if (source === 'monster') thorns(this, events);
     amount = Math.round(absorbDamage(this, amount, events));
     if (amount <= 0) {
       h.invulnerableTicks = ticks(this.distances.hurtGrace);
@@ -738,6 +754,8 @@ export class RaidSim {
    */
   damageMonster(m: MonsterState, amount: number, fromX: number, fromY: number, events: SimEvent[], ignoreShield = false): number {
     // The final boss can't be hurt before the fight starts (no shooting it from the doorway).
+    // In the big halls a blow from inside the room starts the fight.
+    if (m.boss && !this.bossPulled && this.wow && this.hero.room === this.map.bossRoom) this.pullBoss(events);
     if (m.boss && !this.bossPulled && this.map.bossRoom >= 0) {
       if (this.tick - this.notReadyTick >= ticks(1)) {
         this.notReadyTick = this.tick;
@@ -780,6 +798,7 @@ export class RaidSim {
         }
       }
       if (m.boss && !this.sealed) events.push({ type: 'vaultOpened' });
+      gainRunXp(this, m, events);
       return dealt;
     }
     const enrageAt = b.kind === 'boss' ? b.enrageAt : m.elite ? ELITE.enrageAt : 0;
@@ -800,7 +819,7 @@ export class RaidSim {
 
   /** Sum of a stat over active buffs (and the druid form). */
   buffSum(key: 'damage' | 'attackSpeed' | 'speed' | 'armor' | 'crit' | 'spellPower'): number {
-    let s = this.loadout.formMods?.[this.hero.form]?.[key] ?? 0;
+    let s = (this.loadout.formMods?.[this.hero.form]?.[key] ?? 0) + (this.hero.run.mods[key] ?? 0);
     for (const b of this.hero.buffs) s += b.mods[key] ?? 0;
     return s;
   }
@@ -896,7 +915,7 @@ export class RaidSim {
     const dealt = this.damageMonster(m, amount, fromX, fromY, events, ignoreShield);
     if (dealt > 0) this.addThreat(m, this.active, dealt);
     if (crit && dealt > 0) events.push({ type: 'crit', id: m.id });
-    const ls = this.loadout.stats.lifesteal;
+    const ls = this.loadout.stats.lifesteal + (this.hero.run.mods.lifesteal ?? 0);
     const h = this.hero;
     if (ls > 0 && dealt > 0 && !h.dead && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + dealt * ls);
     return dealt;
@@ -1120,6 +1139,12 @@ export class RaidSim {
     }
     // A wipe: everyone locked in with the boss is dead. Start again from the beginning.
     if (this.bossPulled && boss && this.heroes.every((h) => h.dead || h.room !== this.map.bossRoom)) {
+      // Normal and Elite let you gather yourself outside the gate and try again.
+      if (this.wow && this.retries > 0 && (this.difficulty === 'normal' || this.difficulty === 'elite')) {
+        this.retries--;
+        this.resetBoss(boss, events);
+        return;
+      }
       this.finish('lost', 'wipe', events);
       events.push({ type: 'bossWipe' });
       return;
@@ -1184,6 +1209,43 @@ export class RaidSim {
 
   /** Is the boss room's gate shut right now? */
   gateShut = false;
+
+  /** How many times the boss may beat you before the raid is lost. */
+  retries = 2;
+
+  /** The fight starts over: gate up, boss rested, everyone back outside it. */
+  private resetBoss(boss: MonsterState, events: SimEvent[]): void {
+    this.openGate(events);
+    this.bossPulled = false;
+    Object.assign(boss, { hp: boss.maxHp, x: boss.spawnX, y: boss.spawnY, mode: 'idle', aware: false, enraged: false, pattern: -1, chargeTicks: 0, modeTicks: 0, stunTicks: 0, dots: [] });
+    for (const m of this.monsters) if (m.reserve === false && m.placementId.startsWith(`${boss.placementId}-minion-`) && m.mode !== 'dead') {
+      m.mode = 'dead';
+      m.hp = 0;
+      m.reserve = true;
+    }
+    // A few steps out from the gate.
+    const { width } = this.map, g = this.map.bossGate[Math.floor(this.map.bossGate.length / 2)];
+    if (g) {
+      let at = g.y * width + g.x;
+      const seen = new Set([at]);
+      let edge = [at];
+      for (let k = 0; k < 6; k++) {
+        const next: number[] = [];
+        for (const i of edge) for (const j of [i - 1, i + 1, i - width, i + width]) if (!seen.has(j) && this.grid.walk[j] === 1 && this.map.roomOf[j] !== this.map.bossRoom) {
+          seen.add(j);
+          next.push(j);
+        }
+        if (next.length === 0) break;
+        edge = next;
+        at = next[Math.floor(next.length / 2)]!;
+      }
+      for (const h of this.heroes) {
+        h.checkpointX = (at % width) + 0.5;
+        h.checkpointY = Math.floor(at / width) + 0.5;
+      }
+    }
+    events.push({ type: 'bossRetry', left: this.retries });
+  }
 
   private pullBoss(events: SimEvent[]): void {
     const boss = this.boss;

@@ -98,9 +98,9 @@ export function settleLocally(profile: Profile, recordKey: string | undefined, o
     store.update(me.id, (p) => ({ ...p, gold: p.gold + gold, crowns: p.crowns + crowns }));
     return { gold, plunder: 0, crowns, practice: false };
   }
-  if (recordKey.startsWith('castle:')) {
-    const castleId = recordKey.slice('castle:'.length);
-    const owner = store.snapshot.profiles.find((p) => p.castle.id === castleId && p.id !== me.id);
+  if (recordKey.startsWith('castle:') || recordKey.startsWith('bygd:')) {
+    const id = recordKey.split(':')[1];
+    const owner = store.snapshot.profiles.find((p) => p.id !== me.id && (recordKey.startsWith('bygd:') ? p.id : p.castle.id) === id);
     if (!owner) return null;
     const s = settlePlayerRaid({ stars: outcome.stars, roomGold: outcome.roomGold, ownerGold: owner.gold, attackerHeart: me.castle.heartLevel, ownerHeart: owner.castle.heartLevel });
     store.update(me.id, (p) => ({ ...p, gold: p.gold + s.attackerGold, crowns: Math.max(0, p.crowns + s.attackerCrowns) }));

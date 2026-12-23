@@ -8,6 +8,8 @@ import { WEAPON_EFFECTS, effectProc, weaponPower } from '../core/hero/forgeQuali
 import { RARITY_COLORS, RARITY_NAMES, type Item } from '../core/hero/items';
 import { formatMod, type StatKey } from '../core/hero/stats';
 import { sfx } from '../game/sound';
+import { Icon } from './icon';
+import { itemSign } from './parts';
 
 const BLOWS = 3;
 
@@ -44,9 +46,9 @@ export function ForgeCeremony({ item, before, onClose }: { item: Item; before: I
       {!revealed && (
         <div className="anvil-stage">
           <div className={`hammer ${phase > 0 ? `blow${phase}` : ''}`} key={phase}>
-            🔨
+            <Icon sign="🔨" bare size={120} />
           </div>
-          <div className="anvil">⚒️</div>
+          <div className="anvil"><Icon sign="⚒️" bare size={150} /></div>
           {phase > 0 && (
             <div className="sparks" key={`s${phase}`}>
               {Array.from({ length: 14 }, (_, i) => (
@@ -60,7 +62,8 @@ export function ForgeCeremony({ item, before, onClose }: { item: Item; before: I
       {revealed && (
         <div className={`reveal-card ${item.rarity} ${masterwork ? 'masterwork' : ''}`} onClick={(e) => e.stopPropagation()}>
           <div className="reveal-flash" />
-          {masterwork && <div className="masterwork-banner">✦ MESTERVERK ✦</div>}
+          {masterwork && <div className="masterwork-banner">Mesterverk!</div>}
+          <Icon sign={itemSign(item)} size={96} />
           <div className="reveal-rarity" style={{ color }}>
             {RARITY_NAMES[item.rarity]}
           </div>
@@ -78,7 +81,7 @@ export function ForgeCeremony({ item, before, onClose }: { item: Item; before: I
             return (
               <div className="reveal-effect" key={e.id}>
                 <b>
-                  {def.icon} {def.name} {'★'.repeat(e.rank)}
+                  <Icon sign={def.icon} bare size={24} /> {def.name} {e.rank}
                 </b>
                 <small>
                   {def.text} ({Math.round(p.chance * 100)} % sjanse)
@@ -88,7 +91,7 @@ export function ForgeCeremony({ item, before, onClose }: { item: Item; before: I
           })}
           {before && (
             <p className={`reveal-gain ${gain > 0 ? 'up' : ''}`}>
-              {gain > 0 ? `▲ ${gain} sterkere enn ${before.name}` : `Omtrent like sterkt som ${before.name}`}
+              {gain > 0 ? `${gain} sterkere enn ${before.name}` : `Omtrent like sterkt som ${before.name}`}
             </p>
           )}
           <button className="primary" onClick={onClose}>

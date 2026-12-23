@@ -14,6 +14,7 @@ import { MONSTERS } from '../core/content';
 import { encodeTarget, nearestEnemy, targetableTrap } from '../core/sim/combat';
 import { makeInput, type TickInput } from '../core/sim/input';
 import { TICK_SECONDS } from '../core/rules';
+import { hasLineOfSight } from '../core/sim/geometry';
 import type { RaidSim } from '../core/sim/raidSim';
 import type { TargetRef } from '../core/sim/state';
 
@@ -76,6 +77,12 @@ export class Controls {
   private swapLatched = false;
   private potionLatched = false;
   private tabLatched = false;
+  /** Shift + Tab goes back through the ones you had. */
+  private backLatched = false;
+  /** Enemies Tab has already been to, newest last (WoW never sends you straight back). */
+  private visited: number[] = [];
+  private overAt = 0;
+  private over = -1;
   private clearLatched = false;
   private clickLatched: { x: number; y: number; attack: boolean } | null = null;
   private stick = { active: false, id: -1, cx: 0, cy: 0, x: 0, y: 0 };
@@ -215,8 +222,8 @@ export class Controls {
     const swap = this.swapLatched;
     let target = 0;
     if (this.clearLatched) target = 255;
-    if (this.tabLatched) {
-      const next = this.cycleTarget(sim);
+    if (this.tabLatched || this.backLatched) {
+      const next = this.backLatched ? this.lastTarget(sim) : this.cycleTarget(sim);
       if (next) target = encodeTarget(next);
     }
     if (this.clickLatched) {
@@ -243,7 +250,7 @@ export class Controls {
     this.potionLatched = false;
     this.abilityLatched = 0;
     this.swapLatched = false;
-    this.tabLatched = false;
+    this.tabLatched = this.backLatched = false;
     this.clearLatched = false;
     this.clickLatched = null;
     // The hero looks where it's heading (not at the mouse).
@@ -252,24 +259,58 @@ export class Controls {
     return makeInput(mx, my, ax, ay, { attack, skill, dash, potion, ability, swap, target });
   }
 
-  /** Tab: the next enemy, those in front of you first (like WoW), nearest first; skips the current target. */
+  /**
+   * Tab, as in WoW: the nearest enemy in front of you that you have not just
+   * had. Those already in the fight come first, and only ones you can see.
+   */
   private cycleTarget(sim: RaidSim): TargetRef | null {
     const h = sim.hero;
-    const fx = -Math.sin(this.heading ?? 0);
-    const fy = -Math.cos(this.heading ?? 0);
+    const yaw = this.aim.cameraControl?.yaw ?? this.heading ?? 0;
+    const fx = -Math.sin(yaw), fy = -Math.cos(yaw);
+    const reach = sim.wow ? TAB_RANGE_WOW : TAB_RANGE;
     const list = sim.monsters
-      .filter((m) => m.mode !== 'dead' && !m.reserve && m.mode !== 'dormant' && Math.hypot(m.x - h.x, m.y - h.y) <= (sim.wow ? TAB_RANGE_WOW : TAB_RANGE) + MONSTERS[m.type].radius)
+      .filter((m) => m.mode !== 'dead' && !m.reserve && m.mode !== 'dormant' && Math.hypot(m.x - h.x, m.y - h.y) <= reach + sim.defs[m.type].radius && hasLineOfSight(sim.grid, h.x, h.y, m.x, m.y))
       .map((m) => {
-        const dx = m.x - h.x;
-        const dy = m.y - h.y;
-        const d = Math.hypot(dx, dy);
-        const inFront = d < 0.01 || (dx * fx + dy * fy) / d > 0.5;
-        return { id: m.id, d: d - (m.aware ? 2 : 0) + (inFront ? 0 : 100) };
+        const dx = m.x - h.x, dy = m.y - h.y, d = Math.hypot(dx, dy);
+        const ahead = d < 2.5 || (dx * fx + dy * fy) / d > 0.45;
+        return { id: m.id, d: d + (m.aware ? 0 : 12) + (ahead ? 0 : 100), ahead };
       })
       .sort((a, b) => a.d - b.d);
     if (list.length === 0) return null;
-    const cur = h.target?.kind === 'monster' ? list.findIndex((x) => x.id === h.target!.id) : -1;
-    return { kind: 'monster', id: list[(cur + 1) % list.length]!.id };
+    const now = h.target?.kind === 'monster' ? h.target.id : -1;
+    if (now >= 0 && this.visited.at(-1) !== now) this.visited.push(now);
+    const front = list.filter((x) => x.ahead);
+    const pool = front.length > 0 ? front : list;
+    let next = pool.find((x) => x.id !== now && !this.visited.includes(x.id));
+    if (!next) {
+      // Been round them all: start again.
+      this.visited = now >= 0 ? [now] : [];
+      next = pool.find((x) => x.id !== now) ?? pool[0]!;
+    }
+    this.visited.push(next.id);
+    if (this.visited.length > 24) this.visited.shift();
+    return { kind: 'monster', id: next.id };
+  }
+
+  /** Shift + Tab: back to the one before. */
+  private lastTarget(sim: RaidSim): TargetRef | null {
+    const now = sim.hero.target?.kind === 'monster' ? sim.hero.target.id : -1;
+    while (this.visited.length > 0) {
+      const id = this.visited.pop()!;
+      const m = sim.monsters[id];
+      if (id !== now && m && m.mode !== 'dead' && !m.reserve) return { kind: 'monster', id };
+    }
+    return this.cycleTarget(sim);
+  }
+
+  /** The enemy under the cursor (looked up a few times a second), and the cursor to match. */
+  hovering(now: number): number {
+    if (now - this.overAt < 90) return this.over;
+    this.overAt = now;
+    const ref = this.mouse && !this.usingTouch && !this.aim.cameraControl?.rightHeld ? this.aim.pickTarget?.(this.mouse.x, this.mouse.y) : null;
+    this.over = ref?.kind === 'monster' ? ref.id : -1;
+    this.canvas.classList.toggle('over-foe', !!ref);
+    return this.over;
   }
 
   /** The monster (or breakable trap) closest to a clicked point. */
@@ -323,7 +364,8 @@ export class Controls {
       this.heldKey = '';
     }
     if (down && !e.repeat && e.code === 'Tab') {
-      this.tabLatched = true;
+      if (e.shiftKey) this.backLatched = true;
+      else this.tabLatched = true;
       e.preventDefault();
     }
     if (down && !e.repeat && e.code === 'Escape') this.clearLatched = true;
@@ -355,10 +397,12 @@ export class Controls {
     if (bar) {
       // Ability and swap buttons (built by the HUD), for mouse and touch.
       this.listen(bar, 'pointerdown', (ev) => {
-        const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-slot],[data-swap]');
+        const el = (ev.target as HTMLElement).closest<HTMLElement>('[data-slot],[data-swap],[data-press]');
         if (!el) return;
         ev.preventDefault();
-        if (el.dataset.swap !== undefined) this.swapLatched = true;
+        if (el.dataset.press === 'dash') this.dashLatched = true;
+        else if (el.dataset.press === 'potion') this.potionLatched = true;
+        else if (el.dataset.swap !== undefined) this.swapLatched = true;
         else {
           this.abilityLatched = Number(el.dataset.slot);
           this.press(this.abilityLatched);

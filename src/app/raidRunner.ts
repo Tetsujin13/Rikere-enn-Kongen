@@ -1,13 +1,13 @@
 // Runs one raid in the shared canvas: fixed-step simulation, renderer, HUD
 // and controls. The React UI starts it and gets the outcome back.
 
-import { CLASS_IDS } from '../core/types';
 import type * as THREE from 'three';
 import { Bot } from '../core/bot';
 import { KiteBot } from '../core/kiteBot';
 import { TICK_SECONDS } from '../core/rules';
 import { NO_INPUT, type TickInput } from '../core/sim/input';
 import type { LeaderSync, MemberSync } from '../core/net/lockstep';
+import { PICK, REDRAW } from '../core/sim/runLogic';
 import { RaidSim, splitEvents, type RaidOptions, type RaidOutcome, type SimEvent } from '../core/sim/raidSim';
 import type { Castle } from '../core/types';
 import { Controls } from '../game/controls';
@@ -50,7 +50,9 @@ export class RaidRunner {
   private bot: Bot | KiteBot | null;
   private inputs: TickInput[] = [];
   private partyInputs: TickInput[][] = [];
-  private companions: { index: number; bot: Bot }[] = [];
+  private companions: { index: number; bot: Bot | KiteBot }[] = [];
+  /** The card you chose, on its way into the next step. */
+  private choice = 0;
   private lastAsk = 0;
   /** The leader waits (up to a few seconds) until everyone's screen is listening. */
   private waitUntil = 0;
@@ -64,16 +66,22 @@ export class RaidRunner {
     // Test hook (#debug in the address): lets automated checks move the hero around.
     if (typeof location !== 'undefined' && location.hash.includes('debug')) (window as unknown as { __REK_SIM__?: RaidSim }).__REK_SIM__ = this.sim;
     this.view = new RaidRenderer(gl, this.sim, start.names ?? []);
+    sfx.ambience(start.castle.layout?.look ?? null);
     if (typeof location !== 'undefined' && location.hash.includes('debug')) (window as unknown as { __REK_VIEW__?: RaidRenderer }).__REK_VIEW__ = this.view;
     this.controls = new Controls(canvas, this.view);
-    this.hud = new Hud(this.sim, this.view, start.names ?? []);
+    this.hud = new Hud(this.sim, this.view, start.names ?? [], (a) => (this.choice = a === 'nytt' ? REDRAW : PICK + a));
     this.bot = start.bot ? (this.sim.wow ? new KiteBot(this.sim) : new Bot(this.sim, this.sim.localHero)) : null;
-    this.companions = (start.botHeroes ?? []).filter((i) => i > 0 && i < this.sim.heroes.length).map((index) => ({ index, bot: new Bot(this.sim, index, 0) }));
+    this.companions = (start.botHeroes ?? []).filter((i) => i > 0 && i < this.sim.heroes.length).map((index) => ({ index, bot: this.sim.wow ? new KiteBot(this.sim, index) : new Bot(this.sim, index, 0) }));
     this.partyInputs = this.sim.heroes.map(() => []);
     this.loop();
   }
 
   private unbind: () => void = () => undefined;
+
+  /** Waiting for you to pick a card (never in a group: the others play on). */
+  private get choosing(): boolean {
+    return !this.bot && !this.start.net && this.hud.hand.open && this.sim.status === 'running';
+  }
 
   private loop(): void {
     let last = performance.now();
@@ -86,9 +94,12 @@ export class RaidRunner {
       last = now;
       acc += dt;
       // Steering first, every frame: turning and the camera never wait for a simulation step.
-      const live = this.bot ? null : this.controls.frame(dt);
+      const still = this.choosing;
+      const live = this.bot ? null : this.controls.frame(still ? 0 : dt);
+      this.hud.hover = this.bot || still ? -1 : this.controls.hovering(now);
       const leaderWaits = this.start.net?.role === 'leader' && !this.start.net.sync.allPresent() && now < this.waitUntil;
-      if (leaderWaits) acc = 0;
+      // Alone, the fight holds its breath while you choose a card.
+      if (leaderWaits || (this.choosing && !this.choice)) acc = 0;
       while (acc >= TICK_SECONDS) {
         acc -= TICK_SECONDS;
         if (this.sim.status !== 'running') break;
@@ -113,7 +124,7 @@ export class RaidRunner {
       }
       const alpha = this.sim.status === 'running' ? acc / TICK_SECONDS : 1;
       // A group member's hero answers a little later (the leader's word counts), so it isn't drawn ahead.
-      this.view.render(alpha, dt, net?.role === 'member' ? null : live);
+      this.view.render(alpha, still ? dt * 0.12 : dt, net?.role === 'member' ? null : live);
       this.hud.update(alpha, dt);
       if (this.sim.status !== 'running') {
         if (endedAt < 0) endedAt = now;
@@ -138,7 +149,11 @@ export class RaidRunner {
 
   /** One fixed step: gather every hero's input (here, from bots or over the network) and step. */
   private tick(rest: number): void {
-    const local = this.bot ? this.bot.input() : this.controls.sample(this.sim, rest);
+    let local = this.bot ? this.bot.input() : this.controls.sample(this.sim, rest);
+    if (this.choice) {
+      local = { ...local, skill: false, ability: this.choice };
+      this.choice = 0;
+    }
     this.inputs.push(local);
     const net = this.start.net;
     if (net?.role === 'member') {
@@ -199,57 +214,5 @@ export class RaidRunner {
 
   get raidSim(): RaidSim {
     return this.sim;
-  }
-}
-
-/** Attract mode: the autopilot plays a castle behind the menus. */
-export class PreviewRunner {
-  private stopped = false;
-  private view: RaidRenderer | null = null;
-
-  constructor(
-    private gl: THREE.WebGLRenderer,
-    private castle: () => Castle,
-  ) {
-    this.startRun();
-  }
-
-  private startRun(): void {
-    const sim = new RaidSim(this.castle(), { seed: (Date.now() & 0xffff) >>> 0, profile: 'standard', classId: CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)] ?? 'warrior' });
-    const view = new RaidRenderer(this.gl, sim);
-    const bot = new Bot(sim);
-    this.view = view;
-    let last = performance.now();
-    let acc = 0;
-    const frame = (now: number) => {
-      if (this.stopped || this.view !== view) return;
-      const dt = Math.min(0.25, (now - last) / 1000);
-      last = now;
-      acc += dt;
-      while (acc >= TICK_SECONDS) {
-        acc -= TICK_SECONDS;
-        if (sim.status !== 'running') break;
-        view.beforeStep();
-        view.handleEvents(sim.step(bot.input()));
-      }
-      view.render(acc / TICK_SECONDS, dt);
-      if (sim.status !== 'running') {
-        view.dispose();
-        this.startRun();
-        return;
-      }
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  }
-
-  resize(): void {
-    this.view?.resize();
-  }
-
-  stop(): void {
-    this.stopped = true;
-    this.view?.dispose();
-    this.view = null;
   }
 }

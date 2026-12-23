@@ -1,6 +1,7 @@
 // Plain state objects for the raid simulation. Numbers only, so the whole
 // state can be hashed, compared and (later) sent to the server.
 
+import type { RunState } from './runLogic';
 import type { MobId } from '../mobs';
 import type { ClassId, MonsterId, TrapId } from '../types';
 import type { Loadout } from '../hero/hero';
@@ -112,6 +113,8 @@ export interface HeroState {
   rootTicks: number;
   /** Stairs are ignored until this tick (so you don't bounce straight back). */
   portalLock: number;
+  /** What this run has given the hero so far. */
+  run: RunState;
 }
 
 /** A pet, totem or summoned helper. */
@@ -274,6 +277,8 @@ export interface GroundStrike {
   damage: number;
   ticks: number;
   total: number;
+  /** Lands without a bang (a trail of embers). */
+  quiet?: boolean;
 }
 
 /** Events about a hero carry its index (see RaidSim.withHero). */
@@ -284,7 +289,7 @@ export type SimEventBody =
   | { type: 'skill' }
   | { type: 'ability'; id: string; slot: number }
   | { type: 'heroHeal'; amount: number; target?: number }
-  | { type: 'nova'; x: number; y: number; radius: number; frost: boolean }
+  | { type: 'nova'; x: number; y: number; radius: number; frost: boolean; school?: string }
   | { type: 'heroBlink'; fromX: number; fromY: number }
   | { type: 'strikeIncoming'; x: number; y: number; radius: number; delay: number }
   | { type: 'swapStarted' }
@@ -339,8 +344,20 @@ export type SimEventBody =
   | { type: 'bossNotReady' }
   | { type: 'overtime'; seconds: number }
   | { type: 'bossWipe' }
+  /** The boss won, but you may try again. */
+  | { type: 'bossRetry'; left: number }
   | { type: 'bossOnly' }
   | { type: 'heroRespawned' }
+  /** Growing during the run. */
+  | { type: 'runLevel'; level: number }
+  | { type: 'cardPicked'; id: string }
+  | { type: 'echo' }
+  /** Powers that fire by themselves. */
+  | { type: 'chain'; line: [number, number][] }
+  | { type: 'pulse'; x: number; y: number; radius: number; school: string }
+  | { type: 'ember'; x: number; y: number; radius: number }
+  | { type: 'cloud'; x: number; y: number; radius: number }
+  | { type: 'hammer'; x: number; y: number }
   | { type: 'roomEntered'; room: number }
   | { type: 'stairs'; floor: number; down: boolean }
   | { type: 'heroFell'; floor: number }
@@ -353,7 +370,7 @@ const PERSONAL = new Set<SimEventBody['type']>([
   'swing', 'skill', 'ability', 'heroBlink', 'swapStarted', 'swapped', 'swapInterrupted', 'noKraft', 'crit', 'targetChanged',
   'castStart', 'castDone', 'castInterrupted', 'castPushed', 'avoided', 'blocked', 'glancing', 'outOfRange', 'noTarget', 'notReady',
   'spellHit', 'formChanged', 'absorbed', 'dash', 'potion', 'heroHit', 'heroRooted', 'heroDied', 'heroRespawned', 'roomEntered',
-  'stairs', 'heroFell',
+  'stairs', 'heroFell', 'runLevel', 'cardPicked', 'echo',
 ]);
 
 /**

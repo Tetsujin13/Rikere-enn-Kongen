@@ -1,5 +1,6 @@
-// Small pictures of the figures, painted once each with the game's own
-// renderer: for the builder's palette and the frames in a fight.
+// Small pictures of the figures for the menus, the builder's palette and the
+// frames in a fight. They are painted once with the game's own renderer
+// (paintPortrait) and kept in src/assets/faces.
 
 import * as THREE from 'three';
 import type { MobId } from '../core/mobs';
@@ -7,17 +8,18 @@ import type { ClassId } from '../core/types';
 import { assets } from './assets';
 import { createCastHero, createMob } from './cast/cast';
 
-const SIZE = 128;
-const done = new Map<string, string>();
+const BAKED = import.meta.glob('../assets/faces/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+
+/** The ready picture of a figure ('' if there is none yet). */
+export const portrait = (kind: 'mob' | 'hero', id: MobId | ClassId): string => BAKED[`../assets/faces/${kind}_${id}.webp`] ?? '';
+
 let shared: THREE.WebGLRenderer | null = null;
 export const usePortraitRenderer = (gl: THREE.WebGLRenderer): void => {
   shared = gl;
 };
 
-export function portrait(kind: 'mob' | 'hero', id: MobId | ClassId): string {
-  const key = `${kind}:${id}`;
-  const known = done.get(key);
-  if (known !== undefined) return known;
+/** Paints one; its figure must be loaded. */
+export function paintPortrait(kind: 'mob' | 'hero', id: MobId | ClassId, SIZE = 192): string {
   if (!shared || !assets.ready) return '';
   const actor = kind === 'mob' ? createMob(id as MobId) : createCastHero(id as ClassId);
   if (!actor) return '';
@@ -58,7 +60,5 @@ export function portrait(kind: 'mob' | 'hero', id: MobId | ClassId): string {
     im.data[b + 3] = 255;
   }
   g.putImageData(im, 0, 0);
-  const url = c.toDataURL('image/webp', 0.9);
-  done.set(key, url);
-  return url;
+  return c.toDataURL('image/webp', 0.88);
 }

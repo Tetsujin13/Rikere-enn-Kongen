@@ -3,11 +3,12 @@
 // elites and stronger bosses, and drops better loot: higher item level,
 // rarer items, more of them. Mytisk adds this week's affixes.
 //
-// The castles are built by the AI generator from fixed seeds, so every
-// player (and the server) gets the same dungeon.
+// The nine places themselves are drawn in dungeon/samples.ts, so every player
+// (and the server) gets the same dungeon.
 
-import { generateAiCastle } from './ai/generator';
-import type { PersonalityId } from './ai/personalities';
+import { MONSTERS } from './content';
+import { toCastle, type Dungeon as Plan } from './dungeon/dungeon';
+import { SAMPLES } from './dungeon/samples';
 import { createRng, hashString } from './rng';
 import { MAX_LEVEL } from './rules';
 import type { Castle } from './types';
@@ -73,23 +74,30 @@ export function weekKey(now = new Date()): string {
 export interface Dungeon {
   id: string;
   name: string;
-  kind: 'dungeon' | 'keep';
   blurb: string;
-  /** Size: the AI generator's castle level (rooms, build points). */
+  /** How much is in the vault. */
   size: number;
   /** Monsters are never below this level. */
   minLevel: number;
-  personality: PersonalityId;
-  seed: number;
+  /** The place itself: rooms, peoples and traps. */
+  plan: Plan;
 }
 
+const place = (id: string, size: number, minLevel: number, blurb: string): Dungeon => {
+  const plan = SAMPLES.find((s) => s.id === id)!;
+  return { id, name: plan.name, blurb, size, minLevel, plan };
+};
+/** The nine, from the friendliest to the hottest. */
 export const DUNGEONS: readonly Dungeon[] = [
-  { id: 'snorrgruvene', name: 'Snørrgruvene', kind: 'dungeon', blurb: 'Klissete ganger der snørrklanen graver etter gull. Bra første tur.', size: 4, minLevel: 1, personality: 'snot', seed: 1101 },
-  { id: 'pilhvelvet', name: 'Pilhvelvet', kind: 'dungeon', blurb: 'Skyttere på hver hylle. Hold deg i bevegelse og bruk skjold.', size: 5, minLevel: 4, personality: 'archers', seed: 2202 },
-  { id: 'fellekjelleren', name: 'Fellekjelleren', kind: 'dungeon', blurb: 'Ingeniør Oops har bygget om kjelleren. Se hvor du tråkker.', size: 6, minLevel: 8, personality: 'trapper', seed: 3303 },
-  { id: 'trollfestningen', name: 'Trollfestningen', kind: 'keep', blurb: 'En hel festning full av troll. Ta med en tank.', size: 8, minLevel: 12, personality: 'brutes', seed: 4404 },
-  { id: 'askeborgen', name: 'Askeborgen', kind: 'keep', blurb: 'Ildheksas borg på toppen av vulkanen. Det blir varmt.', size: 9, minLevel: 18, personality: 'fire', seed: 5505 },
-  { id: 'kongens-hvelv', name: 'Kongens hvelv', kind: 'keep', blurb: 'Den største skatten i riket. Bare for de modigste gruppene.', size: 10, minLevel: 25, personality: 'brutes', seed: 6606 },
+  place('taakeskogen', 3, 1, 'Trærne flytter på seg når du ikke ser. De minste har klubber. Bra første tur.'),
+  place('klokketaarnet', 4, 1, 'Munkene ringer inn til kamp. Følg trappene opp til klokka.'),
+  place('kruttgangen', 4, 1, 'Lunter, krutt og korte pauser. Billene er raskere enn deg.'),
+  place('lysgrotta', 5, 1, 'Alt som lyser her nede, er i live. Noe av det er sint.'),
+  place('solkammeret', 6, 1, 'Faraoen skulle hvile evig. Det var før du kom.'),
+  place('druknedepalass', 7, 1, 'Hoffet danser fortsatt, bare våtere. Pust med magen.'),
+  place('askedypet', 8, 1, 'Asken legger seg aldri helt til ro. Det gjør ikke de døde heller.'),
+  place('frostborgen', 9, 1, 'Jotunkongen samler på helter. Han har dem på rekke, i is.'),
+  place('slaggsmia', 10, 1, 'Smimesteren har ventet på noe å banke på. Ta med vann.'),
 ];
 
 export const dungeonById = (id: string): Dungeon | undefined => DUNGEONS.find((d) => d.id === id);
@@ -114,26 +122,20 @@ export function dungeonMonsterLevel(dungeon: Dungeon, d: Difficulty, heroLevel: 
 
 const castleCache = new Map<string, Castle>();
 
-/** The dungeon's castle at a difficulty: the same layout, with more elites the harder it gets. */
+/** The dungeon at a difficulty: the same halls, with more elites the harder it gets. */
 export function dungeonCastle(dungeon: Dungeon, d: Difficulty): Castle {
   const key = `${dungeon.id}:${d}`;
   const cached = castleCache.get(key);
   if (cached) return structuredClone(cached);
-  const ai = generateAiCastle({ seed: dungeon.seed, level: dungeon.size, personality: dungeon.personality });
-  const castle: Castle = structuredClone(ai.castle);
+  const castle = toCastle(dungeon.plan);
   castle.id = `dungeon-${dungeon.id}`;
-  castle.name = dungeon.name;
-  castle.ownerId = null;
-  // Harder: promote some ordinary monsters to elites (always the same ones).
-  const share = DIFFICULTY[d].eliteShare;
-  if (share > 0) {
-    const rng = createRng(hashString(`${dungeon.id}:elites`));
-    for (const room of castle.rooms) {
-      for (const p of room.placements) {
-        if (p.kind !== 'monster' || p.elite || p.id === 'boss') continue;
-        if (rng.next() < share) p.elite = true;
-      }
-    }
+  delete castle.monsterLevel;
+  // Harder: promote some to elites (always the same ones). A third of the share: an elite counts for many here.
+  const share = DIFFICULTY[d].eliteShare / 3;
+  const rng = createRng(hashString(`${dungeon.id}:elites`));
+  for (const p of castle.layout!.placements) {
+    if (p.kind !== 'monster' || p.elite || MONSTERS[p.type].boss) continue;
+    if (rng.next() < share) p.elite = true;
   }
   castleCache.set(key, castle);
   return structuredClone(castle);

@@ -11,40 +11,46 @@
     <div id="app">
       <canvas id="scene"></canvas>
       <div id="hud" class="hidden">
-        <div class="hud-top-left">
-          <div class="me"><img class="me-face" alt="" /><span class="me-level"></span></div>
-          <div class="hp"><div class="hp-fill"></div><span class="hp-text"></span></div>
-          <div class="kraft"><div class="kraft-fill"></div><span class="kraft-text"></span></div>
-          <div class="res-pips"></div>
-          <div class="buff-bar"></div>
-          <div class="stats"><span class="gold">0</span> gull · <span class="deaths">0</span> døde · <span class="potions">3</span> drikker</div>
-          <div class="party-frames hidden"></div>
+        <canvas id="plates"></canvas>
+        <div class="hud-units">
+          <div class="unit me">
+            <img class="uf-face" alt="" /><span class="uf-ring"></span><span class="uf-level"></span>
+            <div class="uf-name"></div>
+            <div class="uf-hp"><i></i><span></span></div>
+            <div class="uf-pow"><i></i></div>
+            <div class="buff-bar"></div>
+          </div>
+          <div class="unit foe hidden">
+            <img class="uf-face" alt="" /><span class="uf-ring"></span><span class="uf-level"></span>
+            <div class="uf-name"></div>
+            <div class="uf-hp"><i></i><span></span></div>
+            <div class="uf-cast hidden"><i></i><span></span></div>
+            <div class="uf-marks"></div>
+            <div class="tot hidden"></div>
+          </div>
         </div>
-        <div class="hud-top-center">
-          <div class="timer">0:00.0</div>
-          <div class="target">Mål 0:30 · Grense 1:00</div>
-          <div class="limit"><div class="limit-fill"></div><div class="limit-target"></div></div>
+        <div class="hud-left"><div class="party-frames hidden"></div><div class="run-cards"></div></div>
+        <div class="hud-right">
+          <div class="minimap"><canvas class="map-disc"></canvas><span class="uf-ring"></span><span class="map-clock">0:00</span><button id="btn-restart" title="Forlat">✕</button></div>
+          <div class="goals"><b class="goal-title"></b><span class="goal-boss"></span><span class="goal-foes"></span><span class="goal-gold"></span><span class="goal-time"></span></div>
         </div>
-        <div class="boss-bar hidden">
-          <div class="boss-name"></div>
-          <div class="boss-hp"><div class="boss-hp-fill"></div></div>
+        <div class="boss-bar hidden"><div class="boss-name"></div><div class="boss-hp"><i></i></div></div>
+        <div class="speech hidden"><img alt="" /><b></b><span></span></div>
+        <div class="cast-bar hidden"><i class="ico"></i><div class="cast-track"><div class="cast-fill"></div></div><span class="cast-name"></span></div>
+        <div class="dock">
+          <div class="orb life"><div class="orb-glass"><i class="orb-fluid"></i><i class="orb-shield"></i></div><span class="orb-frame"></span><b></b></div>
+          <div class="plank">
+            <div class="res-pips"></div>
+            <div class="run-xp"><i></i><span>0</span></div>
+            <div class="ability-bar"></div>
+          </div>
+          <div class="orb power"><div class="orb-glass"><i class="orb-fluid"></i></div><span class="orb-frame"></span><b></b></div>
         </div>
-        <div class="target-frame hidden">
-          <img class="tf-face" alt="" />
-          <div class="tf-name"></div>
-          <div class="tf-hp"><div class="tf-hp-fill"></div><span class="tf-hp-text"></span></div>
-          <div class="tf-debuffs"></div>
-        </div>
-        <div class="cast-bar hidden"><div class="cast-fill"></div><span class="cast-name"></span></div>
-        <div class="ability-bar"></div>
-        <div class="hud-bottom-left-pc">
-          <div class="pc-skill">W/S: gå · A/D: snu · Q/E: sidesteg · høyre mus: styr · begge museknapper: løp · Tab: velg mål · 1–4 og ⇧1–4: evner · V: dash <span class="dash-state">klar</span> · R: drikk</div>
-        </div>
-        <div class="swap-cast hidden"><span>Bytter utstyr …</span><div class="swap-fill"></div></div>
-        <div class="hud-top-right">
-          <button class="icon-btn" id="btn-restart" title="Start på nytt">↻</button>
-        </div>
+        <div class="hud-help">W/S: gå · A/D: snu · Q/E: til siden · høyre mus: styr · begge knappene: løp · Tab: neste fiende · høyreklikk: angrip</div>
+        <div class="swap-cast hidden"><span>Bytter utstyr</span><div class="swap-fill"></div></div>
         <div class="banner hidden"></div>
+        <div class="spell-tip hidden"></div>
+        <div class="hand hidden"></div>
         <div id="touch-controls" class="hidden">
           <div id="stick-zone"><div id="stick-base"><div id="stick-knob"></div></div></div>
           <div id="buttons">
