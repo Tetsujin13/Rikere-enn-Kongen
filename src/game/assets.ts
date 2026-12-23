@@ -3,8 +3,9 @@
 // the game uses its own simple shapes, so nothing ever waits on a download.
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+// The decoder written in plain JavaScript: hosted pages may forbid WebAssembly.
+import { MeshoptDecoder } from '../../node_modules/meshoptimizer/meshopt_decoder_reference.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { addGrime } from './surface';
 import { loadTextures } from './textures';
@@ -72,16 +73,60 @@ async function packUrls(): Promise<Record<Pack, string>> {
   return urls;
 }
 
+/**
+ * Opens a pack. One that is carried inside the page is unpacked by hand: a
+ * hosted page may neither fetch data: and blob: addresses nor run WebAssembly,
+ * and then every figure would turn into a plain peg.
+ */
+async function read(loader: GLTFLoader, url: string): Promise<GLTF> {
+  if (!url.startsWith('data:')) return loader.loadAsync(url);
+  const s = atob(url.slice(url.indexOf(',') + 1)), b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return loader.parseAsync(picturesInside(b), '');
+}
+
+interface GltfJson {
+  images?: { uri?: string; mimeType?: string; bufferView?: number }[];
+  bufferViews?: { byteOffset?: number; byteLength: number }[];
+}
+/** The same GLB with its pictures as data: addresses, which an <img> may show. */
+function picturesInside(b: Uint8Array): ArrayBuffer {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength), n = v.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(b.subarray(20, 20 + n))) as GltfJson, bin = 20 + n + 8;
+  for (const im of json.images ?? []) {
+    if (im.bufferView === undefined) continue;
+    const at = json.bufferViews![im.bufferView]!, from = bin + (at.byteOffset ?? 0);
+    let s = '';
+    for (let i = from; i < from + at.byteLength; i += 8192) s += String.fromCharCode(...b.subarray(i, Math.min(from + at.byteLength, i + 8192)));
+    im.uri = `data:${im.mimeType ?? 'image/webp'};base64,${btoa(s)}`;
+    delete im.bufferView;
+  }
+  let text = new TextEncoder().encode(JSON.stringify(json));
+  if (text.length % 4) text = new Uint8Array([...text, ...new Array<number>(4 - (text.length % 4)).fill(32)]);
+  const rest = b.subarray(20 + n), out = new Uint8Array(20 + text.length + rest.length), w = new DataView(out.buffer);
+  out.set(b.subarray(0, 20));
+  w.setUint32(8, out.length, true);
+  w.setUint32(12, text.length, true);
+  out.set(text, 20);
+  out.set(rest, 20 + text.length);
+  return out.buffer;
+}
+
 /** Starts loading (once). Resolves true when ready, false if it failed. */
 export function loadAssets(): Promise<boolean> {
   if (loading) return loading;
   state = 'loading';
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  // Pictures come as <img>, for the same reason.
+  loader.register((parser) => {
+    parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+    return { name: 'pictures-as-img' };
+  });
   loading = packUrls()
     // The grown-up heroes are optional: without them the KayKit adventurers stand in.
     .then((urls) => loadTextures().then(() => urls))
-    .then((urls) => Promise.all(PACKS.map((pack) => (urls[pack] ? loader.loadAsync(urls[pack]) : Promise.reject(new Error(pack))).catch((e: unknown) => (pack === 'heroes' || pack === 'heroanims' ? null : Promise.reject(e))))))
+    .then((urls) => Promise.all(PACKS.map((pack) => (urls[pack] ? read(loader, urls[pack]) : Promise.reject(new Error(pack))).catch((e: unknown) => (pack === 'heroes' || pack === 'heroanims' ? null : Promise.reject(e))))))
     .then(
     ([dungeon, characters, gear, anims, heroes, heroanims]) => {
       const loaded = [dungeon!, characters!, gear!, anims!, ...(heroes && heroanims ? [heroes, heroanims] : [])];
